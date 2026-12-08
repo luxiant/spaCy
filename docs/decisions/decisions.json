@@ -153,6 +153,62 @@
       "basis": "원본 preshed의 구현 결함을 제거하여 메모리 효율과 해시 분포의 정확성을 확보하기 위함이며, 배포되는 spaCy 모델이 preshed.BloomFilter의 원시 바이트 덤프를 직접 로드하는 구조가 아니므로 표준 구현을 채택해도 기능 동등성(F-1)이 훼손되지 않는다.",
       "source": "infra-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-20",
+      "title": "SpacyError에 Registry 및 Config 도메인 변형 추가",
+      "statement": "spacy_infra::error::SpacyError에 레지스트리 조회·등록·다운캐스트 실패를 표현하는 Registry(String) 변형과 설정 파일 파싱·변수 보간·병합·검증 실패를 표현하는 Config(String) 변형을 추가한다.",
+      "basis": "DQ-7과 DQ-8의 확장 원칙에 따라 레지스트리와 설정 계층의 오류를 일반 입출력 및 직렬화 오류와 명확히 분리하여 상위 아크가 실패 원인을 정확히 분기 처리할 수 있도록 한다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-21",
+      "title": "외부 의존성 없는 순수 안전 Rust 명시적 레지스트리 채택",
+      "statement": "catalogue 대체 계층인 spacy_infra::registry는 inventory나 linkme 같은 컴파일 타임 링커 섹션 크레이트에 의존하지 않고, Rust 표준 라이브러리의 BTreeMap을 기반으로 #![deny(unsafe_code)] 규율을 준수하는 순수 안전 Rust 명시적 등록 레지스트리로 구현한다.",
+      "basis": "플랫폼별 링커 섹션과 unsafe 코드에 대한 의존성을 배제하여 시점 중립성(F-2)과 멀티 크레이트 워크스페이스(DQ-1) 환경의 이식성 및 테스트 격리를 확보한다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-22",
+      "title": "강타입 Registry<T>와 동적 팩토리 허브 RegistryHub 이중 층위 구조",
+      "statement": "spacy_infra::registry는 단일 타입 항목을 계층적 네임스페이스 아래 결정론적 순서로 보관하는 강타입 Registry<T>와, 설정 시스템의 @ 레지스트리 참조 블록을 해석할 때 ResolvedSection을 입력받아 타입이 소거된 객체(Box<dyn Any + Send + Sync>)를 생성하고 다운캐스트 조회(resolve_as<T>)를 제공하는 동적 팩토리 허브 RegistryHub의 이중 층위를 함께 제공한다.",
+      "basis": "컴파일 타임 타입 안전성이 필요한 일반 함수·컴포넌트 등록과 런타임 설정 파일 기반의 이종 객체 인스턴스화 요구를 단일 모듈 안에서 모두 충족하기 위함이다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-23",
+      "title": "레지스트리의 외부 가변성, Send + Sync 경계, 및 중복 등록 정책",
+      "statement": "Registry<T>와 RegistryHub는 내부 락을 두지 않고 &mut self 기반의 외부 가변성과 Send + Sync 경계를 유지한다. 기본 register 메서드는 동일 네임스페이스 안에 같은 이름이 이미 존재하면 SpacyError::Registry 오류를 반환하며, 의도적인 교체는 register_or_replace 메서드로 명시적으로 구분한다.",
+      "basis": "DQ-14의 동시성 경계 원칙을 일관되게 계승하여 불필요한 락 오버헤드를 피하고, 실수로 인한 레지스트리 항목 덮어쓰기를 조용한 실패 없이 차단한다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-24",
+      "title": "순수 Rust spaCy .cfg 전용 파서와 내부 serde_json 값 파싱 결합",
+      "statement": "confection 대체 계층인 spacy_infra::config는 새로운 외부 INI 또는 설정 크레이트를 추가하지 않고, spaCy v3의 .cfg 문법(점 표기 중첩 섹션, # 및 ; 주석, 들여쓰기 다중 줄 연속 값, @ 레지스트리 참조 키, * 위치 인자 키)을 해석하는 순수 안전 Rust 전용 파서와 기존 워크스페이스 의존성인 serde_json 기반의 JSON 리터럴 값 파싱을 결합하여 구현한다. 구현 호환성은 리포지토리 외부 형제 경로(../spacy-original/confection 및 ../spacy-original/spaCy)의 원본 구현과 실제 config.cfg 샘플을 읽기 전용으로 대조하여 단위 테스트로 검증한다.",
+      "basis": "외부 설정 크레이트 추가에 따른 의존성 증가와 일반 INI 문법과의 불일치를 차단하면서 기존 Python spaCy의 config.cfg 파일과 F-1 수준의 포맷 호환성을 확보한다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-25",
+      "title": "중립 설정 데이터 모델과 serde 기반 스키마 검증 계약",
+      "statement": "spacy_infra::config는 DQ-3의 외부 타입 격리 원칙에 따라 serde_json::Value를 공개 API에 노출하지 않고 자체 중립 데이터 모델인 Config, ConfigSection, ConfigValue(Null, Bool, Int, Float, String, Array, Section의 7개 변형)를 정의한다. 내부 저장소로 BTreeMap을 사용하여 결정론적 키 순서와 .cfg 왕복 직렬화(from_str, from_file, to_str, to_file)를 보장하며, ConfigSection::deserialize_as<T: DeserializeOwned>()로 타입 안전한 스키마 검증을 제공하고 ConfigSection::from_serializable<T: Serialize>()로 구조체 기반 기본 설정 생성을 지원한다.",
+      "basis": "외부 직렬화 백엔드 타입이 공개 API에 누출되는 것을 방지하면서도 Python confection의 Pydantic 기반 타입 검증에 대응하는 Rust 관용 검증 경로를 제공하기 위함이다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-26",
+      "title": "설정 변수 보간, 재귀 병합·오버라이드, 및 상향식 레지스트리 해석 계약",
+      "statement": "spacy_infra::config::Config는 변수 보간(interpolate), 재귀 병합(merge), 점 표기 키-값 오버라이드(apply_overrides), 그리고 RegistryHub와 연계한 상향식(bottom-up) @ 블록 해석(resolve -> ResolvedConfig)을 제공한다. 변수 보간은 값 전체가 단일 참조일 때 대상의 원래 타입을 보존하고 문자열 내부에 포함될 때 스칼라 값을 문자열로 치환하며, 순환 참조·미정의 경로 참조·동일 섹션 내 @ 키 중복 선언이 발생하면 조용한 폴백 없이 즉시 SpacyError::Config를 반환한다.",
+      "basis": "spaCy v3 설정 파일의 핵심 기능인 변수 참조, 기본 설정 병합, 및 중첩 컴포넌트 팩토리 조립을 결정론적이고 안전한 방식으로 재현하기 위함이다.",
+      "source": "infra-2 (2026-12-09)",
+      "status": "active"
     }
   ]
 }

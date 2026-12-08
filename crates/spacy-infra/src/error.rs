@@ -52,6 +52,16 @@ pub enum SpacyError {
     /// An unexpected internal consistency failure.
     #[error("internal error: {0}")]
     Internal(String),
+
+    /// A registry registration, lookup, removal, or downcast failure.
+    // DD:DQ-20 — Separate registry and config failures from generic I/O and serialization errors.
+    #[error("registry error: {0}")]
+    Registry(String),
+
+    /// A configuration parsing, interpolation, merging, validation, or resolution failure.
+    // DD:DQ-20 — Separate registry and config failures from generic I/O and serialization errors.
+    #[error("configuration error: {0}")]
+    Config(String),
 }
 
 #[cfg(test)]
@@ -76,6 +86,8 @@ mod tests {
             },
             SpacyError::Unimplemented { deferred_id: "O-4" },
             SpacyError::Internal(String::from("invariant check failed")),
+            SpacyError::Registry(String::from("unknown factory 'demo.v1'")),
+            SpacyError::Config(String::from("invalid section header at line 3")),
         ];
 
         for err in &samples {
@@ -89,6 +101,21 @@ mod tests {
                 "error Display string must never contain internal DD markers: {rendered}"
             );
         }
+    }
+
+    #[test]
+    fn registry_and_config_display_prefixes_match_contract() {
+        let reg_err = SpacyError::Registry(String::from("duplicate entry 'tok2vec'"));
+        assert_eq!(
+            reg_err.to_string(),
+            "registry error: duplicate entry 'tok2vec'"
+        );
+
+        let cfg_err = SpacyError::Config(String::from("undefined variable '${paths.train}'"));
+        assert_eq!(
+            cfg_err.to_string(),
+            "configuration error: undefined variable '${paths.train}'"
+        );
     }
 
     #[test]
