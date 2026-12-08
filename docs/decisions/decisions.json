@@ -137,6 +137,22 @@
       "basis": "Python srsly가 .gz 확장자를 자동으로 처리하며 spaCy의 룩업 테이블과 코퍼스 자산 상당수가 Gzip 압축 형식으로 배포되기 때문이다.",
       "source": "infra-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-18",
+      "title": "공개 리포지토리의 .gitignore 추적 경계",
+      "statement": "공개 리포지토리에서 외부 환경이나 CI가 cargo xtask ci를 그대로 재현할 수 있도록 docs/decisions/ 디렉터리와 향후 작성할 docs/architecture.md는 Git 추적 대상에 포함한다. 반면 개인 에이전트 설정과 비추적 작업 산출물인 /.agents, GEMINI.md, docs/build_reports/, docs/Explosion_spaCy_*.html, target/, ENTRY_CARD_*.json, IMPLEMENTATION_PLAN_*.md, .env는 .gitignore에 명시하여 제외한다.",
+      "basis": "리포지토리를 공개로 운영할 때 개인 작업 설정은 노출하지 않으면서도 코드 내 DD 표지와 원장 검증 게이트가 누구의 환경에서도 깨지지 않도록 보장하기 위함이다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-19",
+      "title": "BloomFilter의 64비트 전체 활용과 시드 반영 이중 해싱 세칙",
+      "statement": "spacy_infra::map::BloomFilter는 원본 preshed 구현의 워드당 하위 8비트만 사용하는 특이점과 내부 해싱 시 구조체 시드 대신 0을 고정 전달하는 동작을 답습하지 않는다. 대신 Vec<u64> 워드의 전체 64비트를 활용하고 생성 시 전달받은 seed를 정상적으로 반영하는 표준 Kirsch-Mitzenmacher 이중 해싱으로 구현한다.",
+      "basis": "원본 preshed의 구현 결함을 제거하여 메모리 효율과 해시 분포의 정확성을 확보하기 위함이며, 배포되는 spaCy 모델이 preshed.BloomFilter의 원시 바이트 덤프를 직접 로드하는 구조가 아니므로 표준 구현을 채택해도 기능 동등성(F-1)이 훼손되지 않는다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
     }
   ]
 }
