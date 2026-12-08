@@ -1,0 +1,142 @@
+{
+  "register": "decisions",
+  "schema_version": "1.0",
+  "entries": [
+    {
+      "id": "DQ-1",
+      "title": "멀티 크레이트 워크스페이스와 최상위 파사드 구조 채택",
+      "statement": "프로젝트는 멀티 크레이트 Cargo Workspace 구조를 채택하며, 최상위 파사드 크레이트인 spacy가 내부 계층 크레이트의 공개 표면을 재노출하여 사용자가 단일 의존성으로 spaCy 관례에 맞는 경로 체계를 사용할 수 있게 한다.",
+      "basis": "계층 간 의존성 방향을 컴파일러가 강제하고, 추론과 학습 계층이 확장될 때 증분 컴파일 효율을 확보할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-2",
+      "title": "MIT 단독 라이선스 채택",
+      "statement": "프로젝트 전체 워크스페이스와 배포 패키지의 라이선스는 원본 Explosion AI spaCy의 저작물 라이선스를 승계하여 MIT 단독 라이선스로 설정한다.",
+      "basis": "원본 MIT 저작물의 포팅 프로젝트이므로 동일한 라이선스를 채택하는 편이 법적 정합성과 저작권 고지 관리에 가장 명확하다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-3",
+      "title": "시점 중립성 집행 세칙",
+      "statement": "F-2를 집행하기 위해 워크스페이스 전역에서 edition = \"2024\"와 stable 도구 체인을 유지하고, nightly 전용 기능과 외부 크레이트의 실험적 피처 사용을 금지하며, 외부 크레이트의 타입과 에러가 공개 API 시그니처에 직접 노출되지 않도록 내부 래퍼 뒤로 격리하고, 모든 외부 의존성은 워크스페이스 루트의 [workspace.dependencies] 한 곳에서만 선언하되 불필요한 패치 고정과 상한 핀을 피한다.",
+      "basis": "외부 크레이트의 메이저 버전이 변경되더라도 내부 구현만 교체하여 공개 API와 하위 호환성을 유지할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-4",
+      "title": "루트 패키지 겸 워크스페이스 배치와 spacy-infra 단일 크레이트 구성",
+      "statement": "리포지토리 루트인 spacy/Cargo.toml이 최상위 파사드 라이브러리 크레이트 spacy(src/lib.rs)이면서 동시에 Cargo Workspace 루트(members = [\".\", \"crates/spacy-infra\", \"crates/xtask\"])를 겸한다. infra 아크의 모든 기반 기능은 crates/spacy-infra 단일 크레이트 내부의 모듈로 구성한다.",
+      "basis": "이미 개설된 루트 spacy 크레이트 구조를 유지하면서 초기 크레이트 분할에 따른 관리 비용과 버전 동기화 부담을 최소화한다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-5",
+      "title": "결정 원장 최소 핵심 필드 스키마",
+      "statement": "docs/decisions/ 아래 레지스터 5종은 공통 최상위 키(register, schema_version, entries)를 가지며, 초기 구축 단계에 필요한 최소 핵심 필드 집합(invariants: id, title, statement, basis, source / decisions: id, title, statement, basis, source, status / deferred: id, title, reason, reopen_trigger, state, source / rejected: id, title, killing_reason, reopen_trigger, source / glossary: id, term, definition, source)을 docs/decisions/SPEC.md에 규정하고 검증 코드로 강제한다.",
+      "basis": "초기 구축 단계의 원장 관리 부담을 낮추면서도 식별자 유일성, 상태 어휘, 출처 추적성을 기계적으로 검증할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-6",
+      "title": "순수 Rust xtask 기반 원장 검증 및 통합 CI 실행기",
+      "statement": "원장 정합성 검증과 필수 품질 게이트 4종(cargo fmt, cargo clippy, cargo test, cargo doc)의 통합 실행은 파이썬 런타임에 의존하지 않고 워크스페이스 내부의 순수 Rust 크레이트 crates/xtask(cargo xtask check-ledger 및 cargo xtask ci)로 구현한다.",
+      "basis": "개발 환경에서 별도의 스크립트 런타임 의존성을 제거하여 시점 중립성(F-2)과 실행 재현성을 확보한다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-7",
+      "title": "thiserror 기반 통합 에러 타입과 외부 에러 격리",
+      "statement": "spacy_infra::error 모듈에 thiserror 기반의 #[non_exhaustive] 열거형 SpacyError와 별칭 pub type Result<T> = std::result::Result<T, SpacyError>를 정의한다. 표준 라이브러리 타입인 std::io::Error를 제외한 모든 외부 크레이트 에러 타입은 공개 변형에 직접 노출하지 않고 자체 변형으로 변환하여 격리한다.",
+      "basis": "DQ-3의 외부 타입 격리 원칙을 준수하면서 향후 상위 아크가 기존 호출자를 깨지 않고 도메인 에러 변형을 확장할 수 있게 한다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-8",
+      "title": "SpacyError 초기 6개 변형과 DD 표지 비노출 규약",
+      "statement": "infra-1에서 SpacyError는 Io, Serialization, InvalidInput, UnknownVocabulary, Unimplemented { deferred_id: &'static str }, Internal의 여섯 가지 변형으로 출발한다. 사용자나 호출자에게 노출되는 Display 출력 문자열에는 내부 원장 표지(DD:)를 포함하지 않는다.",
+      "basis": "인프라 계층의 실패 원인을 조용한 실패 없이 명확히 분류하고, 미구현 기능은 원장 이연 ID와 연결된 명시적 에러로 강제하기 위함이다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-9",
+      "title": "cymem 대체 전략으로 Rust 표준 소유권 모델 확정",
+      "statement": "Explosion의 cymem에 대응하는 별도의 메모리 풀 래퍼는 구현하지 않으며, Vec, Box, Arc 기반의 Rust 표준 소유권 모델을 프로젝트의 기본 메모리 관리 전략으로 확정한다.",
+      "basis": "cymem은 Cython에서 C 메모리 할당 수명을 Python 가비지 컬렉터와 묶기 위한 우회 도구였으며, Rust에서는 소유권과 대여 검사기가 컴파일 타임에 동일 역할을 안전하게 수행한다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-10",
+      "title": "외부 의존성 없는 순수 안전 Rust MurmurHash 구현",
+      "statement": "murmurhash 대체 계층은 외부 해시 크레이트에 의존하지 않고 spacy_infra::hash 모듈에 MurmurHash2 64A(hash64), MurmurHash3 32비트(hash32), MurmurHash3 128비트(hash128), 그리고 spaCy 문자열 해시 시드 상수(SPACY_STRING_HASH_SEED)를 #![deny(unsafe_code)] 규율을 지키는 순수 안전 Rust 정수 비트 연산으로 직접 구현한다.",
+      "basis": "MurmurHash2와 MurmurHash3는 명세가 영구 고정된 짧은 공개 알고리즘이므로 직접 구현하면 C++ 빌드 의존성과 unsafe 코드 및 버전 충돌 위험을 모두 제거할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-11",
+      "title": "원본 spaCy 기준 구현 대조를 통한 해시 비트 호환성 검증",
+      "statement": "spacy_infra::hash의 모든 해시 함수와 SPACY_STRING_HASH_SEED 상수는 리포지토리 외부 형제 경로(../spacy-original/murmurhash 및 ../spacy-original/spaCy)의 원본 구현을 읽기 전용으로 대조하여 도출한 골든 테스트 벡터(빈 바이트열, ASCII, 다국어 UTF-8, 8바이트 경계 길이, 시드 0과 1 및 임의 시드)로 단위 테스트에서 비트 단위 일치를 검증한다.",
+      "basis": "해시 결과가 1비트라도 달라지면 기존 spaCy 사전학습 모델의 임베딩 테이블 행 인덱스가 어긋나 F-1의 산출 동작 동등성이 무너진다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-12",
+      "title": "표준 HashMap과 자체 패스스루 해셔 기반 PreshMap 구현",
+      "statement": "PreshMap<V>는 외부 해시 맵 크레이트를 추가하지 않고 Rust 표준 라이브러리의 std::collections::HashMap에 자체 안전 패스스루 해셔(IdentityHasher 및 BuildIdentityHasher)를 결합한 래퍼 구조체로 spacy_infra::map에 구현한다.",
+      "basis": "Rust 표준 HashMap은 내부적으로 이미 SwissTable 엔진을 사용하며, 자체 패스스루 해셔를 결합하면 외부 의존성 없이 RandomState의 비결정성을 제거하고 사전 해싱된 u64 키를 재해싱 없이 조회할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-13",
+      "title": "preshed 대체 3종(PreshMap, PreshCounter, BloomFilter) 순수 Rust 구현",
+      "statement": "spacy_infra::map 모듈은 preshed에 대응하는 PreshMap<V>, PreshCounter, BloomFilter 3종을 모두 외부 의존성 없는 순수 Rust로 구현한다. PreshCounter는 PreshMap<i64>를 기반으로, BloomFilter는 Vec<u64> 비트 배열과 spacy_infra::hash를 기반으로 구성한다.",
+      "basis": "preshed의 핵심 자료구조 세 가지를 infra-1에서 완결해 두면 후속 아크에서 빈도 집계와 근사 집합 검사가 필요할 때 즉시 일관된 인터페이스로 소비할 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-14",
+      "title": "사전 해시 자료구조의 외부 가변성과 Send + Sync 동시성 경계",
+      "statement": "PreshMap<V>, PreshCounter, BloomFilter는 내부 락을 두지 않고 Rust 표준 컬렉션과 동일한 외부 가변성(&mut self)을 유지하며, 저장 값 타입이 스레드 안전할 때 자동으로 Send와 Sync를 만족하도록 설계한다. 멀티스레드 공유 쓰기 동기화는 상위 core 아크의 소비 계층에 위임한다.",
+      "basis": "스레드 로컬 연산 경로에 불필요한 락 오버헤드를 강제하지 않으면서도 공유 자원이 필요한 상위 계층에서 RwLock 등으로 유연하게 감쌀 수 있다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-15",
+      "title": "srsly 대체 4종 포맷 직렬화 API와 JSONL 스트리밍 계약",
+      "statement": "spacy_infra::serde 모듈은 JSON, JSONL, MessagePack, YAML 네 가지 포맷에 대해 메모리 변환 함수(json_dumps, json_loads, msgpack_dumps, msgpack_loads, yaml_dumps, yaml_loads)와 파일 입출력 함수(read_json, write_json, read_jsonl, write_jsonl, read_msgpack, write_msgpack, read_yaml, write_yaml)를 제공한다. read_jsonl은 대용량 파일을 한 번에 메모리에 올리지 않고 BufReader 기반의 스트리밍 Iterator<Item = Result<T>>를 반환한다.",
+      "basis": "Python srsly의 함수명과 사용 관례를 유지하면서 대용량 자연어 코퍼스 파일 처리 시 메모리 고갈을 방지하기 위함이다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-16",
+      "title": "직렬화 백엔드 크레이트 선정과 내부 격리",
+      "statement": "spacy_infra::serde의 직렬화 백엔드는 serde(derive 피처), serde_json, rmp-serde, 그리고 순수 Rust YAML 구현체인 serde-saphyr를 워크스페이스 루트 [workspace.dependencies]에 단일 선언하여 사용한다. 모든 백엔드 크레이트의 에러와 내부 타입은 spacy_infra::serde와 SpacyError 뒤로 격리한다.",
+      "basis": "유지보수가 중단된 기존 YAML 크레이트를 피하고 unsafe 코드 없는 활성 순수 Rust 구현체를 채택함으로써 시점 중립성(F-2)과 안전성 규율을 동시에 충족한다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-17",
+      "title": "flate2 기반 .gz 파일 투명 압축 및 해제 지원",
+      "statement": "spacy_infra::serde의 파일 입출력 함수 가운데 read_json, write_json, read_jsonl, write_jsonl, read_msgpack, write_msgpack은 파일 경로 확장자가 .gz인 경우 flate2 크레이트를 사용해 Gzip 압축과 해제를 투명하게 수행한다.",
+      "basis": "Python srsly가 .gz 확장자를 자동으로 처리하며 spaCy의 룩업 테이블과 코퍼스 자산 상당수가 Gzip 압축 형식으로 배포되기 때문이다.",
+      "source": "infra-1 (2026-12-09)",
+      "status": "active"
+    }
+  ]
+}

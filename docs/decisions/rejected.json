@@ -1,0 +1,13 @@
+{
+  "register": "rejected",
+  "schema_version": "1.0",
+  "entries": [
+    {
+      "id": "rej:pickle-serialization",
+      "title": "Python pickle 직렬화 포맷 지원 기각",
+      "killing_reason": "Python pickle은 임의의 Python 바이트코드 실행에 의존하는 포맷이어서 보안 위험이 크고 Rust 런타임 아키텍처에 부적합하며, spaCy v3의 모델과 파이프라인 직렬화는 MessagePack과 JSON을 중심으로 이루어지므로 포팅 실익이 없다.",
+      "reopen_trigger": null,
+      "source": "infra-1 (2026-12-09)"
+    }
+  ]
+}

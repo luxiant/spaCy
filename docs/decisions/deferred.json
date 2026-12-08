@@ -1,0 +1,38 @@
+{
+  "register": "deferred",
+  "schema_version": "1.0",
+  "entries": [
+    {
+      "id": "O-1",
+      "title": "Python spaCy 에러 코드 체계 매핑 도입",
+      "reason": "infra-1의 오류는 입출력과 직렬화 중심의 범용 인프라 오류이므로 Python spaCy 도메인 에러 코드(E001 등) 매핑과 code() 메서드 추가를 선행하지 않는다.",
+      "reopen_trigger": "core 아크에서 Vocab, Doc, Tokenizer 등 도메인 에러가 처음 정의되어 spaCy 에러 코드 대조가 필요해질 때 재개한다.",
+      "state": "살아 있음",
+      "source": "infra-1 (2026-12-09)"
+    },
+    {
+      "id": "O-2",
+      "title": "tracing 기반 구조화 로깅 도입",
+      "reason": "infra-1의 무상태 프리미티브 계층에는 실행 계측 로깅이 필요한 경로가 없으므로 tracing 크레이트 의존성을 선행 도입하지 않는다.",
+      "reopen_trigger": "infra-2의 설정·레지스트리 계층이나 core 아크의 파이프라인 실행 경로에서 구조화 진단 이벤트 발행이 필요해질 때 재개한다.",
+      "state": "살아 있음",
+      "source": "infra-1 (2026-12-09)"
+    },
+    {
+      "id": "O-3",
+      "title": "외부 아레나 할당기(bumpalo 등) 도입 여부 재검토",
+      "reason": "소비자 데이터 구조가 확정되기 전에 아레나 할당기를 선행 추상화하면 불필요한 라이프타임 복잡도와 미사용 코드가 발생할 수 있다.",
+      "reopen_trigger": "core 아크 또는 파서 구현 단계에서 Doc 생성이나 상태 전이 처리의 힙 할당 병목이 벤치마크로 실측될 때 재개한다.",
+      "state": "살아 있음",
+      "source": "infra-1 (2026-12-09)"
+    },
+    {
+      "id": "O-4",
+      "title": "srsly msgpack_numpy 바이너리 확장 타입 지원",
+      "reason": "infra 아크는 행렬과 텐서 표현(blis, thinc 대체 계층)을 알지 못하는 최하위 계층이므로 NumPy 배열용 MessagePack 확장을 선행 구현할 수 없다.",
+      "reopen_trigger": "후속 ML·텐서 아크에서 텐서 데이터 구조가 확정되고 기존 spaCy 모델 가중치나 단어 벡터의 MessagePack 적재를 구현할 때 재개한다.",
+      "state": "살아 있음",
+      "source": "infra-1 (2026-12-09)"
+    }
+  ]
+}

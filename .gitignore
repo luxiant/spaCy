@@ -1,0 +1,8 @@
+/.agents
+GEMINI.md
+docs/build_reports/
+docs/Explosion_spaCy_*.html
+target/
+ENTRY_CARD_*.json
+IMPLEMENTATION_PLAN_*.md
+.env
