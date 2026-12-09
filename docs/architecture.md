@@ -1,6 +1,6 @@
 # spaCy Rust 포팅 아키텍처 (`docs/architecture.md`)
 
-이 문서는 Rust 기반 spaCy 포팅 프로젝트의 워크스페이스 구조, 단방향 계층 경계, `spacy-infra` 기반 계층, `spacy-core` 1~3계층, `spacy-language` 4계층의 공개 계약, 전역 설계 불변식, 이연 항목 현황, 그리고 후속 `rules`·`ml`·`training` 아크로 이어지는 진입 경계를 기술합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목(`DQ-1`~`DQ-83`, `F-1`~`F-2`, `O-1`~`O-4`, 기각 3종)과 일치합니다.
+이 문서는 Rust 기반 spaCy 포팅 프로젝트의 워크스페이스 구조, 단방향 계층 경계, `spacy-infra` 기반 계층, `spacy-core` 1~3계층, `spacy-language` 4계층의 공개 계약, 전역 설계 불변식, 이연 항목 현황, 그리고 후속 `rules`·`ml`·`training` 아크로 이어지는 진입 경계를 기술합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목(`DQ-1`~`DQ-84`, `F-1`~`F-2`, `O-1`~`O-4`, 기각 3종)과 일치합니다.
 
 ---
 
@@ -77,7 +77,7 @@ flowchart TD
 | `spacy` 1계층 (`symbols`, `attrs`, `parts_of_speech`, `structs`, 저수준 `util`) | `core` 완료 | `spacy_core`의 1계층 6개 모듈에 원본 정수 ID·비트플래그 호환 상수와 열거형(`Pos` 21종, `AttrId` 89종, `symbols` 457종), 평면 레코드(`LexemeData`, `TokenData`), 및 `exclude` 직렬화 보조 함수를 구현합니다. | `DQ-28`~`DQ-31`, `DQ-41`, `DQ-42`, `DQ-43` |
 | `spacy` 2계층 (`StringStore`, `lex_attrs`, `Lexeme`, `Morphology`, `Lookups`, `Vectors`, `Vocab`) | `core` 완료 | `spacy_core`의 2계층 7개 모듈에 락 분리 기반 스레드 안전 `StringStore`·`Morphology`·`Vocab`, 무의존성 Unicode `lex_attrs`, `BloomFilter` 결합 `Lookups`, 및 `O-4` 경계 자리표시자 `Vectors`를 구현합니다. | `DQ-32`~`DQ-40`, `DQ-42`, `DQ-51` |
 | `spacy` 3계층 (`Doc`, `Token`, `Span`, `MorphAnalysis`, `SpanGroup`, `Retokenizer`, `Underscore`, `DocBin`) | `core` 완료 | `spacy_core::tokens` 8개 하위 모듈에 단일 소유 `Doc`, 경량 `Copy` 뷰(`Token<'a>`, `Span<'a>`)와 가변 뷰(`TokenMut<'a>`), `MorphAnalysis`, 자기 참조 배제 `SpanGroup`, 원자적 `Retokenizer`, `Underscore` 확장 뷰, `AttrArray`, 및 `.spacy` `DocBin`을 구현합니다. | `DQ-43`~`DQ-56` |
-| `spacy` 4계층 (`defaults`, `lang/xx`, `Tokenizer`, `pipe_analysis`, `Pipe`, `Language`, `from_config`, `util`, `spacy::blank`) | `language` 완료 | `crates/spacy-language` 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)에 `tracing` 구조화 진단 파사드, 언어 중립 기본값과 `xx` 레지스트리, `fancy-regex` 비파괴적 2단계 `Tokenizer`, 순수 `pipe_analysis`, 객체 안전 `Pipe`와 `FactoryRegistry`, `std::thread::scope` 병렬 `Language` 오케스트레이터, `from_config`·`exclude` 직렬화, 및 `spacy::blank`·상위 로더를 구현합니다. | `DQ-58`~`DQ-83`, `O-2` |
+| `spacy` 4계층 (`defaults`, `lang/xx`, `Tokenizer`, `pipe_analysis`, `Pipe`, `Language`, `from_config`, `util`, `spacy::blank`) | `language` 완료 | `crates/spacy-language` 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)에 `tracing` 구조화 진단 파사드, 언어 중립 기본값과 `xx` 레지스트리, `fancy-regex` 비파괴적 2단계 `Tokenizer`, 순수 `pipe_analysis`, 객체 안전 `Pipe`와 `FactoryRegistry`, `std::thread::scope` 병렬 `Language` 오케스트레이터, `from_config`·`exclude` 직렬화, 및 `spacy::blank`·상위 로더를 구현합니다. | `DQ-58`~`DQ-84`, `O-2` |
 | Python `pickle` | 기각 | 임의 바이트코드 실행에 따른 보안 위험과 Rust 런타임 부적합성 때문에 지원을 기각합니다. | `rej:pickle-serialization` |
 | `catalogue` `entry_points` | 기각 | 외부 패키지 런타임 자동 스캔은 정적 링크 중심의 Rust 크레이트 구조와 맞지 않으므로 기각합니다. | `rej:catalogue-entry-points` |
 | 리플렉션 기반 `fill_config` | 기각 | Rust는 런타임 함수 시그니처 리플렉션을 지원하지 않으므로 `Default + Serialize` 구조체, `LanguageDefaults`, `FactoryMeta::default_config`, 그리고 `Config::merge` 조합으로 대체합니다. | `rej:reflection-fill-config` |
@@ -169,9 +169,9 @@ flowchart TD
 
 ---
 
-## 5. `spacy-language` 4계층 아키텍처와 공개 계약 (`DQ-58`~`DQ-83`, `O-2`)
+## 5. `spacy-language` 4계층 아키텍처와 공개 계약 (`DQ-58`~`DQ-84`, `O-2`)
 
-`crates/spacy-language`는 `#![deny(unsafe_code)]` 아래 다음 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)과 크레이트 루트 `blank` 진입점으로 구성됩니다. 외부 크레이트 `tracing`과 `fancy-regex`의 타입·에러는 내부 모듈과 불투명 래퍼 뒤로 완전히 격리하며, 프로세스 전역 가변 싱글턴을 배제합니다.
+`crates/spacy-language`는 `#![deny(unsafe_code)]` 아래 다음 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)과 크레이트 루트 `blank` 진입점으로 구성됩니다. 외부 크레이트 `tracing`과 `fancy-regex`의 타입·에러는 내부 모듈과 불투명 래퍼 뒤로 완전히 격리하며, 프로세스 전역 가변 싱글턴을 배제합니다. 또한 원본 Python spaCy 4개 영역 실측 대조로 확정한 정적 속성 허용 테이블, 에러·경고 코드 매핑, `RegistryHub` 뉴타입 래퍼, 역직렬화 순서, 및 메타·설정 동기화 세부 규약은 `DQ-84`에 통합 수록하여 기준을 유지합니다.
 
 ### 5-1. `diag` — 내부 구조화 진단 파사드 (`DQ-59`, `O-2` 소비 종료)
 
