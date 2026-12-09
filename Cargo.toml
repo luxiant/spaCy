@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     ".",
     "crates/spacy-infra",
+    "crates/spacy-core",
     "crates/xtask",
 ]
 
@@ -28,3 +29,4 @@ license.workspace = true
 
 [dependencies]
 spacy-infra = { workspace = true }
+spacy-core = { path = "crates/spacy-core" }

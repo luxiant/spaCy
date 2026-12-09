@@ -217,6 +217,118 @@
       "basis": "../spacy-original/confection/ 원본 구현 및 spaCy v3 실제 config.cfg 샘플과의 실측 대조 결과를 반영하여 F-1 호환성을 확보하고, 섹션 오타나 손상된 리터럴 및 Null 문자열 오염으로 인한 조용한 실패를 구조적으로 차단하기 위함이다.",
       "source": "infra-2 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-28",
+      "title": "spacy-core 크레이트 워크스페이스 편입 및 단방향 의존성 경계",
+      "statement": "워크스페이스 루트 Cargo.toml의 멤버 목록에 crates/spacy-core를 추가하여 members = [\".\", \"crates/spacy-infra\", \"crates/spacy-core\", \"crates/xtask\"]로 확장한다. crates/spacy-core는 내부 크레이트인 spacy-infra와 워크스페이스 루트에 이미 승인된 의존성만 단방향으로 소비하며, edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 그대로 계승한다.",
+      "basis": "DQ-1과 DQ-4의 계층별 워크스페이스 규율에 따라 자연어 처리 코어 도메인 계층이 기반 인프라 계층만을 단방향으로 참조하도록 컴파일 타임에 강제하고, core-1 단계에서 불필요한 외부 크레이트 증가를 차단하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-29",
+      "title": "SpacyError의 Python spaCy 에러 코드 체계 확장 및 O-1 소비 종료",
+      "statement": "별도의 분리된 CoreError 타입을 신설하지 않고 spacy_infra::error::SpacyError를 워크스페이스 단일 통합 에러 타입으로 유지한다. 기존 이연 항목 O-1을 소비로 닫기 위해 SpacyError에 선택적 에러 코드 조회 메서드(pub fn code(&self) -> Option<&'static str>)와 코드 보유 도메인 오류 변형(SpacyError::Domain { code: &'static str, message: String }) 및 생성 보조 함수를 추가한다. Domain 변형의 Display 출력은 [E###] 접두사 형식을 사용하며, 모든 에러 변형의 Display 출력에는 내부 원장 표지(DD:)를 포함하지 않는다.",
+      "basis": "DQ-7과 DQ-8의 통합 에러 확장 원칙을 유지하면서 core 아크부터 발생하는 도메인 오류에 원본 Python spaCy 에러 코드를 일관되게 매핑하여 F-1 동등 경험을 제공하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-30",
+      "title": "개방형 u64 별칭과 닫힌 집합 #[repr(u64)] 열거형 혼합 심볼·속성·품사 체계",
+      "statement": "spacy-core의 심볼·속성·품사 ID 체계에서 개방형 문자열 해시 및 심볼 식별자(typedefs::HashId, typedefs::SymbolId, symbols 상수 및 IDS·NAMES 조회 함수)는 u64 별칭으로 제공하여 Python spaCy의 정수 ID 관례와 별도 변환 없이 호환되게 한다. 반면 유한하고 닫힌 집합인 토큰·어휘 속성(attrs::AttrId)과 유니버설 품사(parts_of_speech::Pos)는 #[repr(u64)] 강타입 열거형과 as_u64·from_u64 변환 함수를 함께 제공한다.",
+      "basis": "Python spaCy 사용자의 API 연속성(F-1)과 Rust의 컴파일 타임 분기 안전성을 함께 확보하고, 미지 속성이나 품사 ID를 기본값으로 조용히 접는 오류를 방지하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-31",
+      "title": "core-1 내부 레코드 경계(LexemeData·64비트 플래그) 및 원본 실측 대조 규약",
+      "statement": "spacy_core::typedefs와 spacy_core::structs는 페이즈 경계에 따라 core-1에서 공통 정수 별칭(HashId, SymbolId, AttrT, FlagsT)과 Lexeme 내부 레코드(LexemeData 및 64비트 어휘 속성 비트플래그 레이아웃)만 먼저 확정하고, Token 내부 레코드는 Doc 소유권 모델과 함께 설계하는 core-2로 분리한다. symbols, attrs, parts_of_speech의 정확한 정수 ID, Lexeme 비트플래그 위치, 그리고 O-1 에러 코드 번호는 구현 착수 시점에 리포지토리 외부 형제 경로(../spacy-original/spaCy/spacy/)의 원본 소스 파일을 읽기 전용으로 실측 대조하여 일치시킨다.",
+      "basis": "Doc과 Token의 메모리 레이아웃을 선행 추정하여 재작업을 유발하는 위험을 피하고, 원본 spaCy의 정수 ID·플래그 비트 위치·에러 코드와의 F-1 호환성을 실측 근거로 보장하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-32",
+      "title": "StringStore의 std::sync::RwLock 기반 내부 가변성과 Arc<str>·with_str 조회 모델",
+      "statement": "spacy_core::strings::StringStore는 외부 동시성 크레이트를 추가하지 않고 표준 라이브러리의 std::sync::RwLock과 spacy_infra::map::PreshMap<Arc<str>>을 결합하여 &self 기반의 내부 가변성과 Send + Sync를 제공한다. 락 포이즈닝이 발생하면 패닉하지 않고 SpacyError::Internal로 전파한다. 문자열 조회는 바이트 복사 없이 락을 즉시 해제할 수 있도록 Arc<str>을 반환하며(get(&self, id: HashId) -> Result<Arc<str>>), 참조 카운트 증가 없는 내부 경로를 위해 콜백 기반 with_str<R>(&self, id: HashId, f: impl FnOnce(&str) -> R) -> Result<R>을 함께 제공한다.",
+      "basis": "DQ-14가 core 아크에 위임한 멀티스레드 공유 쓰기 동기화를 외부 의존성 추가 없이 안전 Rust(#![deny(unsafe_code)])와 시점 중립성(F-2) 규율 안에서 충족하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-33",
+      "title": "StringStore 해싱, 해시 충돌 거부, 및 미등록 해시 도메인 에러 계약",
+      "statement": "StringStore의 모든 문자열 해싱은 spacy_infra::hash::hash_string(MurmurHash2 64A, SPACY_STRING_HASH_SEED)을 사용한다. 이미 등록된 동일 문자열을 다시 삽입하면 기존 HashId를 그대로 반환하는 멱등 연산으로 처리하고, 서로 다른 문자열이 같은 64비트 해시값을 생성하는 해시 충돌이 발생하면 기존 항목을 덮어쓰지 않고 SpacyError::Internal을 반환한다. 미등록 HashId를 조회하면 DQ-29 규약에 따라 원본 spaCy 에러 코드를 담은 SpacyError::Domain을 반환하며, 빈 문자열과 0의 매핑 규칙 및 기본 생성 시 심볼 사전 적재 여부는 ../spacy-original/spaCy/spacy/strings.pyx 실측 결과에 맞춘다.",
+      "basis": "해시 충돌이나 미등록 식별자 조회에서 발생하는 조용한 데이터 오염과 무음 폴백을 구조적으로 차단하고 원본 spaCy와 비트 및 동작 호환성(F-1)을 유지하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-34",
+      "title": "StringStore 삽입 순서 보존, 직렬화, 및 Python spaCy 대응 공개 API 계약",
+      "statement": "StringStore는 내부에 등록 순서를 기록하는 order: Vec<HashId>를 병행 유지하여 해시 테이블 버킷 순서에 의존하지 않는 결정론적 삽입 순서 스냅샷(strings(&self) -> Result<Vec<Arc<str>>>)과 직렬화를 보장한다. to_bytes와 from_bytes는 spacy_infra::serde의 MessagePack 함수를, to_disk와 from_disk는 JSON 파일 입출력 함수를 사용하며, spacy_core::strings 모듈은 자유 함수 hash_string과 StringStore의 핵심 공개 API(new, from_strings, add, get, with_str, as_int, contains_id, contains_str, len, is_empty, strings, to_bytes, from_bytes, to_disk, from_disk)를 제공한다.",
+      "basis": "동일 입력에 대해 항상 동일한 순회 및 직렬화 바이트를 산출하는 결정론 원칙을 보장하고 Python spaCy StringStore 사용자의 사용 관례(F-1)를 유지하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-35",
+      "title": "Lexeme 스냅샷 구조체 모델과 Vocab 경유 명시적 어휘 속성 갱신 계약",
+      "statement": "spacy_core::lexeme::Lexeme은 고정 크기 평면 레코드인 structs::LexemeData의 사본과 Arc<StringStore>를 함께 보유하는 스냅샷 구조체로 구현한다. 호출자는 Vocab 내부 락을 유지하지 않고도 스레드 간에 Lexeme의 어휘 속성 조회 메서드(orth, orth_, lower_, shape_, is_alpha, is_stop, check_flag 등)를 자유롭게 호출할 수 있으며, 어휘 속성의 수정은 Lexeme 자체에 이중 락을 두지 않고 Vocab의 명시적 갱신 메서드(set_lexeme_flag, set_lexeme_prob, update_lexeme 등)를 통해 공유 테이블에 반영한다.",
+      "basis": "개별 어휘 항목마다 RwLock을 두는 이중 락 오버헤드와 잠재적 교착 위험을 피하고, 후속 Doc·Token 계층에서 라이프타임 충돌 없이 안전하게 어휘 속성을 참조할 수 있게 하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-36",
+      "title": "언어 중립 lex_attrs 기본 규약과 LexAttrGetters·불용어 집합 주입 경계",
+      "statement": "개별 언어 규칙 데이터팩 전체를 core 아크에 포함하지 않으면서도 어휘 속성을 초기화하고 향후 언어별 규칙을 주입할 수 있도록, spacy_core::lex_attrs 모듈에 언어 중립 기본 속성 계산 함수군(is_alpha, is_ascii, is_digit, is_lower, is_upper, is_title, is_punct, is_space, is_bracket, is_quote, is_left_punct, is_right_punct, is_currency, like_url, like_num, like_email, word_shape, prefix, suffix, norm)을 제공한다. Vocab 생성 시에는 기본 구현을 대체할 수 있는 LexAttrGetters와 불용어 집합(stop_words)을 주입받는 경계를 열어 둔다.",
+      "basis": "core 아크의 범위를 언어 중립 데이터 구조로 유지하면서도 Lexeme이 실제 어휘 속성을 정확히 계산하고 후속 언어 규칙 아크와 무중단으로 결합될 수 있게 하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-37",
+      "title": "2계층 Morphology의 UD 정규화 인터닝과 RwLock 동시성·엄격 파싱 계약",
+      "statement": "Vocab이 소유하는 2계층 형태소 매핑 테이블인 spacy_core::morphology::Morphology는 Universal Dependencies 형식의 Feature=Value 쌍을 키 기준 사전순으로 정규화하여 공유 Arc<StringStore>에 인터닝한다. 내부 상태는 std::sync::RwLock으로 보호하여 &self 기반의 내부 가변성과 Send + Sync를 제공하며, 구분자 누락이나 빈 키·값처럼 형식이 손상된 입력은 조용히 건너뛰지 않고 명시적 오류를 반환한다.",
+      "basis": "원본 spaCy의 2계층 Morphology와 3계층 MorphAnalysis 계층 경계를 준수하고, 동일한 형태소 집합이 순서와 무관하게 항상 동일한 HashId로 매핑되도록 결정론을 보장하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-38",
+      "title": "Lookups·Table의 중립 값 모델(LookupValue), BloomFilter 결합, 및 외부 가변성 계약",
+      "statement": "spacy_core::lookups 모듈은 DQ-3의 외부 타입 격리 원칙에 따라 serde_json::Value를 공개 시그니처에 노출하지 않고 자체 중립 값 모델인 LookupValue(Null, Bool, Int, Float, String, Array, Map)를 정의한다. Table은 결정론적 순회와 직렬화를 위한 정렬 맵에 spacy_infra::map::BloomFilter와 선택적 default_value를 결합하며, Lookups는 BTreeMap<String, Table>과 spacy_infra::serde 기반의 to_bytes·from_bytes 및 to_disk·from_disk를 제공한다. Table과 Lookups 자체는 &mut self 외부 가변성과 Send + Sync를 유지하고 Vocab 내부에서 공유할 때만 RwLock으로 감싼다.",
+      "basis": "외부 직렬화 타입이 공개 API에 누출되는 문제를 방지하고, infra-1에서 구축한 BloomFilter를 활용해 미존재 키 조회를 가속하면서 결정론적 직렬화를 유지하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-39",
+      "title": "공유 Vocab의 락 분리 구조와 중첩 락 배제 교착 상태 방지 규약",
+      "statement": "spacy_core::vocab::Vocab은 strings(Arc<StringStore>), lexemes(RwLock<LexemeTable>, 내부에 PreshMap<LexemeData>와 결정론적 삽입 순서 order: Vec<HashId> 병행 유지), morphology(Morphology), lookups(RwLock<Lookups>), lex_attr_getters(LexAttrGetters), stop_words(RwLock<BTreeSet<String>>), vectors(Vectors)로 구성하여 락 경계를 분리하고 Send + Sync를 만족한다. 어휘 조회에서 캐시 미스가 발생할 때 lexemes 락을 보유한 채로 strings나 stop_words 락을 중첩 획득하는 것을 금지하며, 읽기 락 해제 후 문자열 인터닝과 어휘 속성 계산을 마치고 쓰기 락을 짧게 잡아 이중 검사 후 삽입한다.",
+      "basis": "여러 Doc이 Arc<Vocab>을 병렬로 공유하며 어휘를 지연 생성할 때 락 순서 역전으로 인한 교착 상태를 구조적으로 차단하고 읽기 동시성을 확보하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-40",
+      "title": "Vectors 빈 상태 자리표시자 경계와 O-4 미구현 에러 반환 계약",
+      "statement": "spacy_core::vectors::Vectors는 후속 ML·텐서 아크에서 실수 행렬 표현과 O-4(msgpack_numpy)가 확정되기 전까지 빈 상태 메타데이터 조회(name, width, n_keys, shape, is_empty)를 정상 제공하는 자리표시자 구조체로 구현한다. 실제 단어 벡터의 추가, 조회, 크기 변경, 그리고 비어 있지 않은 벡터의 직렬화·역직렬화 연산은 무음 빈 반환을 금지하고 DQ-8 규약에 따라 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환한다.",
+      "basis": "후속 ML·텐서 아크가 도래하기 전에도 Vocab의 공개 API 표면을 원본 spaCy와 일관되게 유지하면서 미구현 텐서 연산의 조용한 실패를 차단하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-41",
+      "title": "순환 의존성 차단을 위한 spacy_core::util 저수준 직렬화·경로 보조 경계",
+      "statement": "Python spaCy에서 발생하는 spacy.util과 spacy.language 사이의 순환 의존성을 Rust 계층 구조에서 원천 차단하기 위해, core-1의 spacy_core::util 모듈에는 상위 Language를 알지 못하는 저수준 직렬화·경로 보조 함수(exclude 필터링 기반의 다중 필드 to_bytes·from_bytes MessagePack 번들 및 to_disk·from_disk 디렉터리 입출력 헬퍼, ensure_path)만 배치한다. load_model, get_lang_class, blank처럼 Language에 의존하는 상위 로더 유틸리티는 차기 4계층 아크로 분리한다.",
+      "basis": "Rust 컴파일러의 단방향 모듈·크레이트 의존 규율(DQ-1)을 준수하면서 Vocab과 후속 Doc·DocBin이 공통의 exclude 기반 직렬화 계약을 재사용할 수 있게 하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
     }
   ]
 }

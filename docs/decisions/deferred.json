@@ -5,9 +5,9 @@
     {
       "id": "O-1",
       "title": "Python spaCy 에러 코드 체계 매핑 도입",
-      "reason": "infra-1의 오류는 입출력과 직렬화 중심의 범용 인프라 오류이므로 Python spaCy 도메인 에러 코드(E001 등) 매핑과 code() 메서드 추가를 선행하지 않는다.",
+      "reason": "infra-1의 오류는 입출력과 직렬화 중심의 범용 인프라 오류이므로 Python spaCy 도메인 에러 코드(E001 등) 매핑과 code() 메서드 추가를 선행하지 않는다. (core-1에서 DQ-29에 따라 소비로 닫힘.)",
       "reopen_trigger": "core 아크에서 Vocab, Doc, Tokenizer 등 도메인 에러가 처음 정의되어 spaCy 에러 코드 대조가 필요해질 때 재개한다.",
-      "state": "살아 있음",
+      "state": "닫힘",
       "source": "infra-1 (2026-12-09)"
     },
     {

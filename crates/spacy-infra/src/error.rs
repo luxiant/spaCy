@@ -62,6 +62,39 @@ pub enum SpacyError {
     // DD:DQ-20 — Separate registry and config failures from generic I/O and serialization errors.
     #[error("configuration error: {0}")]
     Config(String),
+
+    /// A domain-level error carrying an original Python spaCy error code (such as `"E018"`).
+    // DD:DQ-29 — Extend unified SpacyError with Python spaCy domain error codes.
+    // DD:O-1 — Consume deferred item O-1 by introducing domain error codes on SpacyError.
+    #[error("[{code}] {message}")]
+    Domain {
+        /// Static Python spaCy error code identifier (for example `"E018"`).
+        code: &'static str,
+        /// Human-readable English diagnostic message without internal ledger markers.
+        message: String,
+    },
+}
+
+impl SpacyError {
+    /// Construct a [`SpacyError::Domain`] variant carrying a Python spaCy error code.
+    // DD:DQ-29 — Provide helper constructor for coded domain errors.
+    #[must_use]
+    pub fn domain(code: &'static str, message: impl Into<String>) -> Self {
+        Self::Domain {
+            code,
+            message: message.into(),
+        }
+    }
+
+    /// Return the Python spaCy error code if this error is a [`SpacyError::Domain`] variant.
+    // DD:DQ-29 — Expose optional Python spaCy error code inspection on SpacyError.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Domain { code, .. } => Some(code),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +121,7 @@ mod tests {
             SpacyError::Internal(String::from("invariant check failed")),
             SpacyError::Registry(String::from("unknown factory 'demo.v1'")),
             SpacyError::Config(String::from("invalid section header at line 3")),
+            SpacyError::domain("E018", "Can't retrieve string for hash '42'."),
         ];
 
         for err in &samples {
@@ -100,6 +134,36 @@ mod tests {
                 !rendered.contains("DD:"),
                 "error Display string must never contain internal DD markers: {rendered}"
             );
+        }
+    }
+
+    #[test]
+    fn domain_error_code_and_display_match_spacy_format() {
+        let err = SpacyError::domain("E018", "Can't retrieve string for hash '999'.");
+        assert_eq!(err.code(), Some("E018"));
+        assert_eq!(
+            err.to_string(),
+            "[E018] Can't retrieve string for hash '999'."
+        );
+
+        let non_domain = [
+            SpacyError::Io(std::io::Error::other("io")),
+            SpacyError::Serialization {
+                format: "json",
+                message: String::from("bad"),
+            },
+            SpacyError::InvalidInput(String::from("bad")),
+            SpacyError::UnknownVocabulary {
+                vocabulary: "pos",
+                value: String::from("FOO"),
+            },
+            SpacyError::Unimplemented { deferred_id: "O-4" },
+            SpacyError::Internal(String::from("bug")),
+            SpacyError::Registry(String::from("missing")),
+            SpacyError::Config(String::from("bad")),
+        ];
+        for e in &non_domain {
+            assert_eq!(e.code(), None);
         }
     }
 

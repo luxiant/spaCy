@@ -7,7 +7,14 @@
 
 // DD:DQ-1 — Re-export internal crate surfaces through the top-level spacy facade.
 // DD:DQ-4 — Root package serves as both workspace root and spacy library facade.
+// DD:DQ-28 — Re-export spacy-core Layer 1 and Layer 2 modules and core types through the facade.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
+pub use spacy_core::{
+    AttrId, DEFAULT_OOV_PROB, EMPTY_LEXEME, HashId, LexAttrGetters, Lexeme, LexemeData, LookupKey,
+    LookupValue, Lookups, Morphology, OOV_RANK, Pos, StringStore, SymbolId, Table, Vectors, Vocab,
+    VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, lookups,
+    morphology, parts_of_speech, strings, structs, symbols, typedefs, util, vectors, vocab,
+};
 pub use spacy_infra::config::{
     Config, ConfigSection, ConfigValue, ResolvedConfig, ResolvedNode, ResolvedSection,
 };
@@ -61,5 +68,55 @@ mod tests {
 
         let cfg_err = SpacyError::Config(String::from("invalid"));
         assert!(cfg_err.to_string().starts_with("configuration error:"));
+    }
+
+    #[test]
+    fn facade_reexports_core_layer1_and_layer2_surface() {
+        assert_eq!(Pos::Noun.as_u64(), symbols::NOUN);
+        assert_eq!(AttrId::Orth.as_u64(), attrs::ORTH);
+        assert_eq!(hash_string("hello"), hash::hash_string("hello"));
+        assert_eq!(get_string_id("NOUN"), symbols::NOUN);
+
+        let store = StringStore::new();
+        let id: HashId = store.add("spaCy").unwrap();
+        assert_eq!(store.get(id).unwrap().as_ref(), "spaCy");
+
+        let vocab = Vocab::new();
+        vocab.set_stop_words(["the"]).unwrap();
+        let lex: Lexeme = vocab.get_str("The").unwrap();
+        assert_eq!(lex.orth_().unwrap().as_ref(), "The");
+        assert!(lex.is_stop());
+        assert!(lex.is_title());
+        assert!(lex.is_oov());
+
+        let morph_id = vocab.morphology().add("Number=Sing|Case=Nom").unwrap();
+        assert_eq!(
+            vocab
+                .morphology()
+                .get_by_key(morph_id, "Number")
+                .unwrap()
+                .as_deref(),
+            Some("Sing")
+        );
+
+        let mut lkp = Lookups::new();
+        let tbl: &mut Table = lkp.add_table("norm").unwrap();
+        tbl.set("colour", LookupValue::String(String::from("color")));
+        assert_eq!(
+            tbl.get(get_string_id("colour")),
+            Some(&LookupValue::String(String::from("color")))
+        );
+
+        let mut vecs = Vectors::new();
+        assert!(vecs.is_empty());
+        assert_eq!(vecs.shape(), (0, 0));
+        assert!(matches!(
+            vecs.add(id, &[0.1, 0.2]),
+            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        ));
+
+        let domain_err = SpacyError::domain("E018", "missing hash");
+        assert_eq!(domain_err.code(), Some("E018"));
+        assert_eq!(domain_err.to_string(), "[E018] missing hash");
     }
 }
