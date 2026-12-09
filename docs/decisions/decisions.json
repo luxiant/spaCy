@@ -329,6 +329,14 @@
       "basis": "Rust 컴파일러의 단방향 모듈·크레이트 의존 규율(DQ-1)을 준수하면서 Vocab과 후속 Doc·DocBin이 공통의 exclude 기반 직렬화 계약을 재사용할 수 있게 하기 위함이다.",
       "source": "core-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-42",
+      "title": "spacy-core 1~2계층의 원본 spaCy 실측 기반 호환 세칙",
+      "statement": "spacy-core 1~2계층은 ../spacy-original/spaCy/spacy/ 원본 실측 대조 결과에 따라 다음 일곱 가지 세부 호환 규약을 적용한다. 첫째, StringStore는 0..457 symbols LUT를 내장하여 초기 len() == 0을 유지하면서도 get(0) == \"\", get(92) == \"NOUN\", as_int(\"\") == 0, add(\"\") == 0, add(\"NOUN\") == 92(len() 미증가)를 따르며, 자유 함수 hash_string(\"\")는 spacy_infra::hash::hash_string(\"\")를 반환하고 get_string_id를 병행 제공하며, to_bytes·from_bytes는 MessagePack과 삽입 순서 보존을, to_disk·from_disk는 파일 경로 직접 JSON 입출력을 사용하되 역직렬화 시 기존 문자열을 보존하여 병합한다. 둘째, attrs::AttrId는 attrs.pxd 전체 89종(Cluster = 72, Prob = 82, SentEnd = 456, IsOovDeprecated = 13, Flag19..=Flag63 포함)과 대소문자 비구분 조회 및 \"IS_OOV\" 별칭을 수용하며, LexemeData는 prob(-20.0)·sentiment(0.0)·l2_norm(0.0)과 OOV_RANK(u64::MAX)·EMPTY_LEXEME 상수를 유지하고 Lexeme::is_oov()는 data.id == OOV_RANK 기준으로 판정한다. 셋째, lex_attrs는 외부 크레이트 없이 Unicode 15.1.0 P*(191)·Sc(21)·Lt(10)·isdigit(83) 정적 범위 테이블 이진 탐색과 순수 Rust like_email·like_url 스캐너로 구현하고 빈 문자열에 대한 모든 is_* 판별은 false(prefix(\"\")·suffix(\"\")는 \"\")를 반환한다. 넷째, Morphology는 add(\"\")·add(\"_\")를 symbols::UNDERSCORE(456)로 수용하고 get·get_by_key에서 0과 456은 빈 결과를 반환하되 그 외 미등록 HashId는 SpacyError::domain(\"E018\", ...)을 반환한다. 다섯째, Lookups::Table은 BTreeMap<HashId, LookupValue>와 LookupKey 트레이트(&str, String, &String, HashId)로 문자열과 정수 키를 겸용하며 기본 BloomFilter 크기는 DEFAULT_TABLE_BLOOM_BITS = 8192(1 KB, seed = 0, with_bloom_bits 병행)로 두고, Lookups::from_disk는 lookups.bin 파일 부재 시 빈 상태로 성공 반환하며 중복·미존재 테이블 오류에 E158·E159를 적용한다. 여섯째, Vectors는 add·get·resize에서 항상 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환하고 to_bytes·to_disk·from_bytes·from_disk는 빈 메타데이터(name, width = 0, n_keys = 0)만 왕복 허용하며 비어 있지 않은 벡터 데이터에 대해 O-4 오류를 반환한다. 일곱째, Vocab은 강타입 WritingSystem { direction, has_case, has_letters }(Default: \"ltr\", true, true)를 보유하고 직렬화 항목을 \"strings\", \"lookups\", \"vectors\" 3종으로 구성하며 역직렬화 완료 시 lexemes 캐시를 초기화한다.",
+      "basis": "core-1 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 9개 영역 원본 파일을 읽기 전용으로 실측 대조한 결과를 원장에 영구 보존하여, F-1 호환성과 F-2 무의존성 원칙 및 미등록 ID·손상 입력의 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
+      "source": "core-1 (2026-12-09)",
+      "status": "active"
     }
   ]
 }
