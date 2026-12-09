@@ -561,6 +561,110 @@
       "basis": "language-1의 STOP-0 원본 7개 영역 실측 대조와 STOP-2 fancy-regex 컴파일 실측 결과를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 직렬화·패턴 보존 기준을 명확히 유지하기 위함이다.",
       "source": "language-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-71",
+      "title": "spacy_language::pipe_analysis 독립 순수 분석 모듈 및 [W###] 진단 계약",
+      "statement": "spacy_language::pipe_analysis는 Language에 직접 의존하지 않는 독립 순수 분석 모듈(validate_attrs, dot_to_dict, analyze_pipes)로 구현한다. 표준 doc.*·token.*·span.* 속성 경로와 사용자 확장 경로(doc._.*, token._.*, span._.*)를 검증하여 미지 또는 비정상 속성은 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부하고, 결정론적 BTreeMap 기반의 PipeAnalysisReport(summary, problems, attrs)를 반환하며 누락 요구 속성 발견 시 spacy_language::diag를 통해 원본 대응 [W###] 구조화 진단 이벤트를 발행한다.",
+      "basis": "컴포넌트 속성 정합성 검증 로직을 Language 오케스트레이터와 분리해 단방향 구조를 유지하고, 잘못된 속성 선언을 등록 시점에 즉시 차단하면서 파이프라인 요구 속성 누락을 원본과 동등한 진단 코드(DQ-59)로 보고하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-72",
+      "title": "객체 안전 Pipe 공통 트레이트의 &mut Doc 실행·배치·다운캐스트·exclude 직렬화 계약",
+      "statement": "spacy_language::pipeline 모듈에 객체 안전 공통 트레이트 Pipe: Send + Sync를 정의한다. 실행 경로는 &mut Doc 제자리 수정 기반의 call(&self, doc: &mut Doc) -> Result<()>와 기본 구현을 갖춘 배치 메서드 pipe_batch(&self, docs: &mut [Doc]) -> Result<()>로 확정하고, name, is_trainable, labels, cfg 조회 메서드, 타입 안전한 다운캐스트용 as_any·as_any_mut, 그리고 is_serializable 및 DQ-41·DQ-69 계약을 따르는 exclude 기반 to_bytes·from_bytes·to_disk·from_disk 메서드를 제공한다.",
+      "basis": "컴포넌트 실행 중 오류가 발생하더라도 호출자인 Language가 Doc 소유권을 보존하여 error_handler에 복제 없이 전달할 수 있게 하고, 후속 rules·ml 아크의 규칙·신경망 컴포넌트가 단일 객체 안전 트레이트 위에서 배치 추론과 상태 직렬화를 일관되게 구현할 수 있게 하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-73",
+      "title": "전역 싱글턴 배제 FactoryMeta·FactoryContext·FunctionPipe·명시적 FactoryRegistry 계약",
+      "statement": "전역 가변 싱글턴 기반의 컴포넌트·팩토리 등록을 배제하고 spacy_language::pipeline에 FactoryMeta(factory, default_config, assigns, requires, retokenizes, scores, default_score_weights), 읽기 전용 FactoryContext<'a>, 상태 없는 함수형 컴포넌트 래퍼 FunctionPipe(is_serializable() == false), 그리고 &mut self 외부 가변성과 Send + Sync를 만족하는 명시적 FactoryRegistry(new, with_builtins, register_factory, register_factory_or_replace, register_component, create_pipe)를 구축한다. 등록 시점에 pipe_analysis::validate_attrs로 속성을 검증하여 중복 등록은 SpacyError::Registry로, 미등록 팩토리 조회는 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부하며, 인스턴스화 시 meta.default_config와 사용자 pipe_cfg를 재귀 병합한다.",
+      "basis": "DQ-21·DQ-23·DQ-51·DQ-62의 전역 상태 배제 및 테스트 격리 원칙을 4계층 파이프라인 팩토리에 일관되게 적용하고, FactoryContext<'a>로 pipeline과 Language 사이의 역참조 및 대여 충돌을 원천 차단하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-74",
+      "title": "Language 오케스트레이터 소유 구조, LanguageMeta, 및 &self/&mut self 동시성 경계",
+      "statement": "spacy_language::language::Language는 lang, vocab: Arc<Vocab>, tokenizer: Tokenizer, components: Vec<PipeEntry>, disabled: BTreeSet<String>, config: Config, meta: LanguageMeta(표준 meta.json 필드 및 extra: BTreeMap<String, ExtValue>), max_length, batch_size, factories: FactoryRegistry, error_handler: ErrorHandler를 소유한다. 최상위 락을 두지 않고 추론과 조회 경로는 &self와 Send + Sync로 멀티스레드 공유 실행을 지원하며, 파이프라인 구성과 설정을 변경하는 경로는 &mut self 외부 가변성으로 분리한다.",
+      "basis": "DQ-14·DQ-23·DQ-66의 외부 가변성과 동시성 분리 원칙을 오케스트레이터 계층에 일관되게 적용하여 Arc<Language> 기반 멀티스레드 추론 시 불필요한 락 경합과 실행 중 파이프라인 변질 위험을 컴파일 타임에 차단하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-75",
+      "title": "Language 실행 엔진(make_doc, call, error_handler) 및 임시 비활성화 스코프 계약",
+      "statement": "Language::make_doc은 max_length 상한을 검증한 뒤 tokenizer.tokenize를 호출하며, call과 process_doc은 활성 컴포넌트에 pipe.call(&mut doc)를 순차 실행하고 실패 시 error_handler에 (&name, pipe, &[doc], &err)를 전달한다(기본 오류 처리기는 오류를 즉시 전파한다). 임시 비활성화 제어는 &mut self 기반의 disable_pipes·enable_pipes 및 내부 Drop 복원 가드로 패닉 시에도 원복을 보장하는 클로저 스코프 with_select_pipes와, 공유 &self 상태에서 사용하는 무변이 오버라이드(call_with_disable, PipeOptions::disable)를 병행 제공한다.",
+      "basis": "파이프라인 실행 중 발생하는 컴포넌트 오류의 조용한 삼킴을 차단하면서 Python spaCy의 error_handler와 with nlp.select_pipes(...) 사용 경험을 Rust의 안전성과 대여 규율 안에서 동등하게 제공하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-76",
+      "title": "동적 파이프라인 제어(PipePosition, AddPipeOptions) 및 7계층 학습·평가 메서드 분리 경계",
+      "statement": "Language의 동적 파이프라인 제어는 PipePosition(First, Last, Before(PipeTarget), After(PipeTarget))과 AddPipeOptions를 사용하여 add_pipe, add_pipe_instance, remove_pipe, replace_pipe, rename_pipe, get_pipe, get_pipe_mut, get_pipe_as, get_pipe_mut_as, get_pipe_meta, has_pipe, pipe_names, component_names, disabled, analyze_pipes를 제공하고, 중복 이름·미존재 대상·충돌 위치 지정은 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부한다. Example·Scorer·옵티마이저에 의존하는 7계층 학습·평가 메서드(initialize, update, evaluate, rehearse, resume_training)는 language-2에 포함하지 않고 후속 training 아크로 분리한다.",
+      "basis": "위치 지정 충돌을 타입 수준에서 일차 차단하고 런타임 오용을 원본과 동등한 도메인 에러로 보고하면서, 4계층 오케스트레이터와 7계층 학습 루프의 단방향 계층 경계를 명확히 유지하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-77",
+      "title": "지연 배치 스트리밍 pipe·pipe_tuples 및 std::thread::scope 무의존성 병렬 처리 계약",
+      "statement": "Language의 배치 스트리밍은 지연 이터레이터를 반환하는 pipe, pipe_with_options, 그리고 Python의 as_tuples=True를 타입 안전하게 분리한 pipe_tuples로 제공하며, 각 배치에서 활성 컴포넌트의 pipe.pipe_batch(&mut docs)를 순차 호출한다. 병렬 처리는 신규 외부 크레이트를 도입하지 않고 Rust 표준 라이브러리의 std::thread::scope로 &self를 공유하며(n_process == 1 단스레드, 0 가용 코어 자동 사용, > 1 지정 워커 수) 처리 결과를 입력 순서대로 재조립하여 결정론적 순서를 보장한다.",
+      "basis": "F-2의 시점 중립성 및 외부 의존성 최소화 원칙을 준수하고 향후 ml 아크의 텐서 연산 스레드풀과의 경합을 피하면서도 멀티코어 텍스트 배치 처리와 입력 순서 보존을 안전하게 달성하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-78",
+      "title": "Language::from_config 및 FromConfigOptions 기반 파이프라인 조립 계약",
+      "statement": "Language::from_config와 Language::from_config_with_options(config, FromConfigOptions)를 제공한다. [nlp] lang으로 언어 기본 설정을 조회해 사용자 config를 재귀 병합하고 overrides 적용 및 Config::interpolate()를 수행하며(rej:reflection-fill-config에 따라 런타임 리플렉션 auto_fill은 배제하고 언어 기본 설정과 FactoryMeta::default_config 병합으로 대체한다), Vocab·Tokenizer(@tokenizers 해석 포함, 미등록 시 오류, 비어 있지 않은 [nlp.vectors]는 O-4 오류)와 [nlp] pipeline 순서의 [components.*](factory 생성 및 로컬 디렉터리 경로 기반 source 복사 지원, 미구현 패키지명 모델 적재는 명시적 오류), disabled·enable·exclude 필터, 및 [nlp] 생애주기 콜백(before_creation, after_creation, after_pipeline_creation) 경계를 지원한다.",
+      "basis": "infra-2에서 구축한 Config·RegistryHub와 language-1의 LanguageDefaults·LanguageRegistry를 결합하여 선언적 config.cfg 기반 파이프라인 조립을 결정론적이고 조용한 폴백 없이 구현하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-79",
+      "title": "동적 파이프라인 변경 시 Language.config 자동 동기화 및 스코프 복원 계약",
+      "statement": "Language의 동적 파이프라인 변경 메서드(add_pipe, add_pipe_instance, remove_pipe, replace_pipe, rename_pipe, disable_pipes, enable_pipes, set_batch_size)는 내부 self.config의 [nlp] pipeline, [nlp] disabled, [nlp] batch_size, 및 [components.<name>] 섹션을 자동으로 동기화한다. with_select_pipes 스코프 종료 시에는 원래의 config와 disabled 상태를 그대로 복원한다.",
+      "basis": "실행 중 파이프라인을 동적으로 수정한 뒤 to_disk나 to_bytes로 직렬화할 때 저장된 config.cfg와 실제 파이프라인 구성이 어긋나는 불일치를 방지하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-80",
+      "title": "Language exclude 기반 결정론적 직렬화(to_bytes/from_bytes/to_disk/from_disk) 및 load_from_disk 계약",
+      "statement": "Language의 to_bytes, from_bytes, to_disk, from_disk는 DQ-41·DQ-69의 exclude 필터링 기반 직렬화 계약을 계승하여 meta.json(\"meta\"), config.cfg(\"config\"), tokenizer(\"vocab\" 제외), vocab, 및 is_serializable() == true인 각 파이프라인 컴포넌트의 상태를 결정론적으로 저장하고 복원한다(FunctionPipe 등 비직렬화 컴포넌트는 상태 파일 저장을 건너뛰되 설정과 메타 정보는 유지한다). 역직렬화 시 vocab을 먼저 복원한 뒤 tokenizer와 컴포넌트를 복원하며, 디렉터리에서 config.cfg로 조립과 상태 적재를 일괄 수행하는 Language::load_from_disk 연관 메서드를 제공한다. 필수 파일·컴포넌트 누락이나 비어 있지 않은 vectors(O-4) 적재 시에는 조용한 폴백 없이 명시적 SpacyError를 반환한다.",
+      "basis": "코어·토크나이저 계층의 공통 직렬화 규약을 파이프라인 전체로 일관되게 확장하고, ml 아크의 패키지 로더가 도래하기 전에도 로컬 디렉터리에 저장한 파이프라인을 단일 호출로 왕복 복원할 수 있게 하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-81",
+      "title": "spacy_language::util 통합 재노출을 통한 spacy::util 순환 의존성 해소",
+      "statement": "DQ-41에서 순환 의존성 차단을 위해 4계층으로 분리해 둔 상위 로더 유틸리티를 spacy_language::util 모듈에 배치하되 pub use spacy_core::util::*;으로 1계층 저수준 직렬화·경로 보조 함수를 함께 재노출하고, 최상위 파사드 src/lib.rs의 spacy::util 출처를 spacy_language::util로 전환한다.",
+      "basis": "spacy -> spacy-language -> spacy-core -> spacy-infra의 단방향 계층 의존성(DQ-1, DQ-58)과 기존 spacy::util::* 호출의 하위 호환을 유지하면서 Python spaCy의 spacy.util.* 단일 경로 경험을 그대로 제공하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-82",
+      "title": "get_lang_class, blank, blank_with_options, 및 util::load_* 상위 로더 공개 계약",
+      "statement": "spacy_language::util에 get_lang_class(builtin_language_spec 위임, 미등록 언어 E048), get_lang_class_from_registry, load_config, load_config_from_str, load_model_from_config, load_model_from_path를 제공하고, spacy_language 최상위에 blank(lang: &str) -> Result<Language>와 blank_with_options(lang: &str, options: BlankOptions<'_>) -> Result<Language>를 제공한다. blank 계열은 LanguageSpec::defaults()의 기본 설정과 사용자 config를 병합하고 [nlp] lang을 설정한 뒤 Language::from_config_with_options 경로를 통과하도록 단일화한다.",
+      "basis": "Python spaCy 사용자의 spacy.blank(\"xx\")와 spacy.util.get_lang_class(\"xx\") 진입 경험을 동등하게 제공(F-1)하면서도 blank와 from_config 사이의 초기화 경로 분기를 제거하여 동작 일관성을 보장하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-83",
+      "title": "최상위 spacy::load의 후속 ml 아크 분리 유지 및 로컬 디렉터리 복원 경계",
+      "statement": "패키지명 기반 사전학습 모델 탐색과 신경망 가중치·단어 벡터 적재를 담당하는 최상위 spacy::load는 language-2에서 미노출 상태를 유지하고 후속 ml 아크에서 정식 옵션 시그니처와 함께 도입한다. 로컬 디렉터리에 저장된 규칙·커스텀 파이프라인의 왕복 복원은 Language::load_from_disk와 spacy::util::load_model_from_path로 제공한다.",
+      "basis": "신경망 모델과 단어 벡터(O-4)가 확정되기 전에 미완성 스텁 시그니처를 최상위 공개 API로 조기 고정하는 하위 호환 부담을 피하고, 4계층 범위에서 완결 가능한 로컬 디렉터리 복원 경로를 명확히 구분하기 위함이다.",
+      "source": "language-2 (2026-12-09)",
+      "status": "active"
     }
   ]
 }

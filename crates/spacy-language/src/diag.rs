@@ -6,9 +6,13 @@
 // DD:O-2 — Consume deferred tracing structured logging in Layer 4 without subscriber lock-in.
 
 /// Emit a non-fatal structured warning event aligned with spaCy's `[W###]` warning codes.
-#[allow(dead_code)] // Ready for language-2 pipeline warnings (W036, W113, W119, W123, W127).
 pub(crate) fn emit_warning(code: &'static str, message: &str) {
     tracing::warn!(target: "spacy_language", warning_code = code, "[{code}] {message}");
+}
+
+/// Emit a non-fatal structured warning event without a spaCy `[W###]` code.
+pub(crate) fn emit_warning_event(event: &'static str, message: &str) {
+    tracing::warn!(target: "spacy_language", event = event, "{message}");
 }
 
 /// Emit a structured debug diagnostic event inside the language/tokenizer layer.
@@ -30,6 +34,10 @@ mod tests {
         emit_warning(
             "W036",
             "The component 'demo' does not have any patterns defined.",
+        );
+        emit_warning_event(
+            "pipe_analysis.missing_requires",
+            "Component 'demo' requirements not met: token.pos",
         );
         emit_debug("tokenizer.cache_clear", "Cleared internal tokenizer cache.");
         emit_trace("tokenizer.segment", "Segmented input chunk.");

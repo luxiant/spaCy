@@ -1,49 +1,70 @@
 # spaCy Rust 포팅 아키텍처 (`docs/architecture.md`)
 
-이 문서는 Rust 기반 spaCy 포팅 프로젝트의 워크스페이스 구조, 계층 경계, `spacy-infra`와 `spacy-core` 1~3계층의 공개 계약, 전역 설계 불변식, 이연 현황, 그리고 차기 4계층 파이프라인 아크로 이어지는 진입 경계를 기술합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목과 일치합니다.
+이 문서는 Rust 기반 spaCy 포팅 프로젝트의 워크스페이스 구조, 단방향 계층 경계, `spacy-infra` 기반 계층, `spacy-core` 1~3계층, `spacy-language` 4계층의 공개 계약, 전역 설계 불변식, 이연 항목 현황, 그리고 후속 `rules`·`ml`·`training` 아크로 이어지는 진입 경계를 기술합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목(`DQ-1`~`DQ-83`, `F-1`~`F-2`, `O-1`~`O-4`, 기각 3종)과 일치합니다.
 
 ---
 
-## 1. 워크스페이스 및 계층 구조 (`DQ-1`, `DQ-4`, `DQ-28`)
+## 1. 워크스페이스 및 계층 구조 (`DQ-1`, `DQ-4`, `DQ-28`, `DQ-58`)
 
-프로젝트는 멀티 크레이트 Cargo Workspace 구조를 채택하며(`DQ-1`), 루트 `Cargo.toml`의 `members = [".", "crates/spacy-infra", "crates/spacy-core", "crates/xtask"]`로 4개 크레이트를 관리합니다. 리포지토리 루트 패키지는 워크스페이스 루트이자 최상위 파사드 크레이트 `spacy`(`src/lib.rs`)를 겸합니다(`DQ-4`). `infra` 아크의 기반 프리미티브는 `crates/spacy-infra`에, `core` 아크의 1~3계층 자연어 처리 도메인 자료구조와 직렬화 계층은 `crates/spacy-core`에 배치하며(`DQ-28`), 저장소 검증과 통합 품질 게이트는 순수 Rust 크레이트 `crates/xtask`가 전담합니다(`DQ-6`).
+프로젝트는 멀티 크레이트 Cargo Workspace 구조를 채택하며(`DQ-1`), 루트 `Cargo.toml`의 `members = [".", "crates/spacy-infra", "crates/spacy-core", "crates/spacy-language", "crates/xtask"]`로 5개 크레이트를 관리합니다. 리포지토리 루트 패키지는 워크스페이스 루트이자 최상위 파사드 크레이트 `spacy`(`src/lib.rs`)를 겸합니다(`DQ-4`). `infra` 아크의 기반 프리미티브는 `crates/spacy-infra`에, `core` 아크의 1~3계층 도메인·어휘·문서 컨테이너는 `crates/spacy-core`에(`DQ-28`), `language` 아크의 4계층 언어 기본값·토크나이저·파이프라인 실행 엔진은 `crates/spacy-language`에 배치하며(`DQ-58`), 저장소 원장 검증과 통합 품질 게이트는 순수 Rust 크레이트 `crates/xtask`가 전담합니다(`DQ-6`).
 
 ### 단방향 계층 의존성 다이어그램
 
 ```mermaid
 flowchart TD
     spacy["spacy (최상위 파사드 크레이트 · src/lib.rs)"]
-    pipeline["4계층 파이프라인 · 5계층 규칙 (차기 아크 · Tokenizer/Language/Matcher)"]
-    ml["ML · 텐서 계층 (후속 아크 · blis/thinc 대체)"]
-    core["crates/spacy-core (core 아크 구현 완료 · 1~3계층 도메인·어휘·문서)"]
+    rules["5계층 규칙 매처 · KB · 비신경망 파이프 (후속 rules 아크)"]
+    ml["ML · 텐서 · Vectors · spacy::load (후속 ml 아크)"]
+    training["7계층 학습 · 평가 · CLI (후속 training 아크)"]
+    language["crates/spacy-language (language 아크 완료 · 4계층 8개 모듈)"]
+    core["crates/spacy-core (core 아크 완료 · 1~3계층 도메인·어휘·문서)"]
     infra["crates/spacy-infra (infra 아크 완료 · 6개 기반 모듈)"]
     xtask["crates/xtask (원장 검증 및 통합 CI 실행기)"]
 
-    spacy --> pipeline
-    spacy --> ml
+    spacy --> language
     spacy --> core
     spacy --> infra
-    pipeline --> core
-    pipeline --> infra
+    rules --> language
+    rules --> core
+    rules --> infra
+    ml --> language
     ml --> core
     ml --> infra
+    training --> ml
+    training --> rules
+    training --> language
+    language --> core
+    language --> infra
     core --> infra
-    xtask -. "저장소 메타 검증 (독립 도구)" .-> infra
-    xtask -. "원장·표지 검증" .-> core
+    xtask -. "저장소 메타 · 원장 · 표지 검증 (독립 도구)" .-> infra
+    xtask -. "원장 · 표지 검증" .-> core
+    xtask -. "원장 · 표지 검증" .-> language
 ```
 
-### 계층 경계 및 외부 의존성 규칙
+### 계층 경계 및 승인 외부 의존성 규칙 (`DQ-3`, `DQ-58`, `DQ-59`, `DQ-63`)
 
-1. **단방향 의존성 유지**: 최상위 파사드 `spacy`는 `spacy-core`와 `spacy-infra`에 의존하고, `spacy-core`는 `spacy-infra`에만 단방향으로 의존합니다(`spacy` -> `spacy-core` -> `spacy-infra`). `spacy-infra`는 어떠한 자연어 처리 도메인 타입이나 상위 크레이트에도 의존하지 않습니다.
-2. **외부 의존성 6종 통제 및 압축 백엔드 격리**: 워크스페이스 루트 `[workspace.dependencies]`는 승인된 외부 크레이트 6종(`thiserror`, `serde`, `serde_json`, `rmp-serde`, `serde-saphyr`, `flate2`)만 선언합니다. `spacy-core`는 내부 `spacy-infra`와 기존 `serde`만 소비하며, `flate2`는 `spacy-infra::serde` 내부로만 격리하여 압축 구현 세부 사항이 상위 크레이트로 번지지 않도록 차단합니다(`DQ-3`, `DQ-55`).
-3. **최상위 파사드 단일 진입점**: 외부 소비자는 루트 `spacy` 크레이트 하나만 의존하면 내부 계층의 공개 API를 별도의 `prelude` 모듈 없이 일관된 경로로 사용할 수 있습니다. `src/lib.rs`는 `spacy_infra`의 6개 모듈(`error`, `hash`, `map`, `serde`, `registry`, `config`)과 핵심 타입(`Result`, `SpacyError`, `Registry`, `RegistryHub`, `FactoryFn`, `FactoryOutput`, `Config`, `ConfigSection`, `ConfigValue`, `ResolvedConfig`, `ResolvedNode`, `ResolvedSection`, `zlib_compress`, `zlib_decompress`)에 더해, `spacy_core`의 1~3계층 14개 모듈(`typedefs`, `parts_of_speech`, `symbols`, `attrs`, `structs`, `util`, `strings`, `lex_attrs`, `lexeme`, `morphology`, `lookups`, `vectors`, `vocab`, `tokens`)과 핵심 공개 타입 전량을 재노출합니다.
+1. **단방향 의존성 유지**: 최상위 파사드 `spacy`는 `spacy-language`, `spacy-core`, `spacy-infra`에 의존하고, `spacy-language`는 `spacy-core`와 `spacy-infra`에만 의존하며, `spacy-core`는 `spacy-infra`에만 단방향으로 의존합니다(`spacy -> spacy-language -> spacy-core -> spacy-infra`). 하위 크레이트는 어떠한 상위 크레이트에도 의존하지 않습니다.
+2. **승인 외부 의존성 8종 통제 및 백엔드 격리**: 모든 외부 크레이트는 워크스페이스 루트 `[workspace.dependencies]` 한 곳에서만 선언하며, 불필요한 패치 고정과 상한 핀을 피합니다(`DQ-3`). 외부 크레이트의 타입과 에러는 공개 API 시그니처 밖으로 노출하지 않고 내부 래퍼와 `SpacyError` 뒤로 완전히 격리합니다.
+
+| 외부 크레이트 | 사용 크레이트 | 용도 및 격리 경계 | 관련 원장 항목 |
+|---|---|---|---|
+| `thiserror` | `spacy-infra` | `SpacyError` 통합 에러 열거형의 `Display` 및 `Error` 구현 | `DQ-7`, `DQ-8` |
+| `serde` | `spacy-infra`, `spacy-core`, `spacy-language` | 워크스페이스 전역 직렬화 트레이트(`Serialize`, `Deserialize`) | `DQ-15`, `DQ-25` |
+| `serde_json` | `spacy-infra` | JSON·JSONL 직렬화 및 `.cfg` 리터럴 파싱(`SpacyError::Serialization`/`Config` 뒤로 격리) | `DQ-15`, `DQ-16`, `DQ-24` |
+| `rmp-serde` | `spacy-infra` | MessagePack 직렬화(`SpacyError::Serialization` 뒤로 격리) | `DQ-15`, `DQ-16` |
+| `serde-saphyr` | `spacy-infra` | YAML 직렬화(`SpacyError::Serialization` 뒤로 격리) | `DQ-15`, `DQ-16` |
+| `flate2` | `spacy-infra` | `.gz` 투명 압축·해제 및 `DocBin`용 `zlib_compress`/`zlib_decompress`(`spacy-infra::serde` 내부 완전 격리) | `DQ-17`, `DQ-55` |
+| `tracing` | `spacy-language` | 내부 구조화 진단 이벤트(`[W###]` 경고, debug/trace) 파사드 전용(구독자 크레이트 미포함, 공개 시그니처 노출 0건) | `DQ-59`, `O-2` |
+| `fancy-regex` | `spacy-language` | lookbehind 및 `\UXXXXXXXX` 이스케이프 호환 토크나이저 정규식 엔진(`SearchMatcher`/`FindIterMatcher` 불투명 래퍼 뒤로 격리) | `DQ-63`, `DQ-70` |
+
+3. **최상위 파사드 단일 진입점 (`DQ-4`, `DQ-81`, `DQ-82`, `DQ-83`)**: 외부 소비자는 루트 `spacy` 크레이트 하나만 의존하면 별도의 `prelude` 모듈 없이 1~4계층 공개 API를 일관된 경로로 사용할 수 있습니다. `src/lib.rs`는 `spacy_infra`의 6개 모듈(`config`, `error`, `hash`, `map`, `registry`, `serde`), `spacy_core`의 1~3계층 13개 모듈(`attrs`, `lex_attrs`, `lexeme`, `lookups`, `morphology`, `parts_of_speech`, `strings`, `structs`, `symbols`, `tokens`, `typedefs`, `vectors`, `vocab`), 그리고 `spacy_language`의 4계층 7개 공개 모듈(`defaults`, `lang`, `language`, `pipe_analysis`, `pipeline`, `tokenizer`, `util`)과 핵심 공개 타입·`blank`·`blank_with_options`를 재노출합니다. `spacy::util`은 `spacy_language::util`을 출처로 삼되 `spacy_core::util::*`을 함께 재노출하여 순환 의존성을 차단하면서 하위 호환을 유지합니다(`DQ-81`). 기존 `spacy::registry`는 `spacy_infra::registry` 경로를 무충돌로 유지하며, 패키지 기반 사전학습 모델 로더인 최상위 `spacy::load`는 후속 `ml` 아크까지 미노출 상태를 유지합니다(`DQ-83`).
 4. **도구 크레이트 분리**: `crates/xtask`는 라이브러리 배포 표면에 포함되지 않는 워크스페이스 전용 개발 도구로서, `cargo xtask check-ledger`와 `cargo xtask ci`를 외부 스크립트 런타임 없이 실행합니다.
 
 ---
 
 ## 2. Explosion 원본 생태계와 Rust 대체 매핑
 
-아래 표는 `infra` 아크와 `core` 아크(1~3계층)에서 구현을 완료한 Rust 대체 매핑, 의도적으로 기각한 항목 3종, 그리고 후속 아크로 분리한 영역을 정리합니다.
+아래 표는 `infra`, `core`, `language` 세 아크에서 구현을 완료한 Rust 대체 매핑, 의도적으로 기각한 항목 3종, 그리고 후속 `rules`·`ml`·`training` 아크로 분리한 영역을 정리합니다.
 
 | 원본 생태계 대상 | 분류 | Rust 대체 거처 및 전략 | 관련 원장 항목 |
 |---|---|---|---|
@@ -56,12 +77,13 @@ flowchart TD
 | `spacy` 1계층 (`symbols`, `attrs`, `parts_of_speech`, `structs`, 저수준 `util`) | `core` 완료 | `spacy_core`의 1계층 6개 모듈에 원본 정수 ID·비트플래그 호환 상수와 열거형(`Pos` 21종, `AttrId` 89종, `symbols` 457종), 평면 레코드(`LexemeData`, `TokenData`), 및 `exclude` 직렬화 보조 함수를 구현합니다. | `DQ-28`~`DQ-31`, `DQ-41`, `DQ-42`, `DQ-43` |
 | `spacy` 2계층 (`StringStore`, `lex_attrs`, `Lexeme`, `Morphology`, `Lookups`, `Vectors`, `Vocab`) | `core` 완료 | `spacy_core`의 2계층 7개 모듈에 락 분리 기반 스레드 안전 `StringStore`·`Morphology`·`Vocab`, 무의존성 Unicode `lex_attrs`, `BloomFilter` 결합 `Lookups`, 및 `O-4` 경계 자리표시자 `Vectors`를 구현합니다. | `DQ-32`~`DQ-40`, `DQ-42`, `DQ-51` |
 | `spacy` 3계층 (`Doc`, `Token`, `Span`, `MorphAnalysis`, `SpanGroup`, `Retokenizer`, `Underscore`, `DocBin`) | `core` 완료 | `spacy_core::tokens` 8개 하위 모듈에 단일 소유 `Doc`, 경량 `Copy` 뷰(`Token<'a>`, `Span<'a>`)와 가변 뷰(`TokenMut<'a>`), `MorphAnalysis`, 자기 참조 배제 `SpanGroup`, 원자적 `Retokenizer`, `Underscore` 확장 뷰, `AttrArray`, 및 `.spacy` `DocBin`을 구현합니다. | `DQ-43`~`DQ-56` |
+| `spacy` 4계층 (`defaults`, `lang/xx`, `Tokenizer`, `pipe_analysis`, `Pipe`, `Language`, `from_config`, `util`, `spacy::blank`) | `language` 완료 | `crates/spacy-language` 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)에 `tracing` 구조화 진단 파사드, 언어 중립 기본값과 `xx` 레지스트리, `fancy-regex` 비파괴적 2단계 `Tokenizer`, 순수 `pipe_analysis`, 객체 안전 `Pipe`와 `FactoryRegistry`, `std::thread::scope` 병렬 `Language` 오케스트레이터, `from_config`·`exclude` 직렬화, 및 `spacy::blank`·상위 로더를 구현합니다. | `DQ-58`~`DQ-83`, `O-2` |
 | Python `pickle` | 기각 | 임의 바이트코드 실행에 따른 보안 위험과 Rust 런타임 부적합성 때문에 지원을 기각합니다. | `rej:pickle-serialization` |
 | `catalogue` `entry_points` | 기각 | 외부 패키지 런타임 자동 스캔은 정적 링크 중심의 Rust 크레이트 구조와 맞지 않으므로 기각합니다. | `rej:catalogue-entry-points` |
-| 리플렉션 기반 `fill_config` | 기각 | Rust는 런타임 함수 시그니처 리플렉션을 지원하지 않으므로 `Default + Serialize` 구조체와 `Config::merge` 조합으로 대체합니다. | `rej:reflection-fill-config` |
-| `Tokenizer`, `pipe_analysis`, `Language`, `Pipe`, `spacy::blank` | 차기 4계층 파이프라인 아크 | 3계층 `Doc`·`Vocab`과 `spacy_infra::config`·`registry`를 결합하여 토크나이저와 파이프라인 실행 엔진을 구축합니다. | `DQ-41`, `O-2` |
-| `Matcher`, `PhraseMatcher`, `DependencyMatcher`, `EntityRuler`, KB, 언어 규칙 | 후속 `rules` 아크 | 5계층 규칙 매처, 지식 베이스, 그리고 개별 언어 규칙 데이터팩을 분리하여 구축합니다. | `F-1` |
-| `blis`, `thinc`, `msgpack_numpy` | 후속 ML·텐서 아크 | 행렬 연산, 텐서 표현, 신경망 레이어, 단어 벡터 저장소, 및 `msgpack_numpy` 바이너리 확장을 별도 ML 계층에서 구축합니다. | `DQ-40`, `DQ-46`, `O-4` |
+| 리플렉션 기반 `fill_config` | 기각 | Rust는 런타임 함수 시그니처 리플렉션을 지원하지 않으므로 `Default + Serialize` 구조체, `LanguageDefaults`, `FactoryMeta::default_config`, 그리고 `Config::merge` 조합으로 대체합니다. | `rej:reflection-fill-config` |
+| 5계층 규칙 매처·KB·비신경망 규칙 파이프·개별 언어팩 (`Matcher`, `PhraseMatcher`, `DependencyMatcher`, `KnowledgeBase`, `Sentencizer`, `EntityRuler`, `AttributeRuler`, `Lemmatizer`, `en` 등) | 후속 `rules` 아크 | 4계층 `Pipe` 트레이트와 `LanguageSpec`/`LanguageRegistry` 확장점 위에 규칙 매처, 지식 베이스, 비신경망 규칙 파이프, 및 개별 언어 규칙 데이터팩을 구축합니다. | `F-1`, `DQ-60`, `DQ-72` |
+| ML·텐서 계층 (`blis`, `thinc`, `msgpack_numpy`, `Vectors` 실구현, 신경망 파이프, `spacy::load`) | 후속 `ml` 아크 | 행렬·텐서 연산, 단어 벡터 저장소와 `O-4`(`msgpack_numpy`) 바이너리 확장, 신경망 `Pipe` 구현, 및 패키지 기반 최상위 `spacy::load`를 구축합니다. | `DQ-40`, `DQ-46`, `DQ-83`, `O-4` |
+| 7계층 학습·평가·시각화·CLI (`Example`, `Corpus`, `Scorer`, `Language` 학습·평가 루프, `displacy`, `cli`) | 후속 `training` 아크 | `Example`·`Corpus`·`Scorer`·옵티마이저 기반 학습·평가 메서드(`initialize`, `update`, `evaluate`, `rehearse`, `resume_training`)와 시각화·CLI 도구를 분리 구축합니다. | `DQ-76` |
 
 ---
 
@@ -72,7 +94,7 @@ flowchart TD
 ### 3-1. `spacy_infra::error` (`DQ-7`, `DQ-8`, `DQ-20`, `DQ-29`, `O-1`)
 
 - **책임**: 워크스페이스 전역에서 공유하는 통합 에러 열거형 `SpacyError`와 결과 별칭 `pub type Result<T> = std::result::Result<T, SpacyError>`를 제공합니다.
-- **공개 계약**: `#[non_exhaustive]` 열거형으로서 `Io(std::io::Error)`, `Serialization { format, message }`, `InvalidInput(String)`, `UnknownVocabulary { vocabulary, value }`, `Unimplemented { deferred_id }`, `Internal(String)`, `Registry(String)`, `Config(String)`, 그리고 `Domain { code: &'static str, message: String }`의 9개 변형을 정의합니다(`DQ-29`). `SpacyError::domain(code, message)` 생성자와 `SpacyError::code(&self) -> Option<&'static str>` 조회 메서드를 통해 Python spaCy 도메인 에러 코드(`E018`, `E030`, `E031`, `E043`, `E102`, `E166`, `E1010`, `E1014` 등)를 `[<code>] <message>` 형식으로 일관되게 보고합니다(`O-1` 소비 종료).
+- **공개 계약**: `#[non_exhaustive]` 열거형으로서 `Io(std::io::Error)`, `Serialization { format, message }`, `InvalidInput(String)`, `UnknownVocabulary { vocabulary, value }`, `Unimplemented { deferred_id }`, `Internal(String)`, `Registry(String)`, `Config(String)`, 그리고 `Domain { code: &'static str, message: String }`의 9개 변형을 정의합니다(`DQ-29`). `SpacyError::domain(code, message)` 생성자와 `SpacyError::code(&self) -> Option<&'static str>` 조회 메서드를 통해 Python spaCy 도메인 에러 코드(`E001`, `E002`, `E007`, `E018`, `E025`, `E031`, `E048`, `E052`~`E054`, `E088`, `E150`, `E180`~`E185`, `E853`, `E942`~`E944`, `E956`, `E958`~`E960`, `E967`, `E984`, `E985`, `E991`~`E993`, `E997`, `E1005`, `E1042` 등)를 `[<code>] <message>` 형식으로 일관되게 보고합니다(`O-1` 소비 종료).
 - **격리 및 출력 규약**: 표준 라이브러리의 `std::io::Error`를 제외한 모든 외부 크레이트 에러는 내부에서 문자열 메시지로 변환해 격리하며, `Display` 출력에는 내부 원장 표지(`DD:`)를 포함하지 않습니다.
 
 ### 3-2. `spacy_infra::hash` (`DQ-10`, `DQ-11`)
@@ -116,7 +138,7 @@ flowchart TD
 - **`structs` (`DQ-31`, `DQ-42`, `DQ-43`, `DQ-44`, `DQ-46`)**:
   - `LexemeData`: 64비트 불리언 플래그 비트필드(`flags`), 순위(`id`, 기본 `OOV_RANK = u64::MAX`), 문자 길이(`length`), 7종 해시(`orth`, `lower`, `norm`, `shape`, `prefix`, `suffix`, `lang`), 및 스칼라(`prob = -20.0`, `sentiment = 0.0`, `l2_norm = 0.0`)와 `EMPTY_LEXEME` 상수를 정의합니다.
   - `TokenData`: `Vocab` 내부 락 없이 `O(1)`으로 어휘 속성을 조회할 수 있도록 고정 크기 `Copy` 레코드인 `lex: LexemeData` 스냅샷을 직접 내장합니다(`DQ-43`). 또한 `spacy`, 유니코드 문자 오프셋 `idx`와 UTF-8 바이트 오프셋(`byte_idx`, `byte_len`, `ws_byte_len`), 구문 트리 캐시(`l_kids`, `r_kids`, `l_edge`, `r_edge`), 상대 오프셋 `head: i32`, 3상태 `sent_start: i8`(`0`/`1`/`-1`), `pos: Pos`, 그리고 `ent_iob: u8`(`0..=3`) 및 어노테이션 해시 필드를 보관합니다.
-- **`util` (`DQ-41`)**: 상위 `Language`를 알지 못하는 저수준 `exclude` 필터링 기반 MessagePack 번들(`to_bytes_map`, `from_bytes_map`) 및 디렉터리 입출력(`to_disk_dir`, `from_disk_dir`, `ensure_path`)만 분리 배치하여 차기 4계층과의 순환 의존성을 구조적으로 차단합니다.
+- **`util` (`DQ-41`, `DQ-81`)**: 상위 `Language`를 알지 못하는 저수준 `exclude` 필터링 기반 MessagePack 번들(`to_bytes_map`, `from_bytes_map`) 및 디렉터리 입출력(`to_disk_dir`, `from_disk_dir`, `ensure_path`)만 분리 배치하여 4계층과의 순환 의존성을 구조적으로 차단하며, 4계층 `spacy_language::util`이 이 모듈을 통째로 재노출하여 최상위 `spacy::util` 단일 경로를 완성합니다.
 
 ### 4-2. 2계층 — 문자열 인터닝, 어휘 속성, 형태소, 룩업, 자리표시자 벡터, 및 공유 `Vocab`
 
@@ -147,29 +169,80 @@ flowchart TD
 
 ---
 
-## 5. 전역 아키텍처 불변식 및 설계 원칙
+## 5. `spacy-language` 4계층 아키텍처와 공개 계약 (`DQ-58`~`DQ-83`, `O-2`)
 
-1. **Python spaCy 동등 경험 (`F-1`)**: 공개 타입명, `_` 접미사 조회 관례, 비트 호환 해시, `.cfg` 문법, 에러 코드 체계, 그리고 `.spacy` 직렬화 규약에서 Python spaCy 사용자가 최소한의 학습 비용으로 동일한 결과를 얻도록 설계합니다.
+`crates/spacy-language`는 `#![deny(unsafe_code)]` 아래 다음 8개 영역(`diag`, `defaults`, `lang`, `tokenizer`, `pipe_analysis`, `pipeline`, `language`, `util`)과 크레이트 루트 `blank` 진입점으로 구성됩니다. 외부 크레이트 `tracing`과 `fancy-regex`의 타입·에러는 내부 모듈과 불투명 래퍼 뒤로 완전히 격리하며, 프로세스 전역 가변 싱글턴을 배제합니다.
+
+### 5-1. `diag` — 내부 구조화 진단 파사드 (`DQ-59`, `O-2` 소비 종료)
+
+- **책임**: 이연 항목 `O-2`를 소비하여 `tracing` 파사드 기반의 내부 진단 헬퍼(`emit_warning`, `emit_warning_event`, `emit_debug`, `emit_trace`)를 제공합니다.
+- **격리 계약**: `tracing-subscriber` 같은 구독자 크레이트를 추가하지 않으며, 어떤 `tracing` 타입도 공개 API에 노출하지 않습니다. spaCy 경고 코드가 대응하는 상황(`W113`, `W119`, `W123` 등)에서는 `emit_warning`으로 `[W###]` 이벤트를 발행하고, 원본에 `W###` 코드가 존재하지 않는 `pipe_analysis` 누락 요구 속성 경고에서는 `emit_warning_event("pipe_analysis.missing_requires", ...)`로 구조화 경고 이벤트를 발행합니다.
+
+### 5-2. `defaults` — 언어 중립 기본값, 정규식 규칙, 예외, 및 어휘/토크나이저 조립 (`DQ-60`, `DQ-61`, `DQ-70`)
+
+- **소유 구조와 확장 트레이트**: Python spaCy의 `BaseDefaults` 클래스 상속 계층을 소유 구조체 `LanguageDefaults`와 `Send + Sync` 확장 트레이트 `LanguageSpec`(`lang_code`, `defaults`)으로 치환했습니다.
+- **언어 중립 데이터**: `char_classes`(유니코드 문자 클래스 패턴, 업스트림 `_units` 문자열 원문 보존), `punctuation`(접두·접미·접요 규칙 목록), `exceptions`(`base_exceptions` 176건 및 `url_pattern`), `norm_exceptions`(`BASE_NORMS` 45종), 그리고 `default_config`(원본 spaCy v3 `default_config.cfg` 원문)을 호스팅합니다.
+- **조립 및 컴파일 헬퍼**: `compile_prefix_regex`, `compile_suffix_regex`, `compile_infix_regex` 자유 함수는 빈·공백 전용 목록을 `SpacyError::InvalidInput`으로 거부하고, `LanguageDefaults::compile_*_regex` 메서드는 빈 목록에서 `Ok(None)`을 반환합니다. `create_vocab`은 `BASE_NORMS`를 기본 `AttrId::Norm` 조회에 결합하되 호출자가 `lex_attr_getters`에 등록한 커스텀 계산기를 우선 적용하며, `create_tokenizer`는 컴파일된 매처와 규칙으로 `Tokenizer`를 조립합니다.
+
+### 5-3. `lang` — 다국어 기본 언어 `xx` 및 명시적 `LanguageRegistry` (`DQ-61`, `DQ-62`, `DQ-70`)
+
+- **다국어 `XxLanguage`**: `lang_code() == "xx"`와 `[nlp] lang = "xx"`가 설정된 `LanguageDefaults`를 제공합니다.
+- **전역 싱글턴 배제 레지스트리**: `LanguageRegistry`는 표준 `BTreeMap<String, Arc<dyn LanguageSpec>>` 위에서 `&mut self` 외부 가변성과 `Send + Sync`를 만족합니다. 중복 등록은 `SpacyError::Registry`로 거부하고 `register_or_replace`로 명시적 교체를 분리하며, 미등록 언어 조회(`LanguageRegistry::get`, 불변 `builtin_language_spec`)는 정확한 언어 코드만 허용하고 `SpacyError::Domain` (`E048`)을 반환합니다(`LANG_ALIASES`는 후속 `rules` 아크로 분리).
+
+### 5-4. `tokenizer` — `fancy-regex` 기반 비파괴적 2단계 `Tokenizer` (`DQ-63`~`DQ-70`)
+
+- **불투명 매처 래퍼**: `fancy-regex` v0.21.0을 `SearchMatcher`와 `FindIterMatcher` 뒤로 격리합니다(`fancy-regex`가 `\UXXXXXXXX` 8자리 16진수 이스케이프와 고정 폭 lookbehind를 원문 그대로 컴파일하므로 원본 패턴 문자열을 변환 없이 보존합니다). `token_match`와 `url_match`는 바이트 오프셋 `0` 시작 매치만 인정하고, `Custom` 콜백이 반환한 오프셋은 범위 이탈·`start > end`·비UTF-8 문자 경계를 검증해 패닉 대신 `SpacyError::InvalidInput`을 반환합니다.
+- **비파괴적 2단계 분할 및 캐시 분리**: 입력 문자 수 `2^30` 이상은 `E025`로 거부하고, 임의의 유효 UTF-8 입력에 대해 `doc.text() == text` 원문 무손실 불변식을 유지합니다. 1단계 접사·공백 분할과 2단계 `ORTH` 해시 시퀀스 트라이(`BTreeMap<HashId, ...>`) + 최장·좌측 우선 비겹침 필터링으로 `faster_heuristics`(기본값 `true`) 및 공백·접사 포함 특수 예외를 처리합니다. 규칙 변경은 `&mut self` 외부 가변성으로 스테이징 후 캐시를 무효화하고, 추론(`tokenize`, `pipe`, `explain`)은 `&self`와 `RwLock<PreshMap<CachedTokens>>`(상한 `DEFAULT_MAX_CACHE_SIZE = 10_000`)로 멀티스레드 동시 실행을 지원합니다.
+- **특수 예외 검증·`explain()`·직렬화**: `add_special_case`는 빈 키·빈 서브토큰·`orth` 연결 불일치에 `E997`, 빈 서브토큰 `orth`에 `E031`, `AttrId::Norm` 외 속성에 `E1005`를 반환합니다. `explain()`은 내부 캐시를 우회하면서 공백 토큰을 건너뛰고 비공백 토큰을 대상으로 원본 7종 라벨(`SPECIAL-1..N`, `TOKEN_MATCH`, `URL_MATCH`, `PREFIX`, `SUFFIX`, `INFIX`, `TOKEN`)을 산출합니다. 직렬화는 spaCy 8종 키(`"vocab"`, `"prefix_search"`, `"suffix_search"`, `"infix_finditer"`, `"token_match"`, `"url_match"`, `"exceptions"`, `"faster_heuristics"`)와 단일 파일 `to_disk`/`from_disk`를 사용하며, 비제외 `Custom` 콜백은 `SpacyError::Serialization`으로 거부합니다.
+
+### 5-5. `pipe_analysis` — 독립 순수 파이프라인 분석 (`DQ-71`)
+
+- **단방향 독립성**: `Language`에 직접 의존하지 않는 순수 함수 모듈(`validate_attrs`, `dot_to_dict`, `analyze_pipes`)과 결정론적 `BTreeMap` 기반 보고서(`PipeAnalysisReport`, `PipeSummary`, `AttrAnalysis`)를 제공합니다.
+- **정적 속성 검증과 요구 속성 추적**: `validate_attrs`는 원본 실측에 따른 `DOC_ATTRS`(52종)·`TOKEN_ATTRS`(78종) 정적 정렬 테이블과 사용자 확장 경로(`doc._.*`, `token._.*`, `span._.*`)를 허용하고, 잘못된 선언은 원본 6종 에러 코드(`E180`~`E185`)로 거부합니다. `analyze_pipes`는 토크나이저 기본 속성을 암묵 주입하지 않고 파이프라인 선행 컴포넌트의 `assigns`만 누적 추적해 미충족 요구 속성을 `problems`에 기록하며, `warn == true`일 때 `diag::emit_warning_event("pipe_analysis.missing_requires", ...)` 이벤트를 발행합니다.
+
+### 5-6. `pipeline` — 객체 안전 `Pipe` 트레이트 및 명시적 `FactoryRegistry` (`DQ-72`, `DQ-73`)
+
+- **객체 안전 `Pipe: Send + Sync` 계약**: `&mut Doc` 제자리 수정 기반의 `call(&self, doc: &mut Doc) -> Result<()>`와 기본 구현을 갖춘 `pipe_batch(&self, docs: &mut [Doc]) -> Result<()>`를 제공하여, 컴포넌트 실행 실패 시에도 호출자(`Language`)가 `Doc` 소유권을 복제 없이 보존하여 `ErrorHandler`에 전달할 수 있게 합니다. `name`, `is_trainable`, `labels`, `cfg`, `is_serializable`, 다운캐스트(`as_any`, `as_any_mut`), 그리고 `exclude` 기반 `to_bytes`/`from_bytes`/`to_disk`/`from_disk` 기본 구현(`is_serializable() == false` 시 `SpacyError::Serialization`, `true` 시 `cfg()` 기반 기본 직렬화 및 단일 파일 `to_disk`/`from_disk`, 복합 컴포넌트는 디렉터리 방식으로 재정의 가능)을 제공합니다.
+- **전역 싱글턴 배제 팩토리 계층**: `FactoryMeta`, 읽기 전용 `FactoryContext<'a>`(파이프라인과 `Language` 간 역참조·대여 충돌 차단), 상태 없는 함수형 래퍼 `FunctionPipe`(`is_serializable() == false`), 그리고 `&mut self` 외부 가변성과 `Send + Sync`를 만족하는 명시적 `FactoryRegistry`를 제공합니다. 등록 시 `validate_attrs`로 속성을 검증하고 빈 이름·공백·중복은 `SpacyError::Registry`, 이름 내 `.` 포함은 `E853`, 미등록 팩토리 생성은 `E002`, 미등록 메타 조회는 `E967`을 반환하며, 인스턴스화 시 `meta.default_config` 위에 사용자 `pipe_cfg`를 재귀 병합합니다.
+
+### 5-7. `language` — `Language` 오케스트레이터, 병렬 `pipe`, `from_config`, 및 직렬화 (`DQ-74`~`DQ-80`)
+
+- **소유 구조와 동시성 경계 (`DQ-74`)**: `Language`는 `lang`, `vocab: Arc<Vocab>`, `tokenizer`, `components: Vec<PipeEntry>`, `disabled: BTreeSet<String>`, `config`, `meta: LanguageMeta`(`extra: BTreeMap<String, ExtValue>` 포함), `max_length`(기본 `1_000_000`), `batch_size`(기본 `1000`), `factories: FactoryRegistry`, `error_handler: ErrorHandler`를 소유합니다. 최상위 락을 두지 않고 추론·조회 경로는 `&self`와 `Send + Sync`로 `Arc<Language>` 멀티스레드 공유 실행을 지원하며, 파이프라인 변경 경로는 `&mut self` 외부 가변성으로 분리합니다.
+- **실행 엔진과 동적 제어 (`DQ-75`, `DQ-76`)**: `make_doc`은 유니코드 문자 수(`chars().count()`) 기준으로 `max_length`를 검증하고 초과 시 `E088`을 반환합니다. `call`, `process_doc`, `call_with_disable`(미존재 `disable` 이름 무시)는 컴포넌트 실패 시 `ErrorHandler`를 호출하며 `Err`는 즉시 전파하고 `Ok(())`는 복구 후 계속 진행합니다. 임시 비활성화는 `&mut self`의 `disable_pipe`/`enable_pipe`/`disable_pipes`/`enable_pipes`(`W096` 미발행, 미존재 `E001`)와 내부 `Drop` 복원 가드로 패닉 시에도 `disabled`·`config`·`meta`를 원복하는 `with_select_pipes`(`E991`/`E992`/`E001`)를 제공합니다. 동적 CRUD는 `PipePosition`(`First`, `Last`, `Before(PipeTarget)`, `After(PipeTarget)`)과 `AddPipeOptions`로 `add_pipe`(`W119` 경고 후 config `"name"` 키 무시), `add_pipe_instance`, `add_pipe_from_source`(`W113`/`E944`), `remove_pipe`, `replace_pipe`, `rename_pipe`를 제공하며(`E001`, `E007`, `E959`, `E960`, `E967`), 7계층 학습·평가 메서드는 `training` 아크로 분리합니다.
+- **무의존성 병렬 `pipe` 및 `pipe_tuples` (`DQ-77`)**: `pipe`, `pipe_with_options`, 그리고 컨텍스트 타입에 `Send` 제약을 요구하지 않는 `pipe_tuples`는 지연 이터레이터를 반환하고 각 배치에서 활성 컴포넌트의 `pipe_batch`를 순차 호출합니다. `PipeOptions::batch_size == Some(0)`은 `SpacyError::InvalidInput`으로 거부하며, `n_process`는 `1` 단스레드, `0` 가용 코어 자동 사용, `> 1` 지정 워커 수로 `std::thread::scope` 위에서 `&self`를 공유 실행한 뒤 입력 순서대로 결정론적으로 재조립합니다.
+- **`from_config` 조립 및 `config`/`meta` 자동 동기화 (`DQ-78`, `DQ-79`)**: `Language::from_config`와 `from_config_with_options`는 `[nlp] lang` 검증(`E985`, `E993`, `E958`), 언어 기본 설정 + 사용자 `config` 재귀 병합 + `overrides` + `Config::interpolate()`, 주입 `Vocab` 언어 검증(`E150`), `RegistryHub` 연동 공개 뉴타입 래퍼 3종(`TokenizerFactory`, `BeforeCreationCallback` [`E943`], `LanguageCallback` [`E942`])을 통한 `@tokenizers`·`[nlp]` 생애주기 콜백 해석, 기본 `[nlp.vectors]`(`@vectors = "spacy.Vectors.v1"` 단독) 통과 및 그 외 커스텀·비어 있지 않은 벡터 설정의 `O-4` 거부, `[nlp] pipeline` 순서의 `factory` 및 로컬 디렉터리 `source` 복사(`E956`, `E984`, `E050`, `E944`), 그리고 `disabled`·`enable`·`exclude` 해석(`E1042`, `W123`)을 수행합니다. 모든 파이프라인 변경과 역직렬화 경로에서 `LanguageMeta` 동적 필드(`pipeline`, `components`, `disabled`, `labels`, `vectors`)와 `self.config`(`nlp.pipeline`, `nlp.disabled`, `nlp.batch_size`, `components.*`, `training.score_weights`, 존재 시 `initialize.components`)를 자동 동기화하면서 사용자 지정 `meta` 필드를 보존합니다.
+- **`exclude` 기반 직렬화 및 `load_from_disk` (`DQ-80`)**: `to_bytes`, `from_bytes`, `to_disk`, `from_disk`는 `meta.json`(`"meta"`), `config.cfg`(`"config"`), `vocab`, `tokenizer`(`"vocab"` 제외), 및 `is_serializable() == true` 컴포넌트(`"vocab"` 제외, `FunctionPipe` 등 비직렬화 컴포넌트는 상태 저장 건너뜀)를 결정론적으로 직렬화합니다. 역직렬화는 알파벳순이 아닌 명시적 순서(`config.cfg` -> `meta.json` -> `vocab` -> `tokenizer` -> 직렬화 가능 `components`)로 실행해 `vocab` 선행 복원을 보장하며, 제외되지 않은 필수 항목 누락을 명시적 오류(`from_disk`/`load_from_disk`: `E052`/`E053`/`E054`, `from_bytes`: `SpacyError::Serialization`)로 거부합니다. `Language::load_from_disk`는 `meta.json`과 `config.cfg` 검증, 조립, 상태 복원을 단일 경로로 제공합니다(`options.meta` 명시 제공 또는 `"meta"` 제외 시에는 `meta.json` 부재 허용).
+
+### 5-8. `util` 및 `blank` 상위 로더 (`DQ-81`, `DQ-82`, `DQ-83`)
+
+- **`spacy_language::util`**: `pub use spacy_core::util::*;`로 1계층 저수준 보조 함수를 재노출하고, `get_lang_class`(`E048`), `get_lang_class_from_registry`, `load_config`(`E053`), `load_config_from_str`, `load_model_from_config`, 그리고 `Language::load_from_disk`와 단일 경로로 통합된 `load_model_from_path`를 제공합니다.
+- **`blank` 및 `blank_with_options`**: `LanguageSpec::defaults().config`와 사용자 `config`를 병합하고 `[nlp] lang` 불일치를 `E958`로 거부한 뒤 `Language::from_config_with_options` 단일 경로로 `Language`를 생성합니다. 최상위 `spacy::load`는 `ml` 아크로 분리하여 미노출을 유지합니다(`DQ-83`).
+
+---
+
+## 6. 전역 아키텍처 불변식 및 설계 원칙
+
+1. **Python spaCy 동등 경험 (`F-1`)**: 공개 타입명, `_` 접미사 조회 관례, 비트 호환 해시, `.cfg` 문법, `[E###]`·`[W###]` 진단 코드 체계, `Tokenizer::explain()` 7종 라벨, `.spacy` 직렬화 규약, 그리고 `spacy::blank`·`Language` 파이프라인 실행 흐름에서 Python spaCy 사용자가 최소한의 학습 비용으로 동일한 결과를 얻도록 설계합니다.
 2. **시점 중립성 및 외부 의존성 통제 (`F-2`, `DQ-3`)**: 워크스페이스 전역에서 `edition = "2024"`와 안정 도구 체인을 유지하며, nightly 기능과 실험적 피처를 금지합니다. 모든 외부 의존성은 루트 `[workspace.dependencies]` 한 곳에서만 선언하고, 외부 크레이트의 타입과 에러는 내부 래퍼와 `SpacyError` 뒤로 격리합니다.
 3. **표준 소유권과 무패닉 안전성 규율 (`DQ-9`)**: 모든 크레이트 루트에 `#![deny(unsafe_code)]`를 선언하며, Rust 표준 소유권과 대여 규칙을 사용합니다. 프로덕션 코드에서는 `unsafe`, `.unwrap()`, `// INVARIANT:` 없는 `.expect()`, `panic!()`, `todo!()`, `unimplemented!()`, 에러를 삼키는 `let _ = ...`, 미지 값을 기본값으로 덮는 `.unwrap_or_default()`를 금지하고 모든 실패를 `Result<T, SpacyError>`로 전파합니다.
-4. **외부 가변성, 락 분리, 및 결정론 (`DQ-14`, `DQ-23`, `DQ-39`, `DQ-51`)**: 개별 문서·컬렉션(`Doc`, `SpanGroup`, `Table`, `Lookups`, `DocBin`, `Registry`, `Config`)은 `&mut self` 외부 가변성과 `Send + Sync` 경계를 유지하고, 다중 문서가 공유하는 `StringStore`·`Morphology`·`Vocab`만 독립된 `RwLock` 경계와 중첩 락 금지 규약으로 보호합니다. 직렬화 및 순회 경로는 `BTreeMap`·`BTreeSet`·명시적 삽입 순서 벡터와 고정 시드 해셔만 사용하여 완전한 결정론을 보장합니다.
+4. **외부 가변성, 락 분리, 및 결정론 (`DQ-14`, `DQ-23`, `DQ-39`, `DQ-51`, `DQ-62`, `DQ-66`, `DQ-73`, `DQ-74`)**: 전역 가변 싱글턴을 전면 배제합니다. `Doc`, `SpanGroup`, `Table`, `Lookups`, `DocBin`, `Registry`, `Config`, `LanguageRegistry`, `FactoryRegistry`, `Language`는 `&mut self` 외부 가변성과 `Send + Sync` 경계를 유지하고, 다중 문서·스레드가 공유하는 `StringStore`·`Morphology`·`Vocab` 및 `Tokenizer` 내부 청크 캐시만 독립된 `RwLock` 경계와 중첩 락 금지 규약으로 보호합니다. 직렬화·순회·병렬 재조립 경로는 `BTreeMap`·`BTreeSet`·명시적 순서 인덱스·고정 시드 해셔만 사용하여 완전한 결정론을 보장합니다.
 5. **공개 리포지토리 추적 경계 및 검증 자동화 (`DQ-5`, `DQ-6`, `DQ-18`)**: `docs/decisions/`와 `docs/architecture.md`는 Git 추적 대상에 포함해 누구나 `cargo xtask ci` 5단계(`fmt`, `clippy`, `test`, `doc`, `check-ledger`)를 동일하게 재현할 수 있도록 보장합니다.
 
 ---
 
-## 6. 이연 현황 및 차기 아크 진입 경계
+## 7. 이연 현황 및 후속 아크 진입 경계
 
 ### 이연 항목 현황 (`docs/decisions/deferred.json`)
 
 | ID | 제목 | 현재 상태 | 현황 요약 및 재개 조건 (`reopen_trigger`) |
 |---|---|---|---|
 | `O-1` | Python spaCy 에러 코드 체계 매핑 도입 | **닫힘 (소비)** | `core-1`에서 `DQ-29`(`SpacyError::Domain`, `code()`)로 소비하여 공식 종료했습니다. |
-| `O-2` | `tracing` 기반 구조화 로깅 도입 | 살아 있음 | 차기 4계층 파이프라인 실행 경로(`Language`, `Pipe`)에서 구조화 진단 이벤트 발행이 필요해질 때 재개합니다. |
-| `O-3` | 외부 아레나 할당기(`bumpalo` 등) 도입 여부 재검토 | 살아 있음 | `core-2` 릴리스 벤치마크(`DQ-56`, `tests/bench_o3.rs`) 실측 결과, 워밍업 `Vocab` 기준 20토큰 문서 10,000건 배치 생성이 **초당 421만 토큰(`4.21M tokens/sec`, 문서당 평균 `4.752 us`)**, 10,000토큰 단일 문서 워밍업 생성이 **초당 1,932만 토큰(`0.518 ms`)** 을 달성하여 기준치(`1.00M tokens/sec`)를 크게 상회했습니다. 이에 따라 `core-2`에서는 외부 아레나 할당기를 도입하지 않고, 향후 파서 상태 전이 단계의 병목 검증을 대비해 `"살아 있음"` 상태를 유지합니다. |
-| `O-4` | `srsly` `msgpack_numpy` 바이너리 확장 타입 지원 | 살아 있음 | 후속 ML·텐서 아크에서 텐서 데이터 구조와 단어 벡터·모델 가중치의 MessagePack 적재를 구현할 때 재개합니다. 현재 `Vectors`, `Doc`/`Token`/`Span` 벡터 연산, 및 비어 있지 않은 `tensor` 페이로드는 모두 `SpacyError::Unimplemented { deferred_id: "O-4" }` 경계를 유지합니다. |
+| `O-2` | `tracing` 기반 구조화 로깅 도입 | **닫힘 (소비)** | `language-1`에서 `DQ-59`(`tracing` 파사드 도입 및 `crates/spacy-language/src/diag.rs` `[W###]` 구조화 진단 헬퍼, 구독자 크레이트 미포함)로 소비하여 공식 종료했으며, `language-2` 파이프라인 경고 경로(`W113`, `W119`, `W123`, `pipe_analysis.missing_requires`)에서 실사용하고 있습니다. |
+| `O-3` | 외부 아레나 할당기(`bumpalo` 등) 도입 여부 재검토 | 살아 있음 | `core-2` 릴리스 벤치마크(`DQ-56`, `tests/bench_o3.rs`) 실측 결과, 워밍업 `Vocab` 기준 20토큰 문서 10,000건 배치 생성이 **초당 421만 토큰(`4.21M tokens/sec`, 문서당 평균 `4.752 us`)**, 10,000토큰 단일 문서 워밍업 생성이 **초당 1,932만 토큰(`0.518 ms`)** 을 달성하여 기준치(`1.00M tokens/sec`)를 크게 상회했습니다. 이에 따라 외부 아레나 할당기를 도입하지 않고, 향후 상태 전이 파서 단계의 병목 검증을 대비해 `"살아 있음"` 상태를 유지합니다. |
+| `O-4` | `srsly` `msgpack_numpy` 바이너리 확장 타입 지원 | 살아 있음 | 후속 `ml` 아크에서 텐서 데이터 구조와 단어 벡터·모델 가중치의 MessagePack 적재를 구현할 때 재개합니다. 현재 `Vectors`, `Doc`/`Token`/`Span` 벡터 연산, 비어 있지 않은 `tensor` 페이로드, 및 커스텀·비어 있지 않은 `[nlp.vectors]` 설정은 모두 `SpacyError::Unimplemented { deferred_id: "O-4" }` 경계를 유지합니다. |
 
-### 차기 아크 진입 경계
+### 후속 아크 진입 경계
 
-- **차기 4계층 파이프라인 아크 (`Tokenizer`, `pipe_analysis`, `Language`, `Pipe`, `spacy::blank`)**: `spacy-core` 1~3계층의 `Vocab`·`Doc`·`Token`·`Span`과 `spacy-infra`의 `RegistryHub`·`Config`를 소비하여 규칙 기반 `Tokenizer`, 컴포넌트 분석기(`pipe_analysis`), `Pipe` 트레이트, `Language` 오케스트레이터, 그리고 상위 로더(`spacy::blank`, `load_model`)를 구축합니다.
-- **후속 `rules` 아크**: 5계층 패턴 매처(`Matcher`, `PhraseMatcher`, `DependencyMatcher`), `EntityRuler`, `KnowledgeBase`, 및 개별 언어 규칙 데이터팩을 독립 모듈 또는 크레이트로 분리해 확장합니다.
-- **후속 `ml` 아크**: `blis`·`thinc` 대체 텐서 연산, 실제 `Vectors` 행렬 및 `Doc`/`Token`/`Span` 유사도 연산, 그리고 `O-4`(`msgpack_numpy`) 바이너리 확장을 구현합니다.
+- **후속 `rules` 아크 (5계층 규칙 매처 · 지식 베이스 · 비신경망 6계층 규칙 파이프 · 개별 언어 규칙팩)**: 4계층 `Pipe` 트레이트(`DQ-72`), `FactoryRegistry`(`DQ-73`), `LanguageSpec`·`LanguageRegistry`(`DQ-60`, `DQ-62`) 확장점 위에 `Matcher`, `PhraseMatcher`, `DependencyMatcher`, `KnowledgeBase`, 비신경망 규칙 파이프(`Sentencizer`, `EntityRuler`, `AttributeRuler`, `Lemmatizer`), 및 개별 언어 규칙 데이터팩(`en` 등, `LANG_ALIASES` 포함)을 단방향으로 구축합니다.
+- **후속 `ml` 아크 (행렬 · 텐서 · `Vectors` 실구현 · 신경망 파이프 · `spacy::load`)**: `blis`·`thinc` 대체 텐서·신경망 계층, `O-4`(`msgpack_numpy`) 바이너리 확장 및 실제 `Vectors` 행렬·유사도 연산, 신경망 기반 `Pipe` 컴포넌트, 그리고 패키지명 기반 사전학습 모델 적재용 최상위 `spacy::load`(`DQ-83`)를 정식 옵션 시그니처와 함께 도입합니다.
+- **후속 `training` 아크 (7계층 학습 · 평가 · 시각화 · CLI)**: `Example`, `Corpus`, `Scorer`, 옵티마이저 기반 `Language` 학습·평가 루프(`initialize`, `update`, `evaluate`, `rehearse`, `resume_training`, `DQ-76`), `Tokenizer::score`, `displacy`, 및 `cli` 도구를 4~6계층 위에 단방향으로 구축합니다.

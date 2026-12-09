@@ -11,6 +11,9 @@
 // DD:DQ-43 — Re-export spacy-core Layer 3 tokens module and core document/token container types.
 // DD:DQ-55 — Re-export zlib_compress and zlib_decompress alongside DocBin through the facade.
 // DD:DQ-58 — Re-export spacy-language Layer 4 modules and core types through the top-level facade.
+// DD:DQ-81 — Switch spacy::util facade source to spacy_language::util preserving spacy_core::util compatibility.
+// DD:DQ-82 — Re-export blank, blank_with_options, BlankOptions, and Layer 4 Language/Pipe types at crate root.
+// DD:DQ-83 — Keep spacy::load omitted from the top-level facade until the ML arc.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -19,7 +22,7 @@ pub use spacy_core::{
     SetEntsDefault, Span, SpanGroup, SpanRecord, SplitHead, StringStore, SymbolId, Table, Token,
     TokenAttrValue, TokenData, TokenMut, Underscore, UnderscoreMut, UserDataKey, Vectors, Vocab,
     VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, lookups,
-    morphology, parts_of_speech, strings, structs, symbols, tokens, typedefs, util, vectors, vocab,
+    morphology, parts_of_speech, strings, structs, symbols, tokens, typedefs, vectors, vocab,
 };
 pub use spacy_infra::config::{
     Config, ConfigSection, ConfigValue, ResolvedConfig, ResolvedNode, ResolvedSection,
@@ -29,8 +32,12 @@ pub use spacy_infra::registry::{FactoryFn, FactoryOutput, Registry, RegistryHub}
 pub use spacy_infra::serde::{zlib_compress, zlib_decompress};
 pub use spacy_infra::{config, error, hash, map, registry, serde};
 pub use spacy_language::{
-    FindIterMatcher, LanguageDefaults, LanguageRegistry, LanguageSpec, SearchMatcher,
-    SpecialCaseToken, Tokenizer, XxLanguage, builtin_language_spec, defaults, lang, tokenizer,
+    AddPipeOptions, BeforeCreationCallback, BlankOptions, ErrorHandler, FactoryContext,
+    FactoryMeta, FactoryRegistry, FindIterMatcher, FromConfigOptions, FunctionPipe, Language,
+    LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry, LanguageSpec, Pipe,
+    PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher, SpecialCaseToken,
+    Tokenizer, TokenizerFactory, XxLanguage, blank, blank_with_options, builtin_language_spec,
+    defaults, lang, language, pipe_analysis, pipeline, tokenizer, util,
 };
 
 #[cfg(test)]
@@ -368,5 +375,266 @@ mod tests {
             restored.tokenize(text).unwrap().len(),
             tokenizer::Tokenizer::tokenize(&tok, text).unwrap().len()
         );
+    }
+
+    #[test]
+    fn facade_end_to_end_layer1_to_layer4_pipeline_config_parallel_and_disk_roundtrip() {
+        use std::any::Any;
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+
+        #[derive(Debug)]
+        struct KeywordCatPipe {
+            name: String,
+            keyword: String,
+            category: String,
+        }
+
+        impl Pipe for KeywordCatPipe {
+            fn name(&self) -> &str {
+                &self.name
+            }
+
+            fn call(&self, doc: &mut Doc) -> Result<()> {
+                let matched = doc
+                    .iter()
+                    .any(|t| t.text().eq_ignore_ascii_case(&self.keyword));
+                doc.cats_mut()
+                    .insert(self.category.clone(), if matched { 1.0 } else { 0.0 });
+                Ok(())
+            }
+
+            fn labels(&self) -> Vec<String> {
+                vec![self.category.clone()]
+            }
+
+            fn cfg(&self) -> Option<ConfigSection> {
+                let mut sec = ConfigSection::new();
+                sec.insert("keyword", ConfigValue::String(self.keyword.clone()));
+                sec.insert("category", ConfigValue::String(self.category.clone()));
+                Some(sec)
+            }
+
+            fn to_bytes(&self, exclude: &[&str]) -> Result<Vec<u8>> {
+                let mut getters: BTreeMap<&str, util::BytesGetter<'_>> = BTreeMap::new();
+                getters.insert("keyword", Box::new(|| serde::msgpack_dumps(&self.keyword)));
+                getters.insert(
+                    "category",
+                    Box::new(|| serde::msgpack_dumps(&self.category)),
+                );
+                util::to_bytes_map(&getters, exclude)
+            }
+
+            fn from_bytes(&mut self, bytes: &[u8], exclude: &[&str]) -> Result<()> {
+                let bundle: BTreeMap<String, Vec<u8>> = serde::msgpack_loads(bytes)?;
+                if !exclude.contains(&"keyword")
+                    && let Some(raw) = bundle.get("keyword")
+                {
+                    self.keyword = serde::msgpack_loads(raw)?;
+                }
+                if !exclude.contains(&"category")
+                    && let Some(raw) = bundle.get("category")
+                {
+                    self.category = serde::msgpack_loads(raw)?;
+                }
+                Ok(())
+            }
+
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            fn as_any_mut(&mut self) -> &mut dyn Any {
+                self
+            }
+        }
+
+        // Verify spacy::util retains Layer 1 low-level helpers alongside Layer 4 loaders.
+        assert_eq!(util::get_lang_class("xx").unwrap().lang_code(), "xx");
+        let _ = util::ensure_path("demo");
+
+        // Build FactoryRegistry with a serializable Pipe and a stateless FunctionPipe.
+        let mut factories = FactoryRegistry::with_builtins();
+        let mut kw_defaults = ConfigSection::new();
+        kw_defaults.insert("keyword", ConfigValue::String(String::from("rust")));
+        kw_defaults.insert("category", ConfigValue::String(String::from("TECH")));
+        factories
+            .register_factory(
+                "keyword_cat",
+                FactoryMeta::new("keyword_cat")
+                    .with_default_config(kw_defaults)
+                    .with_assigns(["doc.cats"]),
+                |ctx| {
+                    let keyword = match ctx.pipe_cfg().get("keyword") {
+                        Some(ConfigValue::String(s)) => s.clone(),
+                        _ => String::from("rust"),
+                    };
+                    let category = match ctx.pipe_cfg().get("category") {
+                        Some(ConfigValue::String(s)) => s.clone(),
+                        _ => String::from("TECH"),
+                    };
+                    Ok(Box::new(KeywordCatPipe {
+                        name: ctx.name().to_string(),
+                        keyword,
+                        category,
+                    }))
+                },
+            )
+            .unwrap();
+        factories
+            .register_component(
+                "require_cats_and_tag",
+                FactoryMeta::new("require_cats_and_tag")
+                    .with_requires(["doc.cats", "token.pos"])
+                    .with_assigns(["doc._.reviewed"]),
+                |doc| {
+                    doc.cats_mut().insert(String::from("REVIEWED"), 1.0);
+                    Ok(())
+                },
+            )
+            .unwrap();
+
+        // Start from spacy::blank("xx") and verify dynamic pipeline + pipe_analysis.
+        let mut nlp: Language = blank_with_options(
+            "xx",
+            BlankOptions {
+                factory_registry: Some(&factories),
+                ..BlankOptions::default()
+            },
+        )
+        .unwrap();
+        nlp.add_pipe("keyword_cat", AddPipeOptions::new().with_name("kw"))
+            .unwrap();
+        nlp.add_pipe(
+            "require_cats_and_tag",
+            AddPipeOptions::new()
+                .with_name("checker")
+                .with_position(PipePosition::After(PipeTarget::from("kw"))),
+        )
+        .unwrap();
+
+        let report: PipeAnalysisReport = nlp.analyze_pipes(true).unwrap();
+        assert!(report.problems["kw"].is_empty());
+        assert_eq!(report.problems["checker"], vec!["token.pos"]);
+
+        // Scoped pipe selection with panic-safe restoration.
+        nlp.with_select_pipes(Some(&["kw"]), None, |scoped| {
+            let d = scoped.call("Rust is fast!").unwrap();
+            assert_eq!(d.cats().get("TECH"), Some(&1.0));
+            assert!(!d.cats().contains_key("REVIEWED"));
+        })
+        .unwrap();
+        assert_eq!(nlp.pipe_names(), vec!["kw", "checker"]);
+
+        // Parallel streaming pipe + pipe_tuples + DocBin persistence.
+        let inputs = [
+            "Rust builds safe pipelines.",
+            "spaCy processes text.",
+            "Rust and spaCy together!",
+            "Parallel workers keep order.",
+        ];
+        let docs: Vec<Doc> = nlp
+            .pipe_with_options(
+                inputs.iter(),
+                PipeOptions::new().with_batch_size(2).with_n_process(2),
+            )
+            .collect::<Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(docs.len(), 4);
+        assert_eq!(docs[0].cats().get("TECH"), Some(&1.0));
+        assert_eq!(docs[1].cats().get("TECH"), Some(&0.0));
+        assert_eq!(docs[2].cats().get("REVIEWED"), Some(&1.0));
+
+        let mut bin = DocBin::new();
+        for doc in &docs {
+            bin.add(doc).unwrap();
+        }
+        let bin_bytes = bin.to_bytes().unwrap();
+        let reloaded_docs = DocBin::from_bytes(&bin_bytes)
+            .unwrap()
+            .get_docs(Arc::clone(nlp.vocab()))
+            .unwrap();
+        assert_eq!(reloaded_docs.len(), 4);
+        assert_eq!(reloaded_docs[0].text(), inputs[0]);
+
+        // Full disk roundtrip via to_disk -> spacy::util::load_model_from_path.
+        let mut hub = RegistryHub::new();
+        hub.register("callbacks", "tag_meta.v1", |_| {
+            Ok(Box::new(LanguageCallback::new(|mut lang| {
+                lang.meta_mut()
+                    .extra
+                    .insert(String::from("callback_ran"), ExtValue::Bool(true));
+                Ok(lang)
+            })))
+        })
+        .unwrap();
+
+        let cfg = util::load_config_from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["kw", "checker"]
+after_pipeline_creation = {"@callbacks": "tag_meta.v1"}
+
+[components]
+
+[components.kw]
+factory = "keyword_cat"
+keyword = "spacy"
+category = "NLP"
+
+[components.checker]
+factory = "require_cats_and_tag"
+"#,
+            &BTreeMap::new(),
+            false,
+        )
+        .unwrap();
+
+        let built = util::load_model_from_config(
+            &cfg,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            built.meta().extra.get("callback_ran"),
+            Some(&ExtValue::Bool(true))
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "spacy_facade_e2e_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        built.to_disk(&dir, &[]).unwrap();
+
+        let restored = util::load_model_from_path(
+            &dir,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        let doc = restored.call("Hello spaCy!").unwrap();
+        assert_eq!(doc.cats().get("NLP"), Some(&1.0));
+        assert_eq!(doc.cats().get("REVIEWED"), Some(&1.0));
+
+        // Plain blank("xx") sanity check.
+        let simple = blank("xx").unwrap();
+        assert_eq!(simple.call("ok").unwrap().text(), "ok");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
