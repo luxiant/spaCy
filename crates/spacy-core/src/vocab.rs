@@ -14,8 +14,9 @@ use crate::lex_attrs::LexAttrGetters;
 use crate::lexeme::Lexeme;
 use crate::lookups::Lookups;
 use crate::morphology::Morphology;
-use crate::strings::StringStore;
+use crate::strings::{StringStore, get_string_id};
 use crate::structs::{DEFAULT_OOV_PROB, EMPTY_LEXEME, LexemeData, OOV_RANK};
+use crate::tokens::underscore::{ExtensionRegistry, ExtensionSpec, ExtensionTarget};
 use crate::typedefs::HashId;
 use crate::util::{
     BytesGetter, BytesSetter, DiskReader, DiskWriter, ensure_path, from_bytes_map, from_disk_dir,
@@ -28,6 +29,7 @@ use crate::vectors::Vectors;
 // DD:DQ-39 — Separate RwLock domains in Vocab and forbid nested lock acquisition on cache miss.
 // DD:DQ-40 — Hold empty-state Vectors placeholder on Vocab with O-4 error boundaries.
 // DD:DQ-41 — Delegate Vocab exclude-filtered serialization to spacy_core::util helpers.
+// DD:DQ-51 — Embed independent RwLock<ExtensionRegistry> lock domain inside Vocab.
 
 /// Writing system metadata associated with a [`Vocab`], matching spaCy's `BaseDefaults.writing_system`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,7 @@ pub struct Vocab {
     lookups: RwLock<Lookups>,
     lex_attr_getters: LexAttrGetters,
     stop_words: RwLock<BTreeSet<String>>,
+    extensions: RwLock<ExtensionRegistry>,
     vectors: Vectors,
     writing_system: WritingSystem,
     oov_prob: f32,
@@ -158,6 +161,7 @@ impl Vocab {
             lookups: RwLock::new(lookups),
             lex_attr_getters,
             stop_words: RwLock::new(normalized_stops),
+            extensions: RwLock::new(ExtensionRegistry::new()),
             vectors,
             writing_system: options.writing_system,
             oov_prob: options.oov_prob,
@@ -199,6 +203,117 @@ impl Vocab {
         self.stop_words
             .write()
             .map_err(|_| SpacyError::Internal(String::from("Vocab stop_words write lock poisoned")))
+    }
+
+    fn read_extensions(&self) -> Result<RwLockReadGuard<'_, ExtensionRegistry>> {
+        self.extensions
+            .read()
+            .map_err(|_| SpacyError::Internal(String::from("Vocab extensions read lock poisoned")))
+    }
+
+    fn write_extensions(&self) -> Result<RwLockWriteGuard<'_, ExtensionRegistry>> {
+        self.extensions
+            .write()
+            .map_err(|_| SpacyError::Internal(String::from("Vocab extensions write lock poisoned")))
+    }
+
+    /// Register a custom extension attribute for `target` under this vocabulary's registry.
+    pub fn set_extension(
+        &self,
+        target: ExtensionTarget,
+        name: impl Into<String>,
+        spec: ExtensionSpec,
+        force: bool,
+    ) -> Result<()> {
+        let mut guard = self.write_extensions()?;
+        guard.set_extension(target, name, spec, force)
+    }
+
+    /// Retrieve a cloned [`ExtensionSpec`] for `(target, name)`, releasing the read lock immediately.
+    pub fn get_extension(&self, target: ExtensionTarget, name: &str) -> Result<ExtensionSpec> {
+        let guard = self.read_extensions()?;
+        guard.get_extension(target, name)
+    }
+
+    pub(crate) fn get_extension_for_set(
+        &self,
+        target: ExtensionTarget,
+        name: &str,
+    ) -> Result<ExtensionSpec> {
+        let guard = self.read_extensions()?;
+        guard.get_extension_for_set(target, name)
+    }
+
+    /// Return `true` if an extension named `name` is registered for `target`.
+    pub fn has_extension(&self, target: ExtensionTarget, name: &str) -> Result<bool> {
+        let guard = self.read_extensions()?;
+        Ok(guard.has_extension(target, name))
+    }
+
+    /// Remove a registered extension for `(target, name)` without deleting `Doc::user_data`.
+    pub fn remove_extension(&self, target: ExtensionTarget, name: &str) -> Result<ExtensionSpec> {
+        let mut guard = self.write_extensions()?;
+        guard.remove_extension(target, name)
+    }
+
+    /// Register a custom extension on `Doc` instances sharing this vocabulary.
+    pub fn set_doc_extension(
+        &self,
+        name: impl Into<String>,
+        spec: ExtensionSpec,
+        force: bool,
+    ) -> Result<()> {
+        self.set_extension(ExtensionTarget::Doc, name, spec, force)
+    }
+
+    /// Return `true` if a `Doc` extension named `name` is registered.
+    pub fn has_doc_extension(&self, name: &str) -> Result<bool> {
+        self.has_extension(ExtensionTarget::Doc, name)
+    }
+
+    /// Remove a registered `Doc` extension.
+    pub fn remove_doc_extension(&self, name: &str) -> Result<ExtensionSpec> {
+        self.remove_extension(ExtensionTarget::Doc, name)
+    }
+
+    /// Register a custom extension on `Token` views sharing this vocabulary.
+    pub fn set_token_extension(
+        &self,
+        name: impl Into<String>,
+        spec: ExtensionSpec,
+        force: bool,
+    ) -> Result<()> {
+        self.set_extension(ExtensionTarget::Token, name, spec, force)
+    }
+
+    /// Return `true` if a `Token` extension named `name` is registered.
+    pub fn has_token_extension(&self, name: &str) -> Result<bool> {
+        self.has_extension(ExtensionTarget::Token, name)
+    }
+
+    /// Remove a registered `Token` extension.
+    pub fn remove_token_extension(&self, name: &str) -> Result<ExtensionSpec> {
+        self.remove_extension(ExtensionTarget::Token, name)
+    }
+
+    /// Register a custom extension on `Span` views sharing this vocabulary.
+    pub fn set_span_extension(
+        &self,
+        name: impl Into<String>,
+        spec: ExtensionSpec,
+        force: bool,
+    ) -> Result<()> {
+        self.set_extension(ExtensionTarget::Span, name, spec, force)
+    }
+
+    /// Return `true` if a `Span` extension named `name` is registered.
+    pub fn has_span_extension(&self, name: &str) -> Result<bool> {
+        self.has_extension(ExtensionTarget::Span, name)
+    }
+
+    /// Remove a registered `Span` extension.
+    pub fn remove_span_extension(&self, name: &str) -> Result<ExtensionSpec> {
+        self.remove_extension(ExtensionTarget::Span, name)
     }
 
     /// Return a reference to the shared [`StringStore`].
@@ -298,30 +413,93 @@ impl Vocab {
         Ok(guard.contains(&lowered))
     }
 
+    /// Retrieve or lazily initialize the flat [`LexemeData`] snapshot for `orth`.
+    pub(crate) fn get_lexeme_data_str(&self, orth: &str) -> Result<LexemeData> {
+        if orth.is_empty() {
+            return Ok(EMPTY_LEXEME);
+        }
+        let orth_id = get_string_id(orth);
+        {
+            let guard = self.read_lexemes()?;
+            if let Some(&data) = guard.map.get(orth_id) {
+                return Ok(data);
+            }
+        }
+        let built = self.build_lexeme_data(orth)?;
+        self.insert_or_get_lexeme(built.orth, built)
+    }
+
+    /// Retrieve or lazily initialize the flat [`LexemeData`] snapshot for `orth_id`.
+    pub(crate) fn get_lexeme_data_id(&self, orth_id: HashId) -> Result<LexemeData> {
+        if orth_id == 0 {
+            return Ok(EMPTY_LEXEME);
+        }
+        {
+            let guard = self.read_lexemes()?;
+            if let Some(&data) = guard.map.get(orth_id) {
+                return Ok(data);
+            }
+        }
+        let text = self.strings.get(orth_id)?;
+        let built = self.build_lexeme_data(&text)?;
+        self.insert_or_get_lexeme(built.orth, built)
+    }
+
+    /// Retrieve a batch of [`LexemeData`] snapshots while acquiring the `lexemes` read lock
+    /// at most once when all words are already warmed up in the cache (zero nested locks on misses).
+    pub(crate) fn get_lexeme_data_batch<S: AsRef<str>>(
+        &self,
+        words: &[S],
+    ) -> Result<Vec<LexemeData>> {
+        let mut out = vec![EMPTY_LEXEME; words.len()];
+        let mut misses: Vec<usize> = Vec::new();
+
+        {
+            let guard = self.read_lexemes()?;
+            for (i, word) in words.iter().enumerate() {
+                let s = word.as_ref();
+                if s.is_empty() {
+                    continue;
+                }
+                let orth_id = get_string_id(s);
+                if let Some(&data) = guard.map.get(orth_id) {
+                    out[i] = data;
+                } else {
+                    misses.push(i);
+                }
+            }
+        }
+
+        if misses.is_empty() {
+            return Ok(out);
+        }
+
+        // Compute missing lexemes completely unlocked (DQ-39), then insert under a single brief write lock.
+        let mut built_entries: Vec<(usize, LexemeData)> = Vec::with_capacity(misses.len());
+        for idx in misses {
+            let built = self.build_lexeme_data(words[idx].as_ref())?;
+            built_entries.push((idx, built));
+        }
+
+        let mut guard = self.write_lexemes()?;
+        for (idx, candidate) in built_entries {
+            if let Some(&existing) = guard.map.get(candidate.orth) {
+                out[idx] = existing;
+            } else {
+                guard.map.insert(candidate.orth, candidate);
+                guard.order.push(candidate.orth);
+                out[idx] = candidate;
+            }
+        }
+        Ok(out)
+    }
+
     /// Retrieve or lazily initialize the [`Lexeme`] for `orth`.
     ///
     /// Empty strings return an empty [`Lexeme`] snapshot without inserting into the cache.
     pub fn get_str(&self, orth: &str) -> Result<Lexeme> {
-        if orth.is_empty() {
-            return Ok(Lexeme::new(EMPTY_LEXEME, Arc::clone(&self.strings)));
-        }
-
-        let orth_id = self.strings.as_int(orth);
-
-        // 1. Fast cache lookup under shared read lock (immediately released on miss).
-        {
-            let guard = self.read_lexemes()?;
-            if let Some(&data) = guard.map.get(orth_id) {
-                return Ok(Lexeme::new(data, Arc::clone(&self.strings)));
-            }
-        }
-
-        // 2. Compute and intern attributes with no lexemes lock held.
-        let built = self.build_lexeme_data(orth)?;
-
-        // 3. Double-checked insertion under a brief write lock.
-        let final_data = self.insert_or_get_lexeme(built.orth, built)?;
-        Ok(Lexeme::new(final_data, Arc::clone(&self.strings)))
+        let data = self.get_lexeme_data_str(orth)?;
+        Ok(Lexeme::new(data, Arc::clone(&self.strings)))
     }
 
     /// Retrieve or lazily initialize the [`Lexeme`] for `orth_id`.
@@ -329,25 +507,8 @@ impl Vocab {
     /// Returns an empty [`Lexeme`] for `0`. Returns [`SpacyError::Domain`] (`E018`)
     /// if `orth_id` is not registered in the underlying [`StringStore`].
     pub fn get_id(&self, orth_id: HashId) -> Result<Lexeme> {
-        if orth_id == 0 {
-            return Ok(Lexeme::new(EMPTY_LEXEME, Arc::clone(&self.strings)));
-        }
-
-        // 1. Fast cache lookup under shared read lock (immediately released on miss).
-        {
-            let guard = self.read_lexemes()?;
-            if let Some(&data) = guard.map.get(orth_id) {
-                return Ok(Lexeme::new(data, Arc::clone(&self.strings)));
-            }
-        }
-
-        // 2. Resolve text from StringStore (may return E018) and compute attributes unlocked.
-        let text = self.strings.get(orth_id)?;
-        let built = self.build_lexeme_data(&text)?;
-
-        // 3. Double-checked insertion under a brief write lock.
-        let final_data = self.insert_or_get_lexeme(built.orth, built)?;
-        Ok(Lexeme::new(final_data, Arc::clone(&self.strings)))
+        let data = self.get_lexeme_data_id(orth_id)?;
+        Ok(Lexeme::new(data, Arc::clone(&self.strings)))
     }
 
     fn build_lexeme_data(&self, text: &str) -> Result<LexemeData> {

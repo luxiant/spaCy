@@ -5,13 +5,13 @@
 //! error types are isolated behind [`SpacyError::Serialization`].
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::marker::PhantomData;
 use std::path::Path;
 
 use flate2::Compression;
-use flate2::read::GzDecoder;
-use flate2::write::GzEncoder;
+use flate2::read::{GzDecoder, ZlibDecoder};
+use flate2::write::{GzEncoder, ZlibEncoder};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -25,6 +25,7 @@ const FORMAT_JSON: &str = "json";
 const FORMAT_JSONL: &str = "jsonl";
 const FORMAT_MSGPACK: &str = "msgpack";
 const FORMAT_YAML: &str = "yaml";
+const FORMAT_ZLIB: &str = "zlib";
 const GZIP_EXTENSION: &str = "gz";
 
 fn is_gzip_path(path: &Path) -> bool {
@@ -248,6 +249,27 @@ pub fn write_yaml<T: Serialize>(path: impl AsRef<Path>, value: &T) -> Result<()>
     Ok(())
 }
 
+/// Compress raw bytes using zlib (`flate2::Compression::default()`, level 6).
+// DD:DQ-55 — Isolate flate2 zlib compression inside spacy_infra::serde for DocBin containers.
+pub fn zlib_compress(data: &[u8]) -> Result<Vec<u8>> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(data)
+        .map_err(|err| ser_err(FORMAT_ZLIB, err))?;
+    encoder.finish().map_err(|err| ser_err(FORMAT_ZLIB, err))
+}
+
+/// Decompress zlib-compressed bytes into raw bytes.
+// DD:DQ-55 — Isolate flate2 zlib decompression inside spacy_infra::serde for DocBin containers.
+pub fn zlib_decompress(data: &[u8]) -> Result<Vec<u8>> {
+    let mut decoder = ZlibDecoder::new(data);
+    let mut out = Vec::new();
+    decoder
+        .read_to_end(&mut out)
+        .map_err(|err| ser_err(FORMAT_ZLIB, err))?;
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +474,42 @@ mod tests {
         assert!(matches!(
             yaml_loads::<SampleRecord>("id: [unterminated"),
             Err(SpacyError::Serialization { format: "yaml", .. })
+        ));
+    }
+
+    #[test]
+    fn zlib_compress_and_decompress_roundtrip_and_corrupt_input() {
+        // Empty payload
+        let empty_compressed = zlib_compress(b"").unwrap();
+        assert!(!empty_compressed.is_empty());
+        assert_eq!(zlib_decompress(&empty_compressed).unwrap(), b"");
+
+        // ASCII & UTF-8 payloads
+        let ascii = b"The quick brown fox jumps over the lazy dog.";
+        let ascii_c = zlib_compress(ascii).unwrap();
+        assert_eq!(zlib_decompress(&ascii_c).unwrap(), ascii);
+
+        let utf8 = "spaCy 한국어 테스트 🦀🚀".as_bytes();
+        let utf8_c = zlib_compress(utf8).unwrap();
+        assert_eq!(zlib_decompress(&utf8_c).unwrap(), utf8);
+
+        // Large repetitive payload compresses significantly
+        let repeated = "spacy-core-docbin-payload-".repeat(2048);
+        let repeated_c = zlib_compress(repeated.as_bytes()).unwrap();
+        assert!(repeated_c.len() < repeated.len() / 10);
+        assert_eq!(zlib_decompress(&repeated_c).unwrap(), repeated.as_bytes());
+
+        // Deterministic compression output
+        assert_eq!(zlib_compress(utf8).unwrap(), utf8_c);
+
+        // Corrupt zlib stream returns SpacyError::Serialization { format: "zlib", .. }
+        assert!(matches!(
+            zlib_decompress(b"not-a-valid-zlib-stream"),
+            Err(SpacyError::Serialization { format: "zlib", .. })
+        ));
+        assert!(matches!(
+            zlib_decompress(&[0x78, 0x9c, 0xff, 0xff]),
+            Err(SpacyError::Serialization { format: "zlib", .. })
         ));
     }
 }

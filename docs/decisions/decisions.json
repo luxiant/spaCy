@@ -337,6 +337,118 @@
       "basis": "core-1 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 9개 영역 원본 파일을 읽기 전용으로 실측 대조한 결과를 원장에 영구 보존하여, F-1 호환성과 F-2 무의존성 원칙 및 미등록 ID·손상 입력의 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "core-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-43",
+      "title": "spacy_core::tokens 8개 하위 모듈 구조 및 TokenData의 LexemeData 스냅샷 내장",
+      "statement": "crates/spacy-core/src/tokens/ 디렉터리 아래에 doc.rs, token.rs, span.rs, morphanalysis.rs, span_group.rs, retokenize.rs, underscore.rs, serialize.rs 8개 하위 모듈을 배치하고 spacy_core::tokens에서 핵심 공개 타입을 직접 재노출한다. structs::TokenData는 Vocab 내부 락 없이 O(1)으로 어휘 속성을 조회할 수 있도록 고정 크기 Copy 레코드인 LexemeData 스냅샷 사본을 직접 내장하며, Vocab 어휘 속성 갱신 이후 기존 Doc의 어휘 스냅샷을 동기화하는 명시적 메서드 doc.refresh_lexemes()를 제공한다.",
+      "basis": "토큰 순회 중 Vocab의 RwLock 읽기 락 획득과 Result 전파 오버헤드를 제거하여 Python spaCy와 동등한 경량 어휘 속성 조회 경험(F-1)과 안전한 메모리 접근(#![deny(unsafe_code)])을 함께 확보하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-44",
+      "title": "Doc 단일 소유권, 원문 무손실 저장, 및 문자·UTF-8 이중 오프셋 정합성",
+      "statement": "Doc은 &mut self 외부 가변성과 Send + Sync를 만족하는 단일 소유 구조체로 Arc<Vocab>, Vec<TokenData>, 원문 문자열 캐시 text: String, cats: BTreeMap<String, f64>, spans: BTreeMap<String, SpanGroup>, 및 사용자 데이터를 소유한다. Doc::new와 Doc::from_words 생성 시 각 TokenData에 유니코드 스칼라(char) 오프셋 idx와 UTF-8 바이트 오프셋(byte_idx, byte_len, ws_byte_len)을 함께 기록하여 원문 무손실 복원, 무할당 &str 슬라이스 반환, 그리고 strict·contract·expand 정렬 모드를 지원하는 char_span 정합성을 보장한다.",
+      "basis": "Rust의 UTF-8 바이트 슬라이싱 성능과 Python spaCy의 유니코드 문자 인덱스 규약(token.idx, span.start_char, doc.char_span)을 충돌 없이 동시에 충족하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-45",
+      "title": "경량 Copy 뷰(Token<'a>, Span<'a>)와 가변 뷰(TokenMut<'a>)·문서 전역 수정 분리",
+      "statement": "읽기 전용 경량 Copy 뷰인 Token<'a>({ doc, i })와 Span<'a>({ doc, start, end, label, kb_id, id })는 원문 슬라이스 메서드를 &'a str로, StringStore를 경유하는 _ 접미사 문자열 조회 메서드를 Result<Arc<str>>로 제공한다. 단일 토큰 어노테이션 수정은 doc.token_mut(i)가 반환하는 가변 뷰 TokenMut<'a>로 제공하고, 구문 트리 캐시나 개체명 겹침 검증처럼 문서 전역 불변식이 걸린 set_head와 set_ents는 Doc의 &mut self 메서드로 분리한다.",
+      "basis": "Rust 대여 검사기 안에서 순환 참조와 라이프타임 충돌을 피하면서도 기존 Python spaCy의 직관적인 토큰·스팬 조회 및 수정 경험을 안전하게 유지하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-46",
+      "title": "구문 트리 캐시, 문장·개체명 엄격 검증, 3계층 MorphAnalysis, 및 O-4 벡터 경계",
+      "statement": "TokenData.head는 현재 토큰 기준 상대 오프셋으로 저장하고 doc.set_head가 범위 검증과 l_kids·r_kids·l_edge·r_edge 캐시 갱신 및 순환 탐색 방어를 책임진다. sent_start는 3상태(미설정·시작·비시작)로 관리하여 문장 경계 미설정 상태에서의 doc.sents() 호출은 SpacyError::Domain을 반환하며, doc.set_ents는 겹침·범위 이탈·빈 스팬을 SpacyError::Domain으로 거부한다. 2계층 Vocab::morphology와 연동하는 3계층 MorphAnalysis 객체를 제공하며, Doc·Token·Span의 ML·벡터 메서드는 has_vector()가 false를, vector_norm()이 0.0을, vector()와 similarity()가 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환하도록 경계를 고정한다.",
+      "basis": "구문 트리 손상, 미설정 문장 경계의 무음 폴백, 겹치는 개체명 덮어쓰기, 그리고 미구현 벡터 연산의 조용한 실패를 구조적으로 차단하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-47",
+      "title": "SpanGroup 자기 참조 배제 인덱스 레코드 소유 모델 및 범위 검증 계약",
+      "statement": "spacy_core::tokens::span_group::SpanGroup은 Doc에 대한 역참조를 배제하고 고정 크기 Copy 레코드인 SpanRecord { start, end, label, kb_id, id } 배열과 name: String 및 attrs: BTreeMap<String, ExtValue>를 소유하며 &mut self 외부 가변성과 Send + Sync를 유지한다. SpanGroup은 겹침과 중복 스팬을 허용하고 has_overlap()을 제공하며, iter_on(doc)·get_on(doc, idx) 및 Doc 편의 접근자를 통해 Span<'a> 뷰를 산출하되 Doc에 등록할 때 토큰 범위를 이탈한 인덱스는 즉시 오류를 반환한다.",
+      "basis": "Doc이 spans 맵을 소유하는 구조에서 자기 참조와 unsafe 코드 없이 안전한 스팬 컬렉션을 제공하고, 잘못된 토큰 경계가 지연 패닉을 일으키지 않도록 등록 시점에 차단하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-48",
+      "title": "Retokenizer의 Drop 암묵 커밋 배제 및 클로저 트랜잭션·독립 빌더 병행 계약",
+      "statement": "spacy_core::tokens::retokenize::Retokenizer는 Rust의 Drop 구현이 Result를 반환할 수 없는 제약을 고려하여 Drop 시점의 암묵적 커밋을 배제한다. 대신 Python with doc.retokenize() 블록과 대응하는 기본 클로저 트랜잭션 doc.retokenize(|rt| ...) -> Result<()>과, 편집 명령을 사전에 조립하여 적용하는 #[must_use] 독립 빌더(Retokenizer::new(), merge, split, apply(self, doc: &mut Doc) -> Result<()>)를 병행 제공한다.",
+      "basis": "편집 오류를 Drop에서 삼키거나 패닉으로 전환하는 위험을 차단하면서 Python spaCy 사용자의 블록 구문 연속성(F-1)과 Rust 대여 검사기 유연성을 함께 확보하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-49",
+      "title": "Retokenizer의 변경 전 원자적 검증, 원문 무손실 불변식, 및 인덱스 재매핑 계약",
+      "statement": "Retokenizer::apply는 Doc을 수정하기 전에 배치 내 모든 merge와 split 연산의 인덱스 범위, 겹침·충돌 여부, 그리고 split의 원문 무손실 일치를 전량 검증하여 위반이 있으면 Doc 상태를 변경하지 않고 SpacyError::Domain을 반환한다. merge와 split의 속성 재정의는 AttrId 키와 강타입 TokenAttrValue를 사용하고 분할 헤드는 SplitHead::{Subtoken, Token}으로 명시하며, 편집 완료 시 문자·바이트 오프셋, 구문 트리 캐시, ents, sent_start, 및 Doc::spans 내 SpanGroup 경계를 새 토큰 인덱스에 맞추어 일관되게 재매핑한다.",
+      "basis": "부분 적용으로 인한 Doc 내부 상태 파손과 원문 텍스트 변질을 원천 차단하고, 편집 이후에도 모든 어노테이션과 스팬 경계의 정합성을 유지하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-50",
+      "title": "사용자 확장 속성 및 메타데이터용 중립 값 모델 ExtValue와 결정론적 저장 계약",
+      "statement": "DQ-3의 외부 타입 격리 원칙과 DocBin 직렬화 호환성을 함께 충족하기 위해 직렬화 가능한 중립 값 모델 ExtValue(Null, Bool, Int, Float, String, Bytes, Array, Map)를 정의하고 LookupValue와의 상호 변환 및 from_serializable<T: Serialize>·deserialize_as<T: DeserializeOwned> 편의 변환을 제공한다. Doc::user_data는 BTreeMap<UserDataKey, ExtValue>로, SpanGroup::attrs는 BTreeMap<String, ExtValue>로 보관하여 결정론적 순회와 직렬화를 보장한다.",
+      "basis": "Any 트레이트 객체 저장 시 직렬화가 불가능해지는 문제와 외부 직렬화 타입 노출을 동시에 피하고, 사용자 정의 Rust 구조체까지 DocBin 왕복 직렬화에 포함할 수 있게 하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-51",
+      "title": "전역 싱글턴 배제 및 Vocab 내장 독립 락 경계 ExtensionRegistry 모델",
+      "statement": "사용자 확장 속성 정의는 프로세스 전역 싱글턴(OnceLock)에 저장하지 않고 명시적 구조체 ExtensionRegistry로 정의하여 Vocab 내부의 독립된 락 경계인 extensions: RwLock<ExtensionRegistry>에 기본 내장한다. 확장 등록·조회·삭제는 Vocab 메서드(set_doc_extension, set_token_extension, set_span_extension 등)와 함께 Python 문법 연속성을 살린 연관 헬퍼(Doc::set_extension(&vocab, ...), Token::set_extension(&vocab, ...), Span::set_extension(&vocab, ...))로 제공한다.",
+      "basis": "DQ-21·DQ-23·DQ-39의 명시적 레지스트리 및 락 분리 원칙을 계승하여 멀티스레드 병렬 실행과 병렬 단위 테스트에서 전역 확장 이름 충돌과 상태 오염을 방지하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-52",
+      "title": "ExtensionSpec 3분류 강타입 모델 및 확장 속성 검증 계약",
+      "statement": "원본 Underscore의 default, getter, setter, method 확장 방식은 ExtensionSpec::{Default(ExtValue), Property { getter, setter }, Method(callback)}으로 모델링하여 상호 배타 조합과 getter 없는 setter 단독 등록을 타입 수준에서 차단한다. force = false 상태에서의 중복 등록, 미등록 확장 이름의 조회·삭제, 그리고 setter가 없는 속성에 대한 쓰기 시도는 원본 spaCy 에러 코드를 담은 SpacyError::Domain을 반환한다.",
+      "basis": "확장 정의의 잘못된 조합을 컴파일 타임에 방지하고 런타임 오용을 조용한 실패 없이 원본 spaCy와 동등한 도메인 에러로 보고하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-53",
+      "title": "Underscore<'a>·UnderscoreMut<'a> 확장 뷰 및 구조화 키 UserDataKey 규약",
+      "statement": "Rust 예약 패턴인 _ 대신 읽기 전용 뷰 Underscore<'a>(doc.ext(), token.ext(), span.ext())와 가변 뷰 UnderscoreMut<'a>(doc.ext_mut(), token_mut.ext_mut(), doc.span_ext_mut(start, end))를 제공한다. doc.user_data의 키는 구조화 열거형 UserDataKey(Extension { name, start, end } 및 Custom(String))로 표현하여 확장 속성 값과 사용자 임의 키 데이터를 모두 결정론적으로 저장하고 직렬화한다.",
+      "basis": "Rust 문법 제약을 자연스럽게 우회하면서도 Doc·Token·Span 확장 속성의 읽기·쓰기 표면과 user_data 직렬화 키 호환성을 일관되게 유지하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-54",
+      "title": "Doc exclude 기반 직렬화 계약 및 순수 Rust 2차원 속성 배열 AttrArray",
+      "statement": "Doc::to_bytes, from_bytes, to_disk, from_disk는 DQ-41의 spacy_core::util exclude 필터링 기반 직렬화 계약을 그대로 재사용하며, 비어 있지 않은 tensor 페이로드 역직렬화는 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환한다. Doc::to_array와 from_array는 외부 텐서 크레이트에 의존하지 않고 연속 메모리를 감싼 순수 안전 Rust 2차원 배열 구조체 AttrArray { nrows, ncols, data: Vec<u64> }와 단일 속성 편의 메서드 to_array_single로 제공한다.",
+      "basis": "core-1의 공통 직렬화 계약을 일관되게 확장하고, 후속 ML·텐서 아크가 도래하기 전에도 외부 의존성 증가 없이 Doc 속성 배열 변환을 안전하게 지원하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-55",
+      "title": "spacy_infra::serde 내 zlib 격리 및 DocBin .spacy 바이너리 컨테이너 계약",
+      "statement": "flate2 의존성을 spacy-infra 내부로 계속 격리하기 위해 spacy_infra::serde에 zlib_compress와 zlib_decompress 보조 함수를 추가하고, spacy_core::tokens::serialize::DocBin이 이를 소비하여 .spacy 바이너리 컨테이너(new, with_options, add, get_docs, merge, len, is_empty, to_bytes, from_bytes, to_disk, from_disk)를 구현한다. DocBin은 &mut self 외부 가변성과 Send + Sync를 유지하며, merge 시 attrs 또는 store_user_data 불일치는 SpacyError::Domain을, 비어 있지 않은 msgpack_numpy 텐서 페이로드는 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환한다.",
+      "basis": "spacy-core에 압축 크레이트 의존성을 중복 추가하지 않고도 원본 spaCy의 zlib 압축 .spacy 바이너리 컨테이너 계약과 엄격한 병합 검증을 구현하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-56",
+      "title": "O-3 외부 아레나 할당기 판정을 위한 무의존성 릴리스 벤치마크 기준",
+      "statement": "이연 항목 O-3(외부 아레나 할당기 도입 여부)을 실측 판정하기 위해 신규 외부 벤치마크 크레이트를 추가하지 않고 crates/spacy-core 내부에 표준 std::time::Instant 기반의 #[ignore] 릴리스 벤치마크 테스트 3종(대규모 10,000토큰 단일 문서 콜드/워밍업 생성, 20토큰 소규모 문서 10,000건 배치 생성, 1,000건 DocBin 직렬화·역직렬화 왕복 및 Retokenizer 편집)을 구현한다. 워밍업된 Vocab 기준 다건 생성 처리량이 초당 100만 토큰 이상이고 문서 생성 경로에서 뚜렷한 힙 할당 병목이 확인되지 않으면 core-2에서는 외부 아레나 할당기를 도입하지 않고 O-3를 살아 있음 상태로 유지하되 실측 결과를 reason에 추기하며, 병목이 실측되면 정지점 보고에서 O-3 발화 여부를 별도 판정한다.",
+      "basis": "외부 의존성 증가 없이 재현 가능한 정량 실측 근거로 O-3를 판정하고, 추측에 기반한 선행 아레나 추상화 복잡도를 방지하기 위함이다.",
+      "source": "core-2 (2026-12-09)",
+      "status": "active"
     }
   ]
 }
