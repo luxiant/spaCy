@@ -553,6 +553,14 @@
       "basis": "코어 계층의 공통 직렬화 규약을 일관되게 확장하고, 직렬화할 수 없는 클로저가 손실된 채 모델이 저장되는 조용한 실패를 차단하기 위함이다.",
       "source": "language-1 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-70",
+      "title": "spacy-language 4계층의 원본 spaCy 실측 기반 호환 세칙",
+      "statement": "spacy-language 4계층은 ../spacy-original/spaCy/spacy/ 7개 영역 원본 실측 대조 및 language-1 실측 결과에 따라 다음 일곱 가지 세부 호환 규약을 적용한다. 첫째, Tokenizer::explain()은 원본 Python spaCy와 동일하게 공백 토큰을 건너뛰고 비공백 토큰(!t.is_space())만을 대상으로 원본 7종 라벨(SPECIAL-1..N, TOKEN_MATCH, URL_MATCH, PREFIX, SUFFIX, INFIX, TOKEN)을 산출하여 tokenize() 결과의 비공백 토큰 텍스트 열과 1:1로 일치시킨다. 둘째, spacy-language 내부 전용 경량 ORTH 해시 시퀀스 트라이(BTreeMap<HashId, ...>)와 최장·좌측 우선 비겹침 필터링을 구현하여 faster_heuristics(기본값 true) 분기와 2단계 특수 예외 치환을 원본과 동등하게 동작시키며 내부 캐시 상한 기본값 max_cache_size는 10_000으로 설정한다. 셋째, Tokenizer 직렬화는 spacy_core::util::to_bytes_map과 from_bytes_map의 8종 키를 원본과 동일하게 \"vocab\", \"prefix_search\", \"suffix_search\", \"infix_finditer\", \"token_match\", \"url_match\", \"exceptions\", \"faster_heuristics\"로 고정하고 to_disk와 from_disk는 단일 바이너리 파일 입출력을 사용하며, from_bytes에서는 exclude에 지정된 슬롯을 보존하고 비제외 슬롯을 갱신한 뒤 내부 캐시를 초기화한다. 넷째, 원본 lang/norm_exceptions.py의 BASE_NORMS 45종을 defaults에 배치하여 LanguageDefaults::create_vocab()의 기본 AttrId::Norm 조회에 결합하되 호출자가 lex_attr_getters에 지정한 AttrId::Norm 계산기를 우선 적용하며, LanguageDefaults::base().config는 default_config.cfg 원문으로 초기화하고 XxLanguage::defaults()는 lang = \"xx\"와 [nlp] lang = \"xx\"를 설정한다. 다섯째, add_special_case는 빈 키·빈 서브토큰 목록·orth 연결 불일치에 E997, 개별 서브토큰의 빈 orth에 E031, SpecialCaseToken::attrs 내 AttrId::Norm 외 키에 E1005를 반환하며, tokenize()는 입력 문자 수 2^30 이상에 E025를, LanguageRegistry::get과 builtin_language_spec은 미등록 언어 코드에 E048을 반환한다. 여섯째, 자유 함수 compile_prefix_regex·compile_suffix_regex·compile_infix_regex는 빈 목록이나 공백 전용 목록에 SpacyError::InvalidInput을 반환하고 LanguageDefaults::compile_*_regex 메서드는 Ok(None)을 반환하며, token_match와 url_match는 바이트 오프셋 0 시작 매치만 인정하고 Custom 콜백의 범위 이탈·start > end·비UTF-8 문자 경계 오프셋은 SpacyError::InvalidInput으로 거부하며, char_classes.py의 업스트림 _units 문자열(\"тбكم\")은 원문 그대로 보존하고 LanguageRegistry와 builtin_language_spec은 정확한 언어 코드(\"xx\")만 허용한다(LANG_ALIASES는 후속 rules 아크로 분리). 일곱째, fancy-regex 백엔드가 char_classes.py의 8자리 16진수 \\UXXXXXXXX 이스케이프를 원문 그대로 컴파일하고 보조 평면 문자를 정확히 매칭함이 language-1 단위 테스트로 실측되었으므로, \\u{XXXXXX} 변환 없이 원본 Python spaCy 패턴 문자열을 그대로 보존한다.",
+      "basis": "language-1의 STOP-0 원본 7개 영역 실측 대조와 STOP-2 fancy-regex 컴파일 실측 결과를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 직렬화·패턴 보존 기준을 명확히 유지하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
     }
   ]
 }
