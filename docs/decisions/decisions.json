@@ -457,6 +457,102 @@
       "basis": "core-2 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 7개 영역 원본 파일을 읽기 전용으로 실측 대조한 결과를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 원자적 편집·직렬화 기준을 명확히 유지하기 위함이다.",
       "source": "core-2 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-58",
+      "title": "spacy-language 크레이트 워크스페이스 편입 및 단방향 계층 의존성 경계",
+      "statement": "4계층 토큰화 및 파이프라인 오케스트레이션 구현을 위해 crates/spacy-language 크레이트를 신설하여 워크스페이스 루트 Cargo.toml의 멤버 목록을 members = [\".\", \"crates/spacy-infra\", \"crates/spacy-core\", \"crates/spacy-language\", \"crates/xtask\"]로 확장한다. crates/spacy-language는 spacy -> spacy-language -> spacy-core -> spacy-infra의 단방향 계층 의존성 경계를 준수하며 edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 그대로 승계한다.",
+      "basis": "DQ-1, DQ-28, DQ-41의 단방향 계층 규율에 따라 1~3계층 순수 데이터 구조(spacy-core)가 4계층(Tokenizer·Language)이나 정규식 엔진에 역참조·결합되는 것을 컴파일 타임에 차단하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-59",
+      "title": "O-2 소비 종료 및 tracing 파사드 도입과 [W###] 구조화 진단 이벤트 규약",
+      "statement": "기존 이연 항목 O-2(tracing 기반 구조화 로깅 도입)를 language-1에서 소비로 닫는다. 워크스페이스 루트 [workspace.dependencies]에 tracing 파사드 크레이트를 단일 선언하되 라이브러리 크레이트에는 구독자 구현체(tracing-subscriber 등)를 의존성으로 추가하지 않으며, DQ-3에 따라 tracing의 어떤 타입이나 트레이트도 공개 API 시그니처에 노출하지 않는다. 토크나이저와 파이프라인 실행 경로의 비치명적 경고와 진단 이벤트는 Python spaCy의 W-시리즈 경고 코드([W###])와 대칭되는 구조화 이벤트로 발행한다.",
+      "basis": "호출자가 구독자를 연결하지 않았을 때의 오버헤드를 최소화하면서도 토크나이저와 파이프라인 실행 중 발생하는 비치명적 경고를 원본 spaCy와 동등한 진단 코드 체계로 전달하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-60",
+      "title": "LanguageDefaults 소유형 구조체와 LanguageSpec 확장 트레이트 및 단방향 create_vocab 경계",
+      "statement": "원본 spaCy의 BaseDefaults 상속 계층은 소유형 설정 구조체 spacy_language::defaults::LanguageDefaults(lang, stop_words, writing_system, lex_attr_getters, prefixes, suffixes, infixes, tokenizer_exceptions, token_match, url_match, config)와 확장 트레이트 LanguageSpec: Send + Sync(lang_code, defaults)의 조합으로 대체한다. LanguageDefaults::base()는 언어 중립 기본값을 생성하고, LanguageDefaults::create_vocab(&self) -> Result<Arc<Vocab>>를 통해 4계층에서 2계층 Vocab을 단방향으로 생성한다.",
+      "basis": "클래스 상속이 없는 Rust에서 개별 언어 모듈이 기본값을 선택적으로 재정의하고 런타임 설정과 결합할 수 있게 하면서도 spacy-core가 4계층을 알지 못하는 단방향 경계를 유지하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-61",
+      "title": "언어 중립 구두점·문자 클래스·기본 예외·default_config 배치 및 xx 단독 내장 경계",
+      "statement": "spacy_language::defaults 아래에 언어 중립 구두점 패턴·문자 클래스(punctuation, char_classes), 기본 토큰화 예외 규칙(base_exceptions), 언어 중립 default_config, 그리고 패턴 결합 헬퍼(compile_prefix_regex, compile_suffix_regex, compile_infix_regex)를 배치한다. language 아크에는 다국어 기본 언어 xx(spacy_language::lang::xx::XxLanguage)만 내장하고 개별 언어별 전체 규칙 데이터팩(en 등)은 후속 rules 아크로 분리하며, 정확한 패턴 목록·예외 규칙·default_config 원문은 ../spacy-original/spaCy/spacy/ 실측 대조로 일치시킨다.",
+      "basis": "language 아크를 4계층 언어 중립 엔진 구축에 집중시키면서도 다국어 기본 언어 xx를 통해 토크나이저와 blank 파이프라인의 엔드투엔드 동작을 즉시 검증할 수 있게 하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-62",
+      "title": "전역 싱글턴 배제 및 spacy_language::lang 기반 LanguageRegistry·내장 언어 조회 병행 계약",
+      "statement": "프로세스 전역 가변 싱글턴(OnceLock<RwLock<...>>)을 배제하고, 최상위 파사드의 spacy::registry(spacy_infra::registry)와 경로가 충돌하지 않도록 spacy_language::lang 모듈 아래에 명시적 레지스트리 LanguageRegistry(&mut self 외부 가변성, Send + Sync, new, with_builtins, 중복 등록 시 SpacyError::Registry를 반환하는 register, 의도적 교체용 register_or_replace, 미등록 언어 코드 조회 시 원본 spaCy 에러 코드를 담은 SpacyError::Domain 반환)와 불변 내장 언어 조회 함수 builtin_language_spec(lang: &str) -> Result<Arc<dyn LanguageSpec>>를 병행 제공한다.",
+      "basis": "DQ-21, DQ-23, DQ-51의 전역 상태 배제 및 테스트 격리 원칙을 유지하면서도 내장 언어에 대한 간편 조회와 사용자 정의 언어 등록을 모두 안전하게 지원하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-63",
+      "title": "Tokenizer 정규식 백엔드 fancy-regex 채택 및 외부 타입 불투명 래퍼 격리",
+      "statement": "Tokenizer의 정규식 백엔드로 순수 안전 Rust 크레이트 fancy-regex를 채택하여 워크스페이스 루트 [workspace.dependencies]에 단일 선언하고, DQ-3에 따라 fancy_regex의 타입과 에러를 spacy_language::tokenizer 내부 불투명 래퍼 뒤로 완전히 격리한다. 잘못된 정규식 패턴은 컴파일 시점에 즉시 SpacyError로 거부한다.",
+      "basis": "원본 spaCy와 다국어 토큰화 규칙이 전방·후방 탐색 구문을 광범위하게 사용하므로 이를 안전 Rust 안에서 호환 수용하면서 외부 크레이트 교체 가능성(F-2)을 보존하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-64",
+      "title": "Tokenizer 5종 매처 슬롯의 정규식·커스텀 콜백 병행 불투명 래퍼 계약",
+      "statement": "Tokenizer의 5종 매처 슬롯(prefix_search, suffix_search, infix_finditer, token_match, url_match)은 원본 패턴 문자열을 보존하여 왕복 직렬화를 지원하는 정규식 변형과 사용자 정의 콜백 클로저(Arc<dyn Fn(...) + Send + Sync>)를 수용하는 커스텀 변형을 함께 갖는 불투명 래퍼 열거형(SearchMatcher, FindIterMatcher)으로 모델링한다.",
+      "basis": "정규식 기반 규칙의 무손실 직렬화와 정규식으로 표현하기 어려운 사용자 정의 분리 함수 주입이라는 원본 spaCy의 두 가지 사용 방식을 타입 안전하게 함께 지원하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-65",
+      "title": "SpecialCaseToken 결정론적 예외 규칙 모델 및 등록 시점 엄격 검증 계약",
+      "statement": "토큰화 예외 규칙은 SpecialCaseToken(orth: String, attrs: BTreeMap<AttrId, String>, 및 orth·with_norm 편의 생성자)과 결정론적 저장소 BTreeMap<String, Vec<SpecialCaseToken>>으로 표현한다. Tokenizer::add_special_case는 등록 시점에 빈 키, 빈 서브토큰 목록, 서브토큰 orth 연결 결과와 키의 원문 불일치, 그리고 허용되지 않은 속성 키를 검증하여 위반이 있으면 기존 규칙을 변경하지 않고 원본 spaCy 에러 코드를 담은 SpacyError::Domain을 반환한다.",
+      "basis": "원문 무손실 불변식을 깨뜨리는 예외 규칙이나 잘못된 속성 재정의가 토크나이저 상태에 유입되는 것을 등록 시점에 원천 차단하고 결정론적 직렬화를 보장하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-66",
+      "title": "Tokenizer 규칙 외부 가변성·자동 캐시 무효화와 내부 캐시 RwLock 분리 동시성 계약",
+      "statement": "Tokenizer는 vocab: Arc<Vocab>과 규칙·매처 설정을 직접 소유하여 규칙 수정 메서드(add_special_case, 매처 교체, from_bytes, from_disk)에 &mut self 외부 가변성을 부여하고 수정 시 내부 캐시를 자동 무효화한다. 토큰화 실행 경로(tokenize, pipe, explain)는 &self와 Send + Sync를 만족하며, 내부 캐시만 std::sync::RwLock<PreshMap<CachedTokens>>로 분리한다. 락 포이즈닝은 패닉하지 않고 SpacyError::Internal로 전파하며, 캐시 락을 보유한 채 Vocab이나 StringStore 락을 중첩 획득하는 것을 금지한다.",
+      "basis": "멀티스레드 추론 경로에서 규칙 락 경합과 실행 중 규칙 변질 위험을 제거하고, DQ-39의 중첩 락 배제 규약을 계승하여 교착 상태를 구조적으로 차단하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-67",
+      "title": "Tokenizer 비파괴적 분할 알고리즘과 원문 무손실 불변식 계약",
+      "statement": "Tokenizer::tokenize(&self, text: &str) -> Result<Doc>는 임의의 UTF-8 입력에 대해 doc.text() == text인 원문 무손실 불변식을 항상 충족하며 빈 문자열은 토큰 수 0개의 빈 Doc을 반환한다. 단일 후행 ASCII 공백은 Doc::from_words의 후행 공백 플래그로 흡수하고 선행·연속·탭·줄바꿈·비ASCII 공백은 독립 공백 토큰으로 보존하며, 비공백 조각은 캐시 조회, 예외 규칙, url_match·token_match, prefix_search·suffix_search 반복 박리, infix_finditer 분할 순서로 처리한 뒤 예외 규칙의 추가 속성을 TokenMut로 반영한다.",
+      "basis": "원본 spaCy 토크나이저의 비파괴적 분절 의미론과 문자·바이트 오프셋 정합성(DQ-44)을 보장하여 후속 매처·파이프라인 컴포넌트가 원문 경계를 정확히 참조하게 하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-68",
+      "title": "Tokenizer::explain()의 캐시 우회 규칙 평가 및 tokenize() 1:1 토큰 열 일치 진단 계약",
+      "statement": "Tokenizer::explain(&self, text: &str) -> Result<Vec<(String, String)>>는 내부 캐시를 우회하되 tokenize()와 동일한 규칙 평가 순서와 매처를 공유하여 각 토큰이 거친 (규칙_라벨, 토큰_문자열) 쌍 목록을 반환한다. explain()이 산출하는 토큰 문자열 열은 동일 입력에 대해 tokenize()가 생성하는 Doc의 토큰 텍스트 열과 1:1로 일치해야 한다.",
+      "basis": "Python spaCy 사용자의 토큰화 디버깅 경험(F-1)을 그대로 유지하면서 설명 결과와 실제 분할 결과가 어긋나는 사일런트 괴리를 방지하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-69",
+      "title": "Tokenizer exclude 기반 MessagePack 직렬화·캐시 초기화 및 Custom 콜백 오류 계약",
+      "statement": "Tokenizer의 to_bytes, from_bytes, to_disk, from_disk는 DQ-41의 spacy_core::util exclude 필터링 기반 직렬화 계약과 spacy_infra::serde MessagePack 함수를 재사용하여 vocab, rules, 5종 매처 패턴 문자열, faster_heuristics를 결정론적으로 직렬화하며 역직렬화 완료 시 내부 캐시를 즉시 초기화한다. exclude로 제외되지 않은 매처 슬롯에 커스텀 콜백(Custom)이 들어 있으면 조용히 누락시키지 않고 명시적으로 SpacyError::Serialization을 반환한다.",
+      "basis": "코어 계층의 공통 직렬화 규약을 일관되게 확장하고, 직렬화할 수 없는 클로저가 손실된 채 모델이 저장되는 조용한 실패를 차단하기 위함이다.",
+      "source": "language-1 (2026-12-09)",
+      "status": "active"
     }
   ]
 }

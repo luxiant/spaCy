@@ -1,0 +1,12 @@
+[package]
+name = "spacy-language"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spacy-infra = { workspace = true }
+spacy-core = { path = "../spacy-core" }
+serde = { workspace = true }
+tracing = { workspace = true }
+fancy-regex = { workspace = true }

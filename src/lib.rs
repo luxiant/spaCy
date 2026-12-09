@@ -10,6 +10,7 @@
 // DD:DQ-28 — Re-export spacy-core Layer 1 and Layer 2 modules and core types through the facade.
 // DD:DQ-43 — Re-export spacy-core Layer 3 tokens module and core document/token container types.
 // DD:DQ-55 — Re-export zlib_compress and zlib_decompress alongside DocBin through the facade.
+// DD:DQ-58 — Re-export spacy-language Layer 4 modules and core types through the top-level facade.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -27,6 +28,10 @@ pub use spacy_infra::error::{Result, SpacyError};
 pub use spacy_infra::registry::{FactoryFn, FactoryOutput, Registry, RegistryHub};
 pub use spacy_infra::serde::{zlib_compress, zlib_decompress};
 pub use spacy_infra::{config, error, hash, map, registry, serde};
+pub use spacy_language::{
+    FindIterMatcher, LanguageDefaults, LanguageRegistry, LanguageSpec, SearchMatcher,
+    SpecialCaseToken, Tokenizer, XxLanguage, builtin_language_spec, defaults, lang, tokenizer,
+};
 
 #[cfg(test)]
 mod tests {
@@ -301,6 +306,67 @@ mod tests {
         assert_eq!(
             restored.slice(3, 4).unwrap().ext().get("priority").unwrap(),
             ExtValue::Int(7)
+        );
+    }
+
+    #[test]
+    fn facade_reexports_language_layer4_surface() {
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+
+        // Verify spacy::registry remains spacy_infra::registry alongside spacy::lang::LanguageRegistry.
+        let mut lang_reg = LanguageRegistry::with_builtins();
+        assert!(lang_reg.contains("xx"));
+        assert_eq!(lang_reg.languages(), vec!["xx"]);
+        let _xx: XxLanguage = lang::XxLanguage;
+        let _ = lang_reg.register_or_replace(Arc::new(_xx)).unwrap();
+
+        let spec: Arc<dyn LanguageSpec> = builtin_language_spec("xx").unwrap();
+        let lang_defaults: LanguageDefaults = spec.defaults();
+        assert_eq!(lang_defaults.lang, "xx");
+        assert!(defaults::BASE_NORMS.len() == 45);
+
+        let vocab = lang_defaults.create_vocab().unwrap();
+        assert_eq!(vocab.get_str("€").unwrap().norm_().unwrap().as_ref(), "$");
+
+        let mut tok: Tokenizer = lang_defaults.create_tokenizer(Arc::clone(&vocab)).unwrap();
+        tok.add_special_case(
+            "spaCy-rs",
+            vec![SpecialCaseToken::with_norm("spaCy-rs", "spacy-rust")],
+        )
+        .unwrap();
+
+        let text = "Hello, (spaCy-rs)! Visit https://spacy.io/usage  °C.";
+        let doc = tok.tokenize(text).unwrap();
+        assert_eq!(doc.text(), text);
+        assert_eq!(doc.get(3).unwrap().text(), "spaCy-rs");
+        assert_eq!(doc.get(3).unwrap().norm_().unwrap().as_ref(), "spacy-rust");
+
+        let explained = tok.explain(text).unwrap();
+        let non_space_tokens: Vec<&str> = doc
+            .iter()
+            .filter(|t| !t.is_space())
+            .map(|t| t.text())
+            .collect();
+        let explained_tokens: Vec<&str> = explained.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(non_space_tokens, explained_tokens);
+
+        let bytes = tok.to_bytes(&[]).unwrap();
+        let mut restored = Tokenizer::new(
+            Arc::new(Vocab::new()),
+            BTreeMap::new(),
+            None::<SearchMatcher>,
+            None,
+            None::<FindIterMatcher>,
+            None,
+            None,
+        )
+        .unwrap();
+        restored.from_bytes(&bytes, &[]).unwrap();
+        assert_eq!(restored.tokenize(text).unwrap().text(), text);
+        assert_eq!(
+            restored.tokenize(text).unwrap().len(),
+            tokenizer::Tokenizer::tokenize(&tok, text).unwrap().len()
         );
     }
 }
