@@ -349,6 +349,7 @@ dependencies = [
  "spacy-core",
  "spacy-infra",
  "spacy-language",
+ "spacy-rules",
 ]
 
 [[package]]
@@ -379,6 +380,18 @@ dependencies = [
  "serde",
  "spacy-core",
  "spacy-infra",
+ "tracing",
+]
+
+[[package]]
+name = "spacy-rules"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "serde",
+ "spacy-core",
+ "spacy-infra",
+ "spacy-language",
  "tracing",
 ]
 

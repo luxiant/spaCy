@@ -14,6 +14,8 @@
 // DD:DQ-81 — Switch spacy::util facade source to spacy_language::util preserving spacy_core::util compatibility.
 // DD:DQ-82 — Re-export blank, blank_with_options, BlankOptions, and Layer 4 Language/Pipe types at crate root.
 // DD:DQ-83 — Keep spacy::load omitted from the top-level facade until the ML arc.
+// DD:DQ-85 — Re-export spacy-rules Layer 5 modules and core types through the top-level facade.
+// DD:DQ-96 — Switch spacy::util facade source to spacy_rules::util preserving spacy_language::util and spacy_core::util compatibility.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -37,7 +39,14 @@ pub use spacy_language::{
     LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry, LanguageSpec, Pipe,
     PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher, SpecialCaseToken,
     Tokenizer, TokenizerFactory, XxLanguage, blank, blank_with_options, builtin_language_spec,
-    defaults, lang, language, pipe_analysis, pipeline, tokenizer, util,
+    defaults, lang, language, pipe_analysis, pipeline, tokenizer,
+};
+pub use spacy_rules::{
+    AttrMatcher, Candidate, CompareOp, CompiledRegex, DepMatch, DepMatchCallback, DepPatternNode,
+    DepRelOp, DependencyMatcher, ExtMatcher, GreedyMode, InMemoryLookupKB, KnowledgeBase, Match,
+    MatchCallback, MatchOptions, Matcher, PatternOp, PatternScalar, PhraseMatchCallback,
+    PhraseMatcher, TokenPattern, filter_match_spans, filter_spans, kb, levenshtein,
+    levenshtein_compare, matcher, util,
 };
 
 #[cfg(test)]
@@ -636,5 +645,178 @@ factory = "require_cats_and_tag"
         assert_eq!(simple.call("ok").unwrap().text(), "ok");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn facade_end_to_end_layer5_matchers_filter_spans_kb_o4_and_concurrency() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        use std::thread;
+
+        static KB_SEQ: AtomicU64 = AtomicU64::new(0);
+
+        // 1. Levenshtein & fuzzy default threshold
+        assert_eq!(matcher::levenshtein("Google", "Goggle"), 1);
+        assert!(levenshtein_compare("Goggle", "Google", -1));
+        assert!(!levenshtein_compare("Same", "same", 0));
+
+        // 2. TokenPattern builder & JSON parsing + Matcher (call/call_mut/on_match/GreedyMode/serialization)
+        let nlp = blank("xx").unwrap();
+        let vocab = Arc::clone(nlp.vocab());
+        let mut doc = nlp
+            .call("Apple Inc expanded in New York City yesterday")
+            .unwrap();
+        let deps = [
+            "compound", "nsubj", "ROOT", "prep", "compound", "compound", "pobj", "npadvmod",
+        ];
+        let heads = [1, 2, 2, 2, 6, 6, 3, 2];
+        for (i, (&dep, &head)) in deps.iter().zip(heads.iter()).enumerate() {
+            doc.token_mut(i).unwrap().set_dep_str(dep).unwrap();
+            doc.set_head(i, head).unwrap();
+        }
+        doc.token_mut(2).unwrap().set_pos(Pos::Verb);
+
+        let mut token_matcher = Matcher::new(Arc::clone(&vocab));
+        let org_pat = matcher::parse_token_patterns_from_json(
+            r#"[{"ORTH": {"FUZZY1": "Aple"}}, {"ORTH": "Inc", "OP": "?"}]"#,
+            true,
+        )
+        .unwrap();
+        let org_id = token_matcher
+            .add_with_options("ORG", vec![org_pat], None, Some(GreedyMode::Longest))
+            .unwrap();
+        let token_matches = token_matcher.call(&doc).unwrap();
+        assert_eq!(token_matches, vec![Match::new(org_id, 0, 2)]);
+
+        // Serialization round-trip
+        let m_bytes = token_matcher.to_bytes().unwrap();
+        let mut restored_matcher = Matcher::new(Arc::clone(&vocab));
+        restored_matcher.from_bytes(&m_bytes).unwrap();
+        assert_eq!(restored_matcher.call(&doc).unwrap(), token_matches);
+
+        // on_match read-only guard vs call_mut
+        let cb_hits = Arc::new(AtomicUsize::new(0));
+        let cb_hits_clone = Arc::clone(&cb_hits);
+        let cb: MatchCallback = Arc::new(move |_m, d, i, ms| {
+            cb_hits_clone.fetch_add(1, Ordering::Relaxed);
+            d.cats_mut().insert(format!("org_{i}"), ms[i].len() as f64);
+            Ok(())
+        });
+        token_matcher
+            .add_with_options(
+                "ORG",
+                vec![vec![TokenPattern::new().with_orth("Apple")]],
+                Some(cb),
+                Some(GreedyMode::Longest),
+            )
+            .unwrap();
+        assert!(matches!(
+            token_matcher.call(&doc),
+            Err(SpacyError::InvalidInput(_))
+        ));
+        let mut mut_doc = doc.clone();
+        assert_eq!(token_matcher.call_mut(&mut mut_doc).unwrap().len(), 1);
+        assert_eq!(cb_hits.load(Ordering::Relaxed), 1);
+
+        // 3. PhraseMatcher + spacy::util::filter_spans
+        let mut phrase_matcher =
+            PhraseMatcher::with_attr(Arc::clone(&vocab), AttrId::Lower).unwrap();
+        let p_ny = nlp.call("new york").unwrap();
+        let p_nyc = nlp.call("new york city").unwrap();
+        let gpe_id = phrase_matcher.add("GPE", &[&p_ny, &p_nyc]).unwrap();
+        let raw_phrase = phrase_matcher.call(&doc).unwrap();
+        assert_eq!(raw_phrase.len(), 2);
+
+        let raw_spans: Vec<Span<'_>> = raw_phrase
+            .iter()
+            .map(|m| m.as_span(&doc).unwrap())
+            .collect();
+        let filtered_spans = util::filter_spans(&raw_spans);
+        assert_eq!(filtered_spans.len(), 1);
+        assert_eq!(filtered_spans[0].text(), "New York City");
+        assert_eq!(filtered_spans[0].label(), gpe_id);
+        assert_eq!(
+            util::filter_match_spans(&raw_phrase),
+            vec![Match::new(gpe_id, 4, 7)]
+        );
+
+        // Verify spacy::util preserves Layer 1 & Layer 4 exports alongside filter_spans
+        assert_eq!(util::get_lang_class("xx").unwrap().lang_code(), "xx");
+
+        // 4. DependencyMatcher
+        let mut dep_matcher = DependencyMatcher::with_validate(Arc::clone(&vocab), true);
+        let dep_pat = matcher::parse_dep_pattern_from_json(
+            r#"[
+                {"RIGHT_ID": "verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+                {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "subj", "RIGHT_ATTRS": {"DEP": "nsubj"}},
+                {"LEFT_ID": "verb", "REL_OP": ">++", "RIGHT_ID": "prep", "RIGHT_ATTRS": {"DEP": "prep"}},
+                {"LEFT_ID": "prep", "REL_OP": ">++", "RIGHT_ID": "city", "RIGHT_ATTRS": {"ORTH": "City"}},
+                {"LEFT_ID": "city", "REL_OP": ">-", "RIGHT_ID": "york", "RIGHT_ATTRS": {"ORTH": "York"}}
+            ]"#,
+            true,
+        )
+        .unwrap();
+        let dep_id = dep_matcher.add("ACTION", vec![dep_pat]).unwrap();
+        let dep_matches = dep_matcher.call(&doc).unwrap();
+        assert_eq!(
+            dep_matches,
+            vec![DepMatch::new(dep_id, vec![2, 1, 3, 6, 5])]
+        );
+
+        // 5. InMemoryLookupKB + Candidate + O-4 boundary + disk round-trip + multithreaded concurrency
+        assert!(matches!(
+            InMemoryLookupKB::new(Arc::clone(&vocab), 128),
+            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        ));
+        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 0).unwrap();
+        kb.add_entity("Q312", 120.5, &[]).unwrap();
+        kb.add_entity("Q60", 980.0, &[]).unwrap();
+        kb.add_alias("Apple Inc", &["Q312"], &[0.95]).unwrap();
+        kb.add_alias("New York City", &["Q60"], &[1.0]).unwrap();
+
+        let dir = std::env::temp_dir().join(format!(
+            "spacy_facade_kb_{}_{}",
+            std::process::id(),
+            KB_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        kb.to_disk(&dir, &[]).unwrap();
+        let fresh_vocab = Arc::new(Vocab::new());
+        let mut reloaded_kb = InMemoryLookupKB::new(Arc::clone(&fresh_vocab), 0).unwrap();
+        reloaded_kb.from_disk(&dir, &[]).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let shared_matcher = Arc::new(restored_matcher);
+        let shared_phrase = Arc::new(phrase_matcher);
+        let shared_dep = Arc::new(dep_matcher);
+        let shared_kb: Arc<dyn KnowledgeBase> = Arc::new(reloaded_kb);
+        let shared_doc = Arc::new(doc);
+
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let m = Arc::clone(&shared_matcher);
+            let pm = Arc::clone(&shared_phrase);
+            let dm = Arc::clone(&shared_dep);
+            let k = Arc::clone(&shared_kb);
+            let d = Arc::clone(&shared_doc);
+            handles.push(thread::spawn(move || {
+                assert_eq!(m.call(&d).unwrap().len(), 1);
+                assert_eq!(pm.call(&d).unwrap().len(), 2);
+                assert_eq!(dm.call(&d).unwrap().len(), 1);
+                let sp = d.slice(4, 7).unwrap();
+                let cands = k.get_candidates(sp).unwrap();
+                assert_eq!(cands.len(), 1);
+                assert_eq!(cands[0].entity_().unwrap().as_ref(), "Q60");
+                assert!(matches!(
+                    cands[0].entity_vector(),
+                    Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+                ));
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
     }
 }

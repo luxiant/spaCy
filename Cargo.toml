@@ -5,6 +5,7 @@ members = [
     "crates/spacy-infra",
     "crates/spacy-core",
     "crates/spacy-language",
+    "crates/spacy-rules",
     "crates/xtask",
 ]
 
@@ -23,7 +24,9 @@ flate2 = "1.1"
 tracing = "0.1"
 fancy-regex = "0.21"
 spacy-infra = { path = "crates/spacy-infra" }
+spacy-core = { path = "crates/spacy-core" }
 spacy-language = { path = "crates/spacy-language" }
+spacy-rules = { path = "crates/spacy-rules" }
 
 [package]
 name = "spacy"
@@ -33,5 +36,6 @@ license.workspace = true
 
 [dependencies]
 spacy-infra = { workspace = true }
-spacy-core = { path = "crates/spacy-core" }
+spacy-core = { workspace = true }
 spacy-language = { workspace = true }
+spacy-rules = { workspace = true }

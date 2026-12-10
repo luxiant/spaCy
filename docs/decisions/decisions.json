@@ -673,6 +673,102 @@
       "basis": "language-2 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 4개 영역 원본 파일을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 6건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 직렬화·동기화 기준을 명확히 유지하기 위함이다.",
       "source": "language-2 (2026-12-09)",
       "status": "active"
+    },
+    {
+      "id": "DQ-85",
+      "title": "spacy-rules 크레이트 워크스페이스 편입 및 단방향 계층 의존성·무신규외부의존성 경계",
+      "statement": "5계층 규칙 매칭·지식 베이스 및 비신경망 6계층 규칙 파이프·언어 규칙팩 구현을 위해 crates/spacy-rules 크레이트를 신설하여 워크스페이스 루트 Cargo.toml의 멤버 목록을 members = [\".\", \"crates/spacy-infra\", \"crates/spacy-core\", \"crates/spacy-language\", \"crates/spacy-rules\", \"crates/xtask\"]로 확장한다. crates/spacy-rules는 spacy -> spacy-rules -> spacy-language -> spacy-core -> spacy-infra 단방향 계층 의존성과 edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 승계하며, 신규 외부 크레이트를 추가하지 않고 기존 승인 워크스페이스 의존성(serde, tracing, fancy-regex)만 내부 래퍼 뒤로 격리하여 소비한다.",
+      "basis": "DQ-1, DQ-3, DQ-28, DQ-58의 단방향 계층 규율과 시점 중립성(F-2)을 유지하면서 5계층 및 비신경망 6계층 규칙 엔진의 컴파일 단위와 책임을 4계층 오케스트레이터(spacy-language)와 명확히 분리하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-86",
+      "title": "외부 의존성 없는 순수 안전 Rust 편집 거리 유틸리티(levenshtein) 구현",
+      "statement": "spacy_rules::matcher::levenshtein 모듈에 외부 크레이트 의존성 없이 #![deny(unsafe_code)] 규율을 준수하는 순수 안전 Rust로 유니코드 스칼라(char) 단위의 편집 거리 함수 levenshtein(a: &str, b: &str) -> usize와 허용 거리 비교 함수 levenshtein_compare(a: &str, b: &str, max_dist: i32) -> bool을 구현한다.",
+      "basis": "퍼지 매칭(FUZZY)과 원본 spacy.matcher.levenshtein 호환성(F-1)을 외부 크레이트 추가 없이 안전하고 결정론적인 구현으로 제공하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-87",
+      "title": "강타입 토큰 패턴 모델과 원본 JSON·ExtValue 상호 파싱 및 엄격 스키마 검증 계약",
+      "statement": "spacy_rules::matcher::pattern 모듈에 강타입 토큰 패턴 모델(TokenPattern, 수량자 7종 PatternOp::{One, ZeroOrOne, ZeroOrMore, OneOrMore, Not, Exact, Range}, 속성 비교 연산자 AttrMatcher::{Exact, In, NotIn, IsSubset, IsSuperset, Intersects, Regex, Fuzzy, Compare, All}, 사용자 확장 조건 ExtMatcher, 및 빌더 메서드)과 원본 JSON 패턴 문자열·중립 ExtValue 상호 파싱·직렬화 함수를 병행 제공한다. 외부 serde_json::Value와 fancy_regex 타입은 공개 API 시그니처에 노출하지 않으며, 알 수 없는 속성·연산자, 타입 불일치, min > max 범위 수량자, 컴파일 불가능한 정규식, 및 빈 패턴 목록은 등록 시점에 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부한다.",
+      "basis": "Rust 코드에서의 컴파일 타임 타입 안전성과 Python spaCy JSONL 규칙 패턴 포맷의 호환성(F-1)을 함께 확보하면서 잘못된 패턴의 조용한 실패를 등록 시점에 차단하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-88",
+      "title": "매처 공통 Match·filter_spans 계약과 읽기/가변 실행 분리 및 on_match 무음 누락 차단",
+      "statement": "spacy_rules::matcher에 고정 크기 Copy 매치 결과 Match { match_id: HashId, start: usize, end: usize }, GreedyMode::{First, Longest}, MatchOptions, 및 스팬 겹침 해소 함수 filter_spans·filter_match_spans(최장 스팬 우선, 동률 시 start 오름차순 우선, 비겹침 선택 후 문서 등장 순서 정렬)를 제공한다. 모든 매처는 규칙 수정(add, remove)을 &mut self 외부 가변성으로, 매칭 실행을 &self와 Send + Sync로 분리하며, on_match 콜백 처리는 읽기 전용 call·call_span과 가변 call_mut으로 경로를 분리하되 매칭된 규칙에 on_match 콜백이 등록되어 있을 때 읽기 전용 메서드를 호출하면 조용히 건너뛰지 않고 SpacyError::InvalidInput을 반환한다.",
+      "basis": "DQ-14·DQ-45·DQ-66의 외부 가변성과 대여 안전성 원칙을 5계층 매처 전반에 일관되게 적용하고, 읽기 전용 호출에서 등록된 on_match 콜백이 조용히 무시되는 결함을 차단하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-89",
+      "title": "Matcher 순수 안전 Rust NFA 상태 전이 엔진 및 on_match 직렬화 오류 계약",
+      "statement": "spacy_rules::matcher::Matcher는 vocab: Arc<Vocab>, 결정론적 패턴 저장소 BTreeMap<HashId, Vec<CompiledTokenPattern>>, 선택적 on_match 콜백 테이블, 및 validate 플래그를 소유하고, 순수 안전 Rust NFA 상태 전이 엔진으로 수량자 7종과 속성 연산자를 결정론적 순서로 평가한다. 패턴 목록의 결정론적 직렬화를 지원하되 on_match 커스텀 콜백이 등록된 상태의 직렬화는 DQ-69 규약을 계승하여 SpacyError::Serialization을 반환한다.",
+      "basis": "토큰 시퀀스 규칙 매칭의 결정론과 멀티스레드 공유 실행 안전성을 확보하고, 직렬화할 수 없는 커스텀 콜백이 저장 시 조용히 유실되는 문제를 방지하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-90",
+      "title": "PhraseMatcher 결정론적 해시 시퀀스 트라이 및 빈 분기 정리·직렬화 계약",
+      "statement": "spacy_rules::matcher::PhraseMatcher는 기본 매칭 속성 AttrId::Orth와 with_attr로 지정한 토큰 속성에 대해 BTreeMap<HashId, PhraseTrieNode> 기반의 결정론적 해시 시퀀스 트라이로 대규모 구절 고속 매칭을 수행한다. remove 호출 시 트라이의 종료 표지와 불필요한 빈 분기를 정리하며, Matcher와 동일한 call·call_mut·call_span·GreedyMode·직렬화(on_match 포함 시 SpacyError::Serialization) 계약을 제공한다.",
+      "basis": "대규모 구절 목록에 대한 선형 시간 고속 매칭과 결정론적 순회·직렬화를 외부 크레이트 추가 없이 안전 Rust로 제공하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-91",
+      "title": "DependencyMatcher 20종 Semgrex 관계 연산자·엄격 검증·구문 트리 백트래킹 탐색 계약",
+      "statement": "spacy_rules::matcher::DependencyMatcher는 DepPatternNode와 20종 Semgrex 관계 연산자 열거형 DepRelOp(Head, Child, Ancestor, Descendant, ImmediatelyPrecedes, ImmediatelyFollows, Precedes, Follows, ImmediatelyRightSibling, ImmediatelyLeftSibling, RightSibling, LeftSibling 및 방향성 자식·부모 연산자 8종 >+, >-, >++, >--, <+, <-, <++, <--) 및 parse_dep_pattern_from_json을 제공한다. 등록 시점에 빈 패턴, RIGHT_ID 중복, 첫 노드 외 LEFT_ID·REL_OP 누락, 미선언 LEFT_ID 참조, 알 수 없는 REL_OP, 및 허용되지 않은 OP 수량자를 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부하며, Doc·Token 구문 트리 API 기반 백트래킹 탐색으로 노드 선언 순서와 1:1 대응하는 DepMatch { match_id, token_ids }를 반환한다.",
+      "basis": "3계층 구문 트리 캐시(DQ-46)를 소비하는 구조적 패턴 매칭을 원본 spaCy Semgrex 20종 규약과 동등하게 제공하고, 잘못된 패턴 그래프를 등록 시점에 즉시 차단하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-92",
+      "title": "객체 안전 KnowledgeBase 트레이트와 Candidate 모델 및 외부 가변성·동시성 경계",
+      "statement": "spacy_rules::kb 모듈에 객체 안전 트레이트 KnowledgeBase: Send + Sync(vocab, entity_vector_length, get_candidates, get_candidates_batch, get_vector, get_vectors, to_bytes, from_bytes, exclude 인자를 받는 to_disk·from_disk, 다운캐스트용 as_any·as_any_mut)와 후보 구조체 Candidate(vocab: Arc<Vocab>, entity: HashId, entity_freq: f32, alias: HashId, prior_prob: f32, 및 entity·entity_·alias·alias_·entity_freq·prior_prob·entity_vector 조회 메서드)를 정의한다. 수정과 역직렬화는 &mut self 외부 가변성으로, 후보 조회는 &self와 Send + Sync로 분리한다.",
+      "basis": "DQ-14·DQ-72·DQ-74의 객체 안전 트레이트와 동시성 분리 원칙을 5계층 지식 베이스 추상화에 일관되게 적용하고 원본 Candidate의 f32 빈도 및 exclude 직렬화 규약(F-1)을 유지하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-93",
+      "title": "InMemoryLookupKB 결정론적 저장소 및 별칭·사전 확률 엄격 검증 계약",
+      "statement": "spacy_rules::kb::InMemoryLookupKB는 BTreeMap<HashId, EntityRecord>와 BTreeMap<HashId, Vec<AliasCandidate>> 기반의 결정론적 저장소를 소유하며, 생성·수정(new, add_entity, set_entities, remove_entity, add_alias, append_alias, remove_alias)과 조회·후보 생성(get_size_entities, get_size_aliases, get_entity_strings, get_alias_strings, contains_entity, contains_alias, get_alias_candidates, get_candidates, get_candidates_batch)을 제공한다. 빈 별칭, 엔티티·확률 길이 불일치, 미등록 엔티티 참조, 음수·범위 이탈 확률, 및 동일 별칭의 누적 사전 확률 합 1.0(원본 허용 오차 기준) 초과는 조용히 자르거나 무시하지 않고 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부한다.",
+      "basis": "지식 베이스의 엔티티·별칭 목록 조회와 직렬화 결정론을 보장하고, 잘못된 사전 확률 분포나 미등록 엔티티 참조로 인한 조용한 데이터 오염을 차단하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-94",
+      "title": "KnowledgeBase 및 InMemoryLookupKB 엔티티 벡터 영역의 O-4 미구현 경계",
+      "statement": "KnowledgeBase와 InMemoryLookupKB의 엔티티 벡터 영역에는 DQ-40·DQ-46과 동일한 O-4 미구현 경계를 적용한다. entity_vector_length == 0과 빈 벡터 슬라이스(&[]) 경로에서는 엔티티·별칭·사전 확률·후보 생성과 직렬화가 모두 정상 동작하되, entity_vector_length > 0 생성, 비어 있지 않은 엔티티 벡터 입력, get_vector·get_vectors·Candidate::entity_vector 호출, 그리고 entity_vector_length > 0 또는 비어 있지 않은 벡터 페이로드 역직렬화는 모두 SpacyError::Unimplemented { deferred_id: \"O-4\" }를 반환한다.",
+      "basis": "후속 ml 아크에서 텐서·벡터 표현과 O-4(msgpack_numpy)가 확정되기 전에도 비벡터 지식 베이스 기능을 온전히 제공하면서 미구현 엔티티 벡터 연산의 조용한 실패를 차단하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-95",
+      "title": "InMemoryLookupKB의 결정론적 번들·디렉터리 직렬화 및 상태 교체 계약",
+      "statement": "InMemoryLookupKB의 to_bytes·from_bytes는 spacy_core::util의 MessagePack 번들(header, entity_vectors, entries, aliases 4종 키, vocab 미포함)을 사용하고, to_disk·from_disk는 exclude 인자를 받는 원본 디렉터리 레이아웃(결정론적 MessagePack contents와 Vocab::strings 연동 strings.json)을 사용해 저장하며 역직렬화 완료 시 기존 인메모리 테이블을 새 상태로 교체한다. 대상 경로 오류나 파일 부재, 손상된 페이로드는 명시적 오류로 거부한다.",
+      "basis": "DQ-15·DQ-41의 공통 직렬화 규약과 원본 spaCy KB 디렉터리 레이아웃을 일관되게 결합하고, 역직렬화 시 잔여 상태 혼입이나 무음 폴백을 방지하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-96",
+      "title": "spacy_rules::util 통합 재노출을 통한 spacy::util::filter_spans 경로 전환",
+      "statement": "DQ-81의 단방향 계층 재노출 선례를 계승하여 crates/spacy-rules/src/util.rs를 신설하고 pub use spacy_language::util::*;와 함께 pub use crate::matcher::{filter_spans, filter_match_spans};를 재노출하며, 최상위 파사드 src/lib.rs의 spacy::util 출처를 spacy_language::util에서 spacy_rules::util로 전환한다.",
+      "basis": "단방향 계층 의존성(DQ-85)과 기존 spacy::util::* 호출의 하위 호환을 유지하면서 원본 Python spaCy의 spacy.util.filter_spans 단일 경로 경험(F-1)을 제공하고 후속 rules-2의 LANG_ALIASES 통합 거처를 확보하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

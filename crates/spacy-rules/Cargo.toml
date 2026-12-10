@@ -1,0 +1,13 @@
+[package]
+name = "spacy-rules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spacy-infra = { workspace = true }
+spacy-core = { workspace = true }
+spacy-language = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+fancy-regex = { workspace = true }
