@@ -777,6 +777,110 @@
       "basis": "rules-1 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 5개 영역 원본 파일을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 8건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 직렬화 기준을 명확히 유지하기 위함이다.",
       "source": "rules-1 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-98",
+      "title": "spacy_rules::pipeline 모듈 배치, 4계층 파이프라인 재노출, 내장 규칙 팩토리 등록, 및 동시성·7계층 분리 경계",
+      "statement": "crates/spacy-rules/src/pipeline/ 아래에 mod.rs, sentencizer.rs, entity_ruler.rs, attribute_ruler.rs, span_ruler.rs, lemmatizer.rs, functions.rs를 배치한다. spacy_rules::pipeline은 pub use spacy_language::pipeline::*;으로 4계층의 Pipe·FactoryMeta·FactoryContext·FactoryRegistry·FunctionPipe를 함께 재노출하고, 7종 내장 규칙 파이프라인 팩토리를 일괄 등록하는 register_builtin_factories와 builtin_factory_registry를 제공한다. 모든 규칙 컴포넌트는 Pipe: Send + Sync를 구현하여 규칙·설정 수정을 &mut self로, 추론 실행(call, pipe_batch)을 &self로 분리하며, Example·Scorer에 의존하는 7계층 평가 메서드(score)는 후속 training 아크로 분리한다.",
+      "basis": "DQ-72·DQ-73·DQ-76·DQ-81·DQ-85의 단방향 계층 재노출과 동시성 분리 원칙을 비신경망 6계층 규칙 파이프라인 전반에 일관되게 적용하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-99",
+      "title": "Sentencizer 결정론적 구두점 집합, overwrite 정책, 및 exclude 기반 직렬화 계약",
+      "statement": "spacy_rules::pipeline::sentencizer::Sentencizer는 결정론적 구두점 집합(punct_chars: BTreeSet<String>)과 overwrite: bool(기본값 false)을 소유하며, predict·set_annotations 메서드, 팩토리명 \"sentencizer\", is_trainable() == false, is_serializable() == true, cfg() 자동 동기화, 그리고 DQ-41·DQ-72의 exclude 필터링 기반 결정론적 직렬화(to_bytes, from_bytes, to_disk, from_disk)를 구현한다.",
+      "basis": "규칙 기반 문장 경계 분할을 결정론적이고 스레드 안전하게 제공하며, 기존 문장 경계 어노테이션 보호와 파이프라인 설정 동기화·직렬화 일관성을 확보하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-100",
+      "title": "merge_entities·merge_subtokens 순수 함수 및 비직렬화 강타입 Pipe 구조체 병행·원자적 Retokenizer 병합 계약",
+      "statement": "spacy_rules::pipeline::functions는 자유 함수 merge_entities(doc: &mut Doc) -> Result<()>·merge_subtokens(doc: &mut Doc, label: &str) -> Result<()>와 Pipe 구현 구조체 MergeEntities·MergeSubtokens(기본 label = \"subtok\")을 병행 제공한다. 두 컴포넌트는 단일 Doc::retokenize 트랜잭션으로 원자적 병합을 수행하며, 팩토리명 \"merge_entities\"·\"merge_subtokens\", retokenizes = true, is_trainable() == false, is_serializable() == false로 설정하여 별도 상태 파일 없이 config.cfg로 왕복 복원되도록 한다.",
+      "basis": "파이프라인 외부의 직접 호출 편의성과 config.cfg 기반 조립 및 다운캐스트 타입 안전성을 함께 확보하면서, DQ-48·DQ-49의 원자적 재토큰화 불변식을 준수하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-101",
+      "title": "매처 기반 규칙 컴포넌트 3종 공통 동시성, 강타입·JSONL(.gz 포함) 입출력, 외부 타입 격리, 및 직렬화 보장 계약",
+      "statement": "매처 기반 규칙 파이프라인 컴포넌트 3종(EntityRuler, AttributeRuler, SpanRuler)은 내부 매처와 패턴 목록을 소유하고 패턴 수정·역직렬화를 &mut self로, 추론 실행(call, pipe_batch, predict, set_annotations)을 &self와 Send + Sync로 분리한다. 강타입 패턴 모델과 원본 JSON·JSONL(spacy_infra::serde 기반 .gz 투명 압축 포함) 상호 입출력을 병행 제공하되 외부 serde_json::Value와 fancy_regex 타입은 공개 API에 노출하지 않으며, 내부 매처에 비직렬화 on_match 콜백을 두지 않아 세 컴포넌트 모두 is_serializable() == true를 충족한다.",
+      "basis": "DQ-3·DQ-15·DQ-17·DQ-87·DQ-89·DQ-90의 외부 타입 격리와 직렬화 결정론 원칙을 매처 기반 파이프라인 컴포넌트에 일관되게 적용하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-102",
+      "title": "EntityRuler 내부 매처·EntityRulerPattern·filter_spans 겹침 해소 및 overwrite 개체명 병합 계약",
+      "statement": "spacy_rules::pipeline::entity_ruler::EntityRuler는 내부 Matcher와 PhraseMatcher, 등록 순서를 보존하는 EntityRulerPattern 목록(label, RulerPattern::{Phrase, Token}, id), phrase_matcher_attr(기본 AttrId::Orth), validate, overwrite, ent_id_sep(기본 \"||\")을 소유한다. 실행 시 두 매처의 후보 매치를 수집해 filter_spans 규약으로 겹침을 해소하고 overwrite 정책에 따라 doc.set_ents 및 토큰 ent_id를 반영하며, 팩토리명 \"entity_ruler\", cfg() 자동 동기화, 및 exclude 기반 결정론적 직렬화를 제공한다.",
+      "basis": "규칙 기반 개체명 인식과 기존 개체명 병합 정책을 원본 spaCy와 동등하게 제공(F-1)하고, 겹치는 개체명 스팬으로 인한 doc.set_ents 오류를 구조적으로 방지하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-103",
+      "title": "AttributeRuler 패턴-속성 매핑·load_from_tag_map·index 오프셋 기반 TokenMut 갱신 및 엄격 검증 계약",
+      "statement": "spacy_rules::pipeline::attribute_ruler::AttributeRuler는 내부 Matcher와 AttributeRulerRule { patterns, attrs: BTreeMap<AttrId, TokenAttrValue>, index: isize } 목록을 소유하고, add·add_patterns·add_patterns_from_json·load_from_tag_map 및 일치 스팬 기준 index 오프셋 위치의 TokenMut 속성 갱신을 제공한다. 지원하지 않는 속성 키나 형식이 잘못된 값은 조용히 건너뛰지 않고 명시적 오류를 반환하며, 팩토리명 \"attribute_ruler\", cfg() 자동 동기화, 및 exclude 기반 결정론적 직렬화를 제공한다.",
+      "basis": "품사·태그·형태소·표제어 등 토큰 속성의 규칙 기반 예외 교정 기능을 타입 안전하고 결정론적으로 제공하며, 잘못된 속성 지정의 조용한 실패를 차단하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-104",
+      "title": "SpanRuler SpanGroup·개체명 반영 및 SpanFilterPolicy::{None, FilterSpans, Custom} 직렬화 오류 계약",
+      "statement": "spacy_rules::pipeline::span_ruler::SpanRuler는 내부 Matcher와 PhraseMatcher, SpanRulerPattern 목록, spans_key(기본 Some(\"ruler\")), annotate_ents, overwrite, phrase_matcher_attr, validate, 및 SpanFilterPolicy::{None, FilterSpans, Custom}를 소유하여 doc.spans_mut()(SpanGroup)와 선택적 doc.set_ents를 갱신한다. Custom 필터가 설정된 상태에서 직렬화를 호출하면 조용히 누락하지 않고 SpacyError::Serialization을 반환하며, 팩토리명 \"span_ruler\", cfg() 자동 동기화, 및 exclude 기반 결정론적 직렬화를 제공한다.",
+      "basis": "임의 스팬 그룹과 개체명 규칙 추출을 함께 지원하면서도, DQ-69·DQ-89 규약을 계승하여 직렬화 불가능한 사용자 정의 필터의 무음 유실을 차단하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-105",
+      "title": "Lemmatizer 비신경망 모드·컴포넌트 소유 Lookups·언어별 기본형 판정 전략·빈 사전 진단 및 신경망 모드 분리 계약",
+      "statement": "spacy_rules::pipeline::lemmatizer::Lemmatizer는 비신경망 모드(LemmatizerMode::{Lookup, Rule} 및 원본 실측 비신경망 모드), overwrite: bool(기본값 false), 컴포넌트 소유 lookups: Lookups, 및 직렬화 가능한 언어별 기본형 판정 전략(LemmatizerLangRules::{Default, English})을 소유한다. 사전·규칙·설정 수정은 &mut self로, 추론 경로(call, pipe_batch, lemmatize, lookup_lemmatize, rule_lemmatize, is_base_form)는 &self와 Send + Sync로 분리한다. 미지원 모드는 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부하고, 빈 룩업 테이블 실행 시에는 spacy_rules::diag를 통해 원본 대응 경고 코드를 발행한다. 팩토리명은 \"lemmatizer\", is_trainable() == false, is_serializable() == true이며 exclude 기반 결정론적 직렬화를 제공하고, 신경망 학습형 표제어 추출기(EditTreeLemmatizer)는 후속 ml 아크로 분리한다.",
+      "basis": "비신경망 6계층 규칙 표제어 추출기를 원본 spaCy의 모드·경고·직렬화 규약에 맞추어 완결하면서도 신경망 텐서 의존 경계를 후속 ml 아크와 명확히 분리하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-106",
+      "title": "spacy_rules::lookups 통합 재노출 및 대용량 사전 비내장 원칙에 따른 외부 표제어 사전 적재·엄격 검증 규약",
+      "statement": "crates/spacy-rules/src/lookups.rs를 신설하여 pub use spacy_core::lookups::*;을 재노출하고, 대용량 표제어 사전(spacy-lookups-data)을 크레이트 바이너리에 정적 내장하지 않는 원칙에 따라 spacy_infra::serde(.gz 투명 압축 포함)를 소비하는 외부 사전 적재·검증 함수(load_lookups_from_dir, load_table_from_file, validate_lemmatizer_lookups)와 Lemmatizer::from_lookups_dir·load_lookups_from_dir을 제공한다. 명시적으로 지정한 경로·파일 부재, 손상된 페이로드, 또는 스키마 불일치는 빈 룩업으로 조용히 폴백하지 않고 명시적 SpacyError를 반환한다.",
+      "basis": "바이너리 비대화와 라이선스·데이터 결합을 피하면서도 외부 JSON·MessagePack·Gzip 표제어 사전을 안전하고 결정론적으로 적재하는 표준 경로를 확립하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-107",
+      "title": "LANG_ALIASES 정적 별칭 매핑, resolve_lang_alias, 및 사용자 LanguageRegistry 우선 조회·E048 계약",
+      "statement": "spacy_rules::lang에 원본 spacy/util.py의 LANG_ALIASES 정적 별칭 매핑 테이블과 resolve_lang_alias(lang: &str) -> &str 함수를 배치하고 spacy_rules::util에서 재노출한다. 사용자 LanguageRegistry를 조회할 때는 입력 코드를 먼저 조회하고 미등록일 때만 resolve_lang_alias를 적용하여 사용자 정의 별칭 덮어쓰기를 방지하며, 별칭 해석 이후에도 미등록인 언어 코드는 DQ-70 규약에 따라 SpacyError::domain(\"E048\", ...)을 반환한다.",
+      "basis": "DQ-70과 DQ-96에서 rules-2로 이관한 언어 코드 별칭 해석을 원본 spaCy와 동등하게 지원(F-1)하면서도 사용자가 직접 등록한 커스텀 언어 코드의 우선순위를 보장하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-108",
+      "title": "영어 언어 규칙 모듈(spacy_rules::lang::en::EnLanguage) 구성 범위 및 비내장 표제어 사전 연동 경계",
+      "statement": "crates/spacy-rules/src/lang/en/ 하위 모듈(mod.rs, punctuation.rs, stop_words.rs, tokenizer_exceptions.rs, lex_attrs.rs, norm_exceptions.rs, lemmatizer.rs)에 영어 언어 규칙 모듈 EnLanguage: LanguageSpec을 구현하여 영어 구두점 패턴·토큰화 예외·불용어·어휘 속성 계산기(like_num 등)·정규화 예외(NORM_EXCEPTIONS와 BASE_NORMS 결합)·기본 설정(config)·코드 기반 영어 표제어 판정 규칙(LemmatizerLangRules::English)을 제공한다. 대용량 표제어 사전(spacy-lookups-data)은 바이너리에 정적 내장하지 않고 spacy_rules::lookups 외부 적재 규약을 통해 주입한다.",
+      "basis": "다국어 확장의 기준 언어인 영어 규칙팩을 LanguageSpec 계약 위에 정식 구현하여 향후 개별 언어 모듈 확장의 표준 패턴을 확립하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-109",
+      "title": "단방향 계층과 전역 싱글턴 배제를 보존하는 spacy_rules 내장 언어·팩토리 레지스트리 및 blank·from_config·load_from_disk 통합 조립 계약",
+      "statement": "spacy -> spacy-rules -> spacy-language -> spacy-core -> spacy-infra 단방향 계층 의존성(DQ-85)과 전역 가변 싱글턴 배제 원칙(DQ-21, DQ-51, DQ-62, DQ-73)을 유지하면서, spacy_rules::lang에 xx·en·LANG_ALIASES를 통합 지원하는 내장 조회·레지스트리 함수(builtin_language_spec, register_builtin_languages, builtin_language_registry, get_lang_spec_from_registry)를 제공한다. 아울러 spacy_rules 최상위와 spacy_rules::util에 내장 언어·7종 규칙 팩토리·LANG_ALIASES 해석이 기본 주입되는 blank, blank_with_options, from_config, from_config_with_options, load_from_disk, get_lang_class, get_lang_class_from_registry, load_model_from_config, load_model_from_path를 제공한다.",
+      "basis": "하위 크레이트인 spacy-language가 상위 크레이트인 spacy-rules를 역참조하지 않도록 계층 경계를 지키면서도, 사용자가 spacy::blank(\"en\") 이후 별도 수동 등록 없이 7종 규칙 파이프를 즉시 조립·복원할 수 있게 하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-110",
+      "title": "최상위 spacy 파사드(src/lib.rs)의 spacy-rules 출처 일원화 재노출 계약 및 spacy::load 분리 유지",
+      "statement": "최상위 파사드 크레이트 spacy(src/lib.rs)의 모듈 출처를 spacy_rules::pipeline, spacy_rules::lang, spacy_rules::lookups, spacy_rules::util로 일원화하여 기존 spacy::registry 경로와 충돌 없이 하위 호환을 유지한다. 최상위 진입점(blank, blank_with_options, from_config, from_config_with_options, load_from_disk)과 7종 규칙 컴포넌트·패턴·영어 언어 모듈·LANG_ALIASES·외부 사전 로더 편의 기호를 함께 재노출하며, spacy::load는 DQ-83에 따라 후속 ml 아크 분리 상태를 유지하고 별도의 spacy::prelude 모듈은 신설하지 않는다.",
+      "basis": "DQ-1·DQ-81·DQ-96의 최상위 파사드 단일 경로 원칙을 완결하여 사용자가 단일 spacy 의존성과 Python spaCy 관례 경로만으로 규칙 기반 NLP 파이프라인 전체를 사용할 수 있게 하기 위함이다.",
+      "source": "rules-2 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

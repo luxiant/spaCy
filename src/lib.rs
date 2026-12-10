@@ -16,6 +16,7 @@
 // DD:DQ-83 — Keep spacy::load omitted from the top-level facade until the ML arc.
 // DD:DQ-85 — Re-export spacy-rules Layer 5 modules and core types through the top-level facade.
 // DD:DQ-96 — Switch spacy::util facade source to spacy_rules::util preserving spacy_language::util and spacy_core::util compatibility.
+// DD:DQ-110 — Unify spacy facade pipeline, lang, lookups, util, and top-level assembly entry points onto spacy-rules while keeping spacy::load omitted.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -23,8 +24,8 @@ pub use spacy_core::{
     LookupKey, LookupValue, Lookups, MorphAnalysis, Morphology, OOV_RANK, Pos, Retokenizer,
     SetEntsDefault, Span, SpanGroup, SpanRecord, SplitHead, StringStore, SymbolId, Table, Token,
     TokenAttrValue, TokenData, TokenMut, Underscore, UnderscoreMut, UserDataKey, Vectors, Vocab,
-    VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, lookups,
-    morphology, parts_of_speech, strings, structs, symbols, tokens, typedefs, vectors, vocab,
+    VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, morphology,
+    parts_of_speech, strings, structs, symbols, tokens, typedefs, vectors, vocab,
 };
 pub use spacy_infra::config::{
     Config, ConfigSection, ConfigValue, ResolvedConfig, ResolvedNode, ResolvedSection,
@@ -38,15 +39,24 @@ pub use spacy_language::{
     FactoryMeta, FactoryRegistry, FindIterMatcher, FromConfigOptions, FunctionPipe, Language,
     LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry, LanguageSpec, Pipe,
     PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher, SpecialCaseToken,
-    Tokenizer, TokenizerFactory, XxLanguage, blank, blank_with_options, builtin_language_spec,
-    defaults, lang, language, pipe_analysis, pipeline, tokenizer,
+    Tokenizer, TokenizerFactory, XxLanguage, defaults, language, pipe_analysis, tokenizer,
 };
 pub use spacy_rules::{
-    AttrMatcher, Candidate, CompareOp, CompiledRegex, DepMatch, DepMatchCallback, DepPatternNode,
-    DepRelOp, DependencyMatcher, ExtMatcher, GreedyMode, InMemoryLookupKB, KnowledgeBase, Match,
-    MatchCallback, MatchOptions, Matcher, PatternOp, PatternScalar, PhraseMatchCallback,
-    PhraseMatcher, TokenPattern, filter_match_spans, filter_spans, kb, levenshtein,
-    levenshtein_compare, matcher, util,
+    AttrMatcher, AttributeRuler, AttributeRulerRule, Candidate, CompareOp, CompiledRegex,
+    CustomSpanFilterFn, DEFAULT_ENT_ID_SEP, DEFAULT_PUNCT_CHARS, DEFAULT_SPANS_KEY,
+    DEFAULT_SUBTOK_LABEL, DepMatch, DepMatchCallback, DepPatternNode, DepRelOp, DependencyMatcher,
+    EnLanguage, EntityRuler, EntityRulerOptions, EntityRulerPattern, ExtMatcher,
+    FIRST_LONGEST_SPANS_FILTER, GreedyMode, InMemoryLookupKB, KnowledgeBase, LANG_ALIASES,
+    Lemmatizer, LemmatizerLangRules, LemmatizerMode, Match, MatchCallback, MatchOptions, Matcher,
+    MergeEntities, MergeSubtokens, PRIORITIZE_EXISTING_ENTS_FILTER, PRIORITIZE_NEW_ENTS_FILTER,
+    PatternOp, PatternScalar, PhraseMatchCallback, PhraseMatcher, RulerPattern, Sentencizer,
+    SpanFilterPolicy, SpanRuler, SpanRulerOptions, SpanRulerPattern, TokenPattern, blank,
+    blank_with_options, builtin_factory_registry, builtin_language_registry, builtin_language_spec,
+    filter_match_spans, filter_spans, from_config, from_config_with_options,
+    get_lang_spec_from_registry, kb, lang, levenshtein, levenshtein_compare, load_from_disk,
+    load_from_disk_with_options, load_lookups_from_dir, load_table_from_file, lookups, matcher,
+    merge_entities, merge_subtokens, pipeline, register_builtin_factories,
+    register_builtin_languages, resolve_lang_alias, util, validate_lemmatizer_lookups,
 };
 
 #[cfg(test)]
@@ -818,5 +828,435 @@ factory = "require_cats_and_tag"
         for h in handles {
             h.join().unwrap();
         }
+    }
+
+    #[test]
+    fn e2e_rules_english_tokenization_aliases_and_e048() {
+        let nlp_en = crate::blank("en").unwrap();
+        assert_eq!(nlp_en.lang(), "en");
+        let text = "Dr. Smith can't miss a 20-year plan at 9a.m. for €100 or twenty 1st prizes!";
+        let doc = nlp_en.call(text).unwrap();
+        assert_eq!(doc.text(), text);
+
+        let texts: Vec<&str> = doc.iter().map(|t| t.text()).collect();
+        assert!(texts.contains(&"Dr."));
+        assert!(texts.contains(&"ca"));
+        assert!(texts.contains(&"n't"));
+        assert!(texts.contains(&"20"));
+        assert!(texts.contains(&"-"));
+        assert!(texts.contains(&"year"));
+        assert!(texts.contains(&"a.m."));
+
+        // Stop words, like_num, and NORM.
+        assert!(nlp_en.vocab().is_stop_word("n't").unwrap());
+        assert!(nlp_en.vocab().is_stop_word("for").unwrap());
+        assert!(nlp_en.vocab().get_str("twenty").unwrap().like_num());
+        assert!(nlp_en.vocab().get_str("1st").unwrap().like_num());
+        assert_eq!(
+            nlp_en
+                .vocab()
+                .get_str("€")
+                .unwrap()
+                .norm_()
+                .unwrap()
+                .as_ref(),
+            "$"
+        );
+
+        // Alias normalization through blank and util::get_lang_class, plus E048 rejection.
+        let nlp_mul = crate::blank("mul").unwrap();
+        assert_eq!(nlp_mul.lang(), "xx");
+        let nlp_eng = crate::blank("eng").unwrap();
+        assert_eq!(nlp_eng.lang(), "en");
+        assert_eq!(
+            crate::util::get_lang_class("mul").unwrap().lang_code(),
+            "xx"
+        );
+        assert_eq!(
+            crate::util::get_lang_class("eng").unwrap().lang_code(),
+            "en"
+        );
+        assert_eq!(crate::util::resolve_lang_alias("fre"), "fr");
+        assert_eq!(crate::blank("zz").unwrap_err().code(), Some("E048"));
+        assert_eq!(
+            crate::util::get_lang_class("fra").err().unwrap().code(),
+            Some("E048")
+        );
+    }
+
+    #[test]
+    fn e2e_rules_full_7_pipe_pipeline_with_external_lookups_and_pipe_analysis() {
+        use std::collections::BTreeMap;
+        use std::fs;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static LKP_SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "spacy_e2e_lkp_{}_{}",
+            std::process::id(),
+            LKP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+        fs::create_dir_all(&dir).unwrap();
+
+        // Prepare external .json and .json.gz lemmatizer tables on disk.
+        let mut rules_map = BTreeMap::new();
+        rules_map.insert(
+            String::from("verb"),
+            crate::LookupValue::Array(vec![
+                crate::LookupValue::Array(vec![
+                    crate::LookupValue::String(String::from("ed")),
+                    crate::LookupValue::String(String::new()),
+                ]),
+                crate::LookupValue::Array(vec![
+                    crate::LookupValue::String(String::from("es")),
+                    crate::LookupValue::String(String::from("e")),
+                ]),
+            ]),
+        );
+        crate::serde::write_json(
+            dir.join("en_lemma_rules.json.gz"),
+            &crate::LookupValue::Map(rules_map),
+        )
+        .unwrap();
+
+        let mut idx_map = BTreeMap::new();
+        idx_map.insert(
+            String::from("verb"),
+            crate::LookupValue::Array(vec![crate::LookupValue::String(String::from("open"))]),
+        );
+        crate::serde::write_json(
+            dir.join("en_lemma_index.json"),
+            &crate::LookupValue::Map(idx_map),
+        )
+        .unwrap();
+
+        let mut nlp = crate::blank("en").unwrap();
+        for pipe_name in [
+            "sentencizer",
+            "entity_ruler",
+            "span_ruler",
+            "attribute_ruler",
+            "lemmatizer",
+            "merge_entities",
+            "merge_subtokens",
+        ] {
+            nlp.add_pipe(pipe_name, crate::AddPipeOptions::new())
+                .unwrap();
+        }
+
+        nlp.get_pipe_mut("entity_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::EntityRuler>()
+            .unwrap()
+            .add_patterns(vec![
+                crate::EntityRulerPattern::phrase("ORG", "Apple Inc.").with_id("org-apple"),
+            ])
+            .unwrap();
+
+        nlp.get_pipe_mut("span_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::SpanRuler>()
+            .unwrap()
+            .add(crate::SpanRulerPattern::phrase("LOC", "New York").with_id("loc-ny"))
+            .unwrap();
+
+        let mut verb_attrs = BTreeMap::new();
+        verb_attrs.insert(
+            crate::AttrId::Pos,
+            crate::TokenAttrValue::Pos(crate::Pos::Verb),
+        );
+        nlp.get_pipe_mut("attribute_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::AttributeRuler>()
+            .unwrap()
+            .add(
+                vec![vec![crate::TokenPattern::new().with_lower("opened")]],
+                verb_attrs,
+                0,
+            )
+            .unwrap();
+
+        let lem = nlp
+            .get_pipe_mut("lemmatizer")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::Lemmatizer>()
+            .unwrap();
+        assert_eq!(lem.mode(), crate::LemmatizerMode::Rule);
+        assert_eq!(lem.lang_rules(), crate::LemmatizerLangRules::English);
+        lem.load_lookups_from_dir(&dir, Some("en")).unwrap();
+
+        // Validate pipe_analysis reports merge_subtokens requires token.dep while merge_entities is satisfied.
+        let report = nlp.analyze_pipes(false).unwrap();
+        assert!(report.problems["merge_entities"].is_empty());
+        assert_eq!(report.problems["merge_subtokens"], vec!["token.dep"]);
+
+        let doc = nlp
+            .call("Apple Inc. opened in New York. Hello world!")
+            .unwrap();
+        assert_eq!(doc.sents().unwrap().len(), 2);
+        assert_eq!(doc.get(0).unwrap().text(), "Apple Inc.");
+        assert_eq!(doc.get(0).unwrap().ent_type_().unwrap().as_ref(), "ORG");
+        assert_eq!(doc.get(1).unwrap().pos(), crate::Pos::Verb);
+        assert_eq!(doc.get(1).unwrap().lemma_().unwrap().as_ref(), "open");
+        let ruler_spans = doc.spans_for("ruler").unwrap().unwrap();
+        assert_eq!(ruler_spans.len(), 1);
+        assert_eq!(ruler_spans[0].text(), "New York");
+
+        // Verify merge_subtokens standalone behavior on a DEP-annotated doc.
+        let mut sub_doc = crate::Doc::from_words(
+            std::sync::Arc::clone(nlp.vocab()),
+            &["co", "-", "author"],
+            Some(&[false, false, false]),
+        )
+        .unwrap();
+        sub_doc.token_mut(0).unwrap().set_dep_str("subtok").unwrap();
+        sub_doc.token_mut(1).unwrap().set_dep_str("subtok").unwrap();
+        sub_doc.token_mut(2).unwrap().set_dep_str("ROOT").unwrap();
+        crate::merge_subtokens(&mut sub_doc, crate::DEFAULT_SUBTOK_LABEL).unwrap();
+        assert_eq!(sub_doc.len(), 1);
+        assert_eq!(sub_doc.get(0).unwrap().text(), "co-author");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn e2e_rules_from_config_disk_and_bytes_roundtrip() {
+        use std::collections::BTreeMap;
+        use std::fs;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static RT_SEQ: AtomicU64 = AtomicU64::new(0);
+
+        let cfg = crate::util::load_config_from_str(
+            r#"
+[nlp]
+lang = "eng"
+pipeline = ["sentencizer", "entity_ruler", "span_ruler", "attribute_ruler", "lemmatizer", "merge_entities"]
+
+[components]
+
+[components.sentencizer]
+factory = "sentencizer"
+
+[components.entity_ruler]
+factory = "entity_ruler"
+overwrite_ents = true
+
+[components.span_ruler]
+factory = "span_ruler"
+spans_key = "highlights"
+
+[components.attribute_ruler]
+factory = "attribute_ruler"
+
+[components.lemmatizer]
+factory = "lemmatizer"
+mode = "lookup"
+
+[components.merge_entities]
+factory = "merge_entities"
+"#,
+            &BTreeMap::new(),
+            false,
+        )
+        .unwrap();
+
+        let mut nlp = crate::from_config(&cfg).unwrap();
+        assert_eq!(nlp.lang(), "en");
+
+        nlp.get_pipe_mut("entity_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::EntityRuler>()
+            .unwrap()
+            .add_patterns(vec![crate::EntityRulerPattern::phrase("ORG", "Rust Lang")])
+            .unwrap();
+        nlp.get_pipe_mut("span_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::SpanRuler>()
+            .unwrap()
+            .add(crate::SpanRulerPattern::phrase("TECH", "Rust"))
+            .unwrap();
+        let mut ar_attrs = BTreeMap::new();
+        ar_attrs.insert(
+            crate::AttrId::Pos,
+            crate::TokenAttrValue::Pos(crate::Pos::Verb),
+        );
+        nlp.get_pipe_mut("attribute_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::AttributeRuler>()
+            .unwrap()
+            .add(
+                vec![vec![crate::TokenPattern::new().with_lower("ships")]],
+                ar_attrs,
+                0,
+            )
+            .unwrap();
+        nlp.get_pipe_mut("lemmatizer")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::Lemmatizer>()
+            .unwrap()
+            .lookups_mut()
+            .add_table("lemma_lookup")
+            .unwrap()
+            .set("ships", crate::LookupValue::String(String::from("ship")));
+
+        let sample = "Rust Lang ships fast. Great!";
+        let expected = nlp.call(sample).unwrap();
+
+        // Disk roundtrip via to_disk -> util::load_model_from_path.
+        let dir = std::env::temp_dir().join(format!(
+            "spacy_e2e_rt_{}_{}",
+            std::process::id(),
+            RT_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+        nlp.to_disk(&dir, &[]).unwrap();
+        let from_disk =
+            crate::util::load_model_from_path(&dir, crate::FromConfigOptions::default()).unwrap();
+        let disk_doc = from_disk.call(sample).unwrap();
+        assert_eq!(disk_doc.text(), expected.text());
+        assert_eq!(disk_doc.len(), expected.len());
+        assert_eq!(
+            disk_doc.sents().unwrap().len(),
+            expected.sents().unwrap().len()
+        );
+        assert_eq!(
+            disk_doc.get(1).unwrap().lemma_().unwrap().as_ref(),
+            expected.get(1).unwrap().lemma_().unwrap().as_ref()
+        );
+        assert_eq!(
+            disk_doc.spans_for("highlights").unwrap().unwrap().len(),
+            expected.spans_for("highlights").unwrap().unwrap().len()
+        );
+
+        // Bytes roundtrip via to_bytes -> from_bytes.
+        let bytes = nlp.to_bytes(&[]).unwrap();
+        let mut from_bytes = crate::from_config(&cfg).unwrap();
+        from_bytes.from_bytes(&bytes, &[]).unwrap();
+        let bytes_doc = from_bytes.call(sample).unwrap();
+        assert_eq!(bytes_doc.len(), expected.len());
+        assert_eq!(bytes_doc.get(0).unwrap().text(), "Rust Lang");
+        assert_eq!(bytes_doc.get(1).unwrap().lemma_().unwrap().as_ref(), "ship");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn e2e_rules_multithreaded_arc_language_determinism() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let mut nlp = crate::blank("en").unwrap();
+        nlp.add_pipe("sentencizer", crate::AddPipeOptions::new())
+            .unwrap();
+        nlp.add_pipe("entity_ruler", crate::AddPipeOptions::new())
+            .unwrap();
+        nlp.get_pipe_mut("entity_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::EntityRuler>()
+            .unwrap()
+            .add_patterns(vec![
+                crate::EntityRulerPattern::phrase("ORG", "Apple Inc."),
+                crate::EntityRulerPattern::phrase("GPE", "New York"),
+            ])
+            .unwrap();
+
+        let shared = Arc::new(nlp);
+        let input = "Apple Inc. expanded to New York. It can't stop!";
+        let baseline = shared.call(input).unwrap();
+        let baseline_tokens: Vec<&str> = baseline.iter().map(|t| t.text()).collect();
+        let baseline_ents: Vec<(usize, usize, String)> = baseline
+            .ents()
+            .into_iter()
+            .map(|e| (e.start(), e.end(), e.label_().unwrap().to_string()))
+            .collect();
+
+        thread::scope(|s| {
+            let mut handles = Vec::new();
+            for _ in 0..4 {
+                let lang = Arc::clone(&shared);
+                let expected_toks = &baseline_tokens;
+                let expected_ents = &baseline_ents;
+                handles.push(s.spawn(move || {
+                    for _ in 0..8 {
+                        let d = lang.call(input).unwrap();
+                        let toks: Vec<&str> = d.iter().map(|t| t.text()).collect();
+                        let ents: Vec<(usize, usize, String)> = d
+                            .ents()
+                            .into_iter()
+                            .map(|e| (e.start(), e.end(), e.label_().unwrap().to_string()))
+                            .collect();
+                        assert_eq!(toks, *expected_toks);
+                        assert_eq!(ents, *expected_ents);
+                        assert_eq!(d.sents().unwrap().len(), 2);
+                    }
+                }));
+            }
+            for h in handles {
+                h.join().unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn e2e_rules_entity_ruler_kb_candidates_and_o4_boundary() {
+        use std::sync::Arc;
+
+        let mut nlp = crate::blank("en").unwrap();
+        nlp.add_pipe("entity_ruler", crate::AddPipeOptions::new())
+            .unwrap();
+        nlp.get_pipe_mut("entity_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<crate::EntityRuler>()
+            .unwrap()
+            .add_patterns(vec![
+                crate::EntityRulerPattern::phrase("ORG", "Apple Inc.").with_id("Q312"),
+                crate::EntityRulerPattern::phrase("GPE", "New York City").with_id("Q60"),
+            ])
+            .unwrap();
+
+        let doc = nlp
+            .call("Apple Inc. opened an office in New York City.")
+            .unwrap();
+        let ents = doc.ents();
+        assert_eq!(ents.len(), 2);
+
+        let mut kb = crate::InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 0).unwrap();
+        kb.add_entity("Q312", 500.0, &[]).unwrap();
+        kb.add_entity("Q60", 900.0, &[]).unwrap();
+        kb.add_alias("Apple Inc.", &["Q312"], &[0.9]).unwrap();
+        kb.add_alias("New York City", &["Q60"], &[0.95]).unwrap();
+
+        let org_cands = kb.get_candidates(ents[0]).unwrap();
+        assert_eq!(org_cands.len(), 1);
+        assert_eq!(org_cands[0].entity_().unwrap().as_ref(), "Q312");
+        assert!(matches!(
+            org_cands[0].entity_vector(),
+            Err(crate::SpacyError::Unimplemented { deferred_id: "O-4" })
+        ));
+
+        let gpe_cands = kb.get_candidates(ents[1]).unwrap();
+        assert_eq!(gpe_cands.len(), 1);
+        assert_eq!(gpe_cands[0].entity_().unwrap().as_ref(), "Q60");
+
+        assert!(matches!(
+            crate::InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 64),
+            Err(crate::SpacyError::Unimplemented { deferred_id: "O-4" })
+        ));
     }
 }

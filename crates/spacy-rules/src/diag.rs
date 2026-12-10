@@ -10,6 +10,11 @@ pub(crate) fn emit_warning(code: &'static str, message: &str) {
     tracing::warn!(target: "spacy_rules", warning_code = code, "[{code}] {message}");
 }
 
+/// Emit a structured warning event without an upstream `[W###]` code.
+pub(crate) fn emit_warning_event(event: &'static str, message: &str) {
+    tracing::warn!(target: "spacy_rules", event = event, "{message}");
+}
+
 /// Emit a structured debug diagnostic event inside the rules layer.
 #[allow(dead_code)]
 pub(crate) fn emit_debug(event: &'static str, detail: &str) {
