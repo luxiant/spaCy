@@ -1385,6 +1385,14 @@
       "basis": "CPU 전용 개발 환경에서도 선택적 가속 백엔드의 빌드 건전성과 오류 경로를 철저히 검증하고, 향후 커뮤니티 실기 테스터가 즉시 신뢰성 있는 수치 교차 검증을 수행할 수 있는 재현 가능한 하네스를 제공하기 위함이다.",
       "source": "ml-4 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-174",
+      "title": "spacy-tensor·CudaOps·AppleOps 가속 계층의 STOP-0 현행 코드·cudarc 0.19 실측 기반 호환 세칙",
+      "statement": "ml-4의 선택적 하드웨어 가속 계층과 텐서·연산 백엔드 확장은 현행 코드베이스 및 cudarc 0.19.10 격리 실측 결과와 STOP-0 사후 판정에 따라 다음 다섯 가지 세부 규약을 적용한다. 첫째, Array1d<T>~Array4d<T>의 as_slice(&self) -> Result<&[T]>, as_mut_slice(&mut self) -> Result<&mut [T]>, into_vec(self) -> Result<Vec<T>>를 모두 Result 반환 타입으로 일괄 전환해 CUDA 상주 텐서에서 숨은 복사나 패닉 없이 SpacyError::Tensor를 반환하고, Array2d::row·row_mut·rows_slice는 기존 Option 반환(CUDA 상주 시 None)을 유지하며 워크스페이스 호출부(spacy-tensor, spacy-ml, src/lib.rs, crates/spacy-rules/src/kb/in_memory.rs)를 정합화한다. 둘째, Ops 트레이트의 기존 비-Result 텐서 메서드 4종(relu, mish, sigmoid, sum_rows)을 Result<Floats2d>/Result<Floats1d> 반환 타입으로 전환해 CpuOps의 CUDA 입력 거부 및 이종 디바이스 혼합 거부를 전 메서드에서 일관되게 강제하고, 기본 구현을 갖춘 to_host_f32, to_device_f32_1d, to_host_f32_1d, 및 is_accelerated(&self) -> bool을 추가한다. 셋째, #[cfg(feature = \"cuda\")] 아래 TensorStorage<T>의 비공개 CudaBuffer<T>가 Arc<CudaSlice<u8>>(원시 바이트 버퍼, cuMemAlloc 256바이트 정렬), 요소 수 len, device_id: usize, PhantomData<fn() -> T>를 보유하도록 구현하여 제네릭 T에 DeviceRepr 제약을 추가하지 않고도 Send + Sync와 무패닉 O(1) Clone(Arc::clone)을 유지하고, 가변 디바이스 연산에서는 고유 소유 확인이나 새 버퍼 할당으로 쓰기 격리를 보장하며, PartialEq는 Host끼리 값 비교·Cuda끼리 숨은 DtoH 복사 없이 (device_id, device_ptr, len) 동일성 비교·이종 간 false로 정의한다. 넷째, 루트 Cargo.toml의 [workspace.dependencies]에 cudarc = { version = \"0.19\", default-features = false, features = [\"std\", \"driver\", \"cublas\", \"dynamic-loading\", \"cuda-version-from-build-system\", \"fallback-latest\"] }를 단일 선언하고, crates/spacy-tensor/src/cuda.rs의 모든 탐지·초기화 진입점에서 cudarc::driver::sys::is_culib_present() && cudarc::cublas::sys::is_culib_present()를 국소 #[allow(unsafe_code)]와 SAFETY 주석으로 선행 확인하여 libcuda.so/libcublas.so 부재 시 발생하는 cudarc::panic_no_lib_found 패닉을 원천 차단한다. 다섯째, CudaOps는 gemm·gemm_into를 열 우선 전치 항등식 기반 cuBLAS sgemm(cudarc::cublas::Gemm<f32> 또는 cublasSgemm_v2)으로 구현하고, axpy·scal·dot·row_norms_l2·cosine_similarity는 cudarc::cublas::sys::{cublasSaxpy_v2, cublasSscal_v2, cublasSdot_v2, cublasSnrm2_v2}를 국소 #[allow(unsafe_code)]와 안전 가드(i32::try_from, 버퍼 바이트 길이·정렬 검증, 영길이 빠른 경로, 호스트 결과 수령 전 스트림 동기화, 0-노름 시 0.0 반환)로 호출해 CUDA 네이티브 가속한다.",
+      "basis": "ml-4 STOP-0 단계에서 현행 워크스페이스 코드베이스와 cudarc 0.19.10 최소 피처 구성을 격리 실측하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-2 무패닉 안전성·외부 타입 격리 및 Residency-Preserving 계약의 일관성을 명확히 유지하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
     }
   ]
 }
