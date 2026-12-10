@@ -1121,6 +1121,14 @@
       "basis": "DQ-1·DQ-110의 최상위 파사드 단일 경로 원칙을 신경망 계층까지 확장하면서도 상태 전이 파서·NER이 완결되기 전 미완성 spacy::load 시그니처를 조기 고정하는 부담을 피하기 위함이다.",
       "source": "ml-2 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-141",
+      "title": "spacy-ml·spacy-tensor·spacy-language 신경망 계층의 원본 실측 기반 호환 세칙",
+      "statement": "ml-2의 spacy-ml, spacy-tensor 확장 커널, 및 spacy-language 연동 계층은 ../spacy-original/ 6개 영역 원본 실측 대조와 STOP-0 사후 판정에 따라 다음 일곱 가지 세부 호환 규약을 적용한다. 첫째, crates/spacy-language에 하위 호환 최소 확장을 적용하여 FactoryContext<'a>에 registry_hub: Option<&'a RegistryHub> 필드(with_registry_hub, registry_hub() 추가, 기존 5인자 new는 None 유지)와 FactoryRegistry::create_pipe_with_hub, Language::add_pipe_with_hub를 추가하고 assemble_from_config가 options.registry_hub를 컴포넌트 팩토리에 전달하도록 하며, None일 때는 spacy-ml 팩토리가 builtin_registry_hub()를 기본 폴백으로 사용한다. 둘째, Softmax(Softmax.v1/v2)는 원본 Thinc와 1:1 호환되는 교차 엔트로피 결합 역전파를 구현하고 gradcheck에서도 교차 엔트로피 목적 함수로 검증하며, softmax_activation.v1을 병행 제공하여 ops.backprop_softmax 직접 gradcheck와 골든 검증도 함께 수행한다. 셋째, spacy-core를 수정하지 않고 spacy-ml 내부 순수 안전 Rust 헬퍼로 UTF-8 바이트 행렬(원본 0, -1, 1, -2, ... 인터리빙 및 255 패딩)을 추출하여 spacy.CharEmbed.v1과 spacy.CharacterEmbed.v2를 구현·등록함으로써 Morphologizer 원본 기본 설정과 1:1 호환되도록 한다. 넷째, Ops::ngrams(spacy_infra::hash::hash64 기반)와 필수 보조 레이어(SparseLinear.v1/v2, extract_ngrams, extract_spans, with_getitem, resizable, noop, softmax_activation, sigmoid_activation, ints_getitem)를 일괄 구현하고 v1 호환 별칭(spacy.MultiHashEmbed.v1, spacy.Tok2Vec.v1, spacy.MaxoutWindowEncoder.v1, spacy.HashEmbedCNN.v1, spacy.TextCatBOW.v1)을 register_builtin_ml_registries에 함께 등록한다. 다섯째, SpanGroup.attrs[\"scores\"]는 ExtValue::Array(Vec<ExtValue::Float>)로 저장(후보 0건 시 빈 SpanGroup 반환)하고 spancat_singlelabel의 부정 클래스(nO = len(labels) + 1), allow_overlap 탐욕적 필터, E1051 검증을 원본과 동일하게 구현한다. 여섯째, EditTreeLemmatizer의 cfg[\"labels\"]는 정수 배열(ConfigValue::Array(Vec<ConfigValue::Int>))로 유지·직렬화하고 Pipe::labels(&self)는 tree_id.to_string()을 반환하며 고유 메서드(add_edit_tree, add_label_tree_id, tree_labels)와 add_label 정수 파싱(비정수 시 E187 거부)을 제공한다. 일곱째, 추가 Python 패키지 설치 없이 로컬 python3 + numpy + msgpack + ../spacy-original/ 원본 수식·_msgpack_numpy.py로 추출한 1층 다중 케이스 커널·레이어 순전파·역전파 골든 픽스처와 원본 Thinc 포맷 소형 합성 모델(HashEmbedCNN.v2 + Tagger.v2 + Tok2VecListener.v1 구성 포함)을 상시 오프라인 Rust CI 테스트에 내장 검증하고, 외부 SPACY_MODEL_DIR 경로를 받아 실제 en_core_web_sm의 tok2vec·tagger를 로드·검증하는 #[ignore] 테스트를 함께 유지한다.",
+      "basis": "ml-2 STOP-0 단계에서 ../spacy-original/ 6개 영역 원본 파일 및 현행 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 7건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 F-2 무신규외부의존성·안전성 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
     }
   ]
 }
