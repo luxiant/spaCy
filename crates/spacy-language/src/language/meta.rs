@@ -8,6 +8,7 @@ use spacy_core::vocab::Vocab;
 use spacy_infra::error::{Result, SpacyError};
 
 // DD:DQ-74 — Model LanguageMeta with standard spaCy meta.json fields and neutral ExtValue extras.
+// DD:DQ-122 — Synchronize VectorsMetaInfo width, row count, key count, name, and mode from Vocab::with_vectors.
 
 /// Default pipeline name used by spaCy when no custom model name is specified.
 pub const DEFAULT_META_NAME: &str = "pipeline";
@@ -48,16 +49,14 @@ impl Default for VectorsMetaInfo {
 
 impl VectorsMetaInfo {
     /// Snapshot current vector metadata from `vocab`.
-    #[must_use]
-    pub fn from_vocab(vocab: &Vocab) -> Self {
-        let vecs = vocab.vectors();
-        Self {
+    pub fn from_vocab(vocab: &Vocab) -> Result<Self> {
+        vocab.with_vectors(|vecs| Self {
             width: vecs.width(),
-            vectors: vecs.n_keys(),
+            vectors: vecs.shape().0,
             keys: vecs.n_keys(),
             name: vecs.name().map(str::to_string),
-            mode: String::from(DEFAULT_VECTORS_MODE),
-        }
+            mode: vecs.mode().as_str().to_string(),
+        })
     }
 }
 

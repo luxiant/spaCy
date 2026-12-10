@@ -7,8 +7,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use spacy_infra::error::{Result, SpacyError};
+use spacy_tensor::array::Floats2d;
 
 use crate::attrs::AttrId;
+use crate::diag::emit_warning;
 use crate::parts_of_speech::Pos;
 use crate::structs::{
     ENT_IOB_BEGIN, ENT_IOB_INSIDE, ENT_IOB_OUTSIDE, ENT_IOB_UNSET, SENT_START_FALSE,
@@ -30,7 +32,9 @@ use crate::vocab::Vocab;
 // DD:DQ-43 — Store flat TokenData records with embedded LexemeData snapshots and provide refresh_lexemes().
 // DD:DQ-44 — Own Arc<Vocab>, Vec<TokenData>, lossless text cache, dual char/byte offsets, and char_span modes.
 // DD:DQ-45 — Separate single-token TokenMut mutations from Doc-level set_head/set_ents invariants.
-// DD:DQ-46 — Enforce strict sentence/entity validation, dependency tree caches, and O-4 vector boundaries.
+// DD:DQ-46 — Enforce strict sentence/entity validation and dependency tree caches.
+// DD:DQ-120 — Own Doc::tensor and implement Doc/Token/Span vector, has_vector, vector_norm, and similarity.
+// DD:O-4 — Release O-4 vector and similarity placeholders on Doc.
 // DD:DQ-47 — Validate SpanGroup bounds on registration in Doc::set_span_group.
 // DD:DQ-48 — Provide closure transaction Doc::retokenize without implicit Drop commits.
 // DD:DQ-50 — Store Doc::user_data deterministically in BTreeMap<UserDataKey, ExtValue>.
@@ -121,6 +125,7 @@ pub struct Doc {
     cats: BTreeMap<String, f64>,
     spans: BTreeMap<String, SpanGroup>,
     user_data: BTreeMap<UserDataKey, ExtValue>,
+    tensor: Floats2d,
 }
 
 impl fmt::Display for Doc {
@@ -162,6 +167,7 @@ impl Doc {
             cats: BTreeMap::new(),
             spans: BTreeMap::new(),
             user_data: BTreeMap::new(),
+            tensor: Floats2d::empty(),
         }
     }
 
@@ -255,6 +261,7 @@ impl Doc {
             cats: BTreeMap::new(),
             spans: BTreeMap::new(),
             user_data: BTreeMap::new(),
+            tensor: Floats2d::empty(),
         })
     }
 
@@ -310,13 +317,54 @@ impl Doc {
         &mut self.tokens
     }
 
-    pub(crate) fn replace_tokens_and_spans(
+    pub(crate) fn replace_tokens_spans_and_tensor(
         &mut self,
         tokens: Vec<TokenData>,
         spans: BTreeMap<String, SpanGroup>,
+        tensor: Floats2d,
     ) {
         self.tokens = tokens;
         self.spans = spans;
+        self.tensor = tensor;
+    }
+
+    /// Borrow the contextual representation matrix (`Doc::tensor`, default empty `(0, 0)`).
+    #[must_use]
+    pub const fn tensor(&self) -> &Floats2d {
+        &self.tensor
+    }
+
+    /// Replace `Doc::tensor`, rejecting non-empty tensors whose row count differs from `self.len()`.
+    pub fn set_tensor(&mut self, tensor: Floats2d) -> Result<()> {
+        if !tensor.is_empty() && tensor.nrows() != self.tokens.len() {
+            return Err(SpacyError::Tensor(format!(
+                "Doc tensor row count {} does not match document length {}",
+                tensor.nrows(),
+                self.tokens.len()
+            )));
+        }
+        self.tensor = tensor;
+        Ok(())
+    }
+
+    /// Horizontally append feature columns from `tensor` onto `Doc::tensor` (`hstack`).
+    pub fn extend_tensor(&mut self, tensor: &Floats2d) -> Result<()> {
+        if tensor.is_empty() {
+            return Ok(());
+        }
+        if tensor.nrows() != self.tokens.len() {
+            return Err(SpacyError::Tensor(format!(
+                "extend_tensor row count {} does not match document length {}",
+                tensor.nrows(),
+                self.tokens.len()
+            )));
+        }
+        if self.tensor.is_empty() {
+            self.tensor = tensor.clone();
+        } else {
+            self.tensor = self.tensor.hstack(tensor)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn span_char_bounds(&self, start: usize, end: usize) -> (usize, usize) {
@@ -985,7 +1033,7 @@ impl Doc {
 
     /// Deserialize an `exclude`-filtered MessagePack byte bundle into this empty document.
     ///
-    /// Returns `E033` if `self` is non-empty and `O-4` if a non-empty `tensor` payload is present.
+    /// Returns `E033` if `self` is non-empty and rejects malformed or row-mismatched tensor payloads.
     pub fn from_bytes(&mut self, bytes: &[u8], exclude: &[&str]) -> Result<()> {
         doc_from_bytes(self, bytes, exclude)
     }
@@ -1000,28 +1048,145 @@ impl Doc {
         doc_from_disk(self, path, exclude)
     }
 
-    /// Return whether this document has an associated word vector (always `false` prior to `O-4`).
-    // DD:O-4 — Word vectors and similarity remain deferred to the ML/tensor arc.
-    #[must_use]
-    pub const fn has_vector(&self) -> bool {
-        false
+    /// Return whether this document has an associated word vector or contextual tensor.
+    pub fn has_vector(&self) -> Result<bool> {
+        if self.vocab.vectors_size()? > 0 {
+            for tok in self.iter() {
+                if tok.has_vector()? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        } else {
+            Ok(!self.tensor.is_empty())
+        }
     }
 
-    /// Return the L2 norm of this document's word vector (`0.0` prior to `O-4`).
-    #[must_use]
-    pub const fn vector_norm(&self) -> f32 {
-        0.0
+    /// Return the L2 norm of this document's vector representation (`0.0` for empty/zero vectors).
+    pub fn vector_norm(&self) -> Result<f32> {
+        let vec = self.vector()?;
+        Ok(l2_norm_f32(&vec))
     }
 
-    /// Return this document's word vector (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
+    /// Return this document's mean semantic vector (static vocab vectors take priority over `Doc::tensor`).
     pub fn vector(&self) -> Result<Vec<f32>> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        let width = self.vocab.vectors_length()?;
+        if self.tokens.is_empty() {
+            return Ok(vec![0.0_f32; width]);
+        }
+        if self.vocab.vectors_size()? > 0 {
+            let mut sum = vec![0.0_f64; width];
+            for tok in self.iter() {
+                let tv = tok.vector()?;
+                for (dst, &src) in sum.iter_mut().zip(tv.iter()) {
+                    *dst += f64::from(src);
+                }
+            }
+            let denom = self.tokens.len() as f64;
+            return Ok(sum.into_iter().map(|v| (v / denom) as f32).collect());
+        }
+        if !self.tensor.is_empty() {
+            let t_width = self.tensor.ncols();
+            let nrows = self.tensor.nrows();
+            let mut sum = vec![0.0_f64; t_width];
+            for r in 0..nrows {
+                let row = self.tensor.row(r).ok_or_else(|| {
+                    SpacyError::Internal(String::from("Doc tensor row index out of bounds"))
+                })?;
+                for (dst, &src) in sum.iter_mut().zip(row.iter()) {
+                    *dst += f64::from(src);
+                }
+            }
+            let denom = nrows as f64;
+            return Ok(sum.into_iter().map(|v| (v / denom) as f32).collect());
+        }
+        Ok(vec![0.0_f32; width])
     }
 
-    /// Compute semantic similarity with `other` (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
-    pub fn similarity(&self, _other: &Doc) -> Result<f64> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+    /// Compute semantic cosine similarity with `other` (`1.0` for identical token sequences, `0.0` on zero norm).
+    pub fn similarity(&self, other: &Doc) -> Result<f64> {
+        let (attr, n_keys_signed) = self.vocab.with_vectors(|v| (v.attr(), v.n_keys_signed()))?;
+        if self.len() == other.len() {
+            let mut identical = true;
+            for i in 0..self.len() {
+                let a = token_vector_attr(&self.tokens[i], attr);
+                let b = token_vector_attr(&other.tokens[i], attr);
+                if a != b {
+                    identical = false;
+                    break;
+                }
+            }
+            if identical {
+                return Ok(1.0);
+            }
+        }
+        if n_keys_signed == 0 {
+            emit_warning(
+                "W007",
+                "The model you're using has no word vectors loaded, so the result of the Doc.similarity method will be based on the tagger, parser and NER, which may not give useful similarity judgements.",
+            );
+        }
+        let norm_a = self.vector_norm()?;
+        let norm_b = other.vector_norm()?;
+        if norm_a == 0.0 || norm_b == 0.0 {
+            if !self.has_vector()? || !other.has_vector()? {
+                emit_warning("W008", "Evaluating Doc.similarity based on empty vectors.");
+            }
+            return Ok(0.0);
+        }
+        let vec_a = self.vector()?;
+        let vec_b = other.vector()?;
+        cosine_from_vectors_and_norms(&vec_a, norm_a, &vec_b, norm_b)
     }
+}
+
+pub(crate) fn token_vector_attr(td: &TokenData, attr: AttrId) -> crate::typedefs::HashId {
+    match attr {
+        AttrId::Lower => td.lex.lower,
+        AttrId::Norm => {
+            if td.norm == 0 {
+                td.lex.norm
+            } else {
+                td.norm
+            }
+        }
+        AttrId::Shape => td.lex.shape,
+        AttrId::Prefix => td.lex.prefix,
+        AttrId::Suffix => td.lex.suffix,
+        AttrId::Lang => td.lex.lang,
+        AttrId::Lemma => td.lemma,
+        _ => td.lex.orth,
+    }
+}
+
+pub(crate) fn l2_norm_f32(v: &[f32]) -> f32 {
+    let sum_sq: f64 = v.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+    if sum_sq == 0.0 {
+        0.0
+    } else {
+        sum_sq.sqrt() as f32
+    }
+}
+
+pub(crate) fn cosine_from_vectors_and_norms(
+    a: &[f32],
+    norm_a: f32,
+    b: &[f32],
+    norm_b: f32,
+) -> Result<f64> {
+    if a.len() != b.len() {
+        return Err(SpacyError::Tensor(format!(
+            "cannot compute cosine similarity for vectors of lengths {} and {}",
+            a.len(),
+            b.len()
+        )));
+    }
+    let dot: f64 = a
+        .iter()
+        .zip(b.iter())
+        .map(|(&va, &vb)| f64::from(va) * f64::from(vb))
+        .sum();
+    Ok(dot / (f64::from(norm_a) * f64::from(norm_b)))
 }
 
 #[cfg(test)]
@@ -1376,33 +1541,65 @@ mod tests {
     }
 
     #[test]
-    fn token_norm_fallback_and_o4_vector_placeholders() {
+    fn token_norm_fallback_vectors_tensor_and_similarity() {
         let vocab = Arc::new(Vocab::new());
-        let mut doc = Doc::from_words(Arc::clone(&vocab), &["Colour"], Some(&[false])).unwrap();
+        let mut doc =
+            Doc::from_words(Arc::clone(&vocab), &["Colour", "cat"], Some(&[true, false])).unwrap();
 
         let tok = doc.get(0).unwrap();
         assert_eq!(tok.norm_().unwrap().as_ref(), "colour");
-        assert!(!doc.has_vector());
-        assert_eq!(doc.vector_norm(), 0.0);
-        assert!(matches!(
-            doc.vector(),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-        assert!(matches!(
-            doc.similarity(&doc),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-        assert!(!tok.has_vector());
-        assert!(matches!(
-            tok.vector(),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        assert!(!doc.has_vector().unwrap());
+        assert_eq!(doc.vector_norm().unwrap(), 0.0);
+        assert!(doc.vector().unwrap().is_empty());
+        // Identical doc/token/span return 1.0 even without vectors.
+        assert_eq!(doc.similarity(&doc).unwrap(), 1.0);
+        assert_eq!(tok.similarity(tok).unwrap(), 1.0);
         let sp = doc.slice(0, 1).unwrap();
-        assert!(!sp.has_vector());
+        assert_eq!(sp.similarity(sp).unwrap(), 1.0);
+
+        // Contextual Doc::tensor fallback when vocab has no static vectors.
         assert!(matches!(
-            sp.similarity(sp),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            doc.set_tensor(Floats2d::zeros(3, 2).unwrap()),
+            Err(SpacyError::Tensor(_))
         ));
+        doc.set_tensor(Floats2d::from_vec(2, 2, vec![3.0, 4.0, 0.0, 2.0]).unwrap())
+            .unwrap();
+        assert!(doc.has_vector().unwrap());
+        assert_eq!(doc.get(0).unwrap().tensor(), Some(&[3.0, 4.0][..]));
+        assert_eq!(doc.get(0).unwrap().vector().unwrap(), vec![3.0, 4.0]);
+        assert!((doc.get(0).unwrap().vector_norm().unwrap() - 5.0).abs() < 1e-6);
+        assert_eq!(doc.vector().unwrap(), vec![1.5, 3.0]);
+        assert_eq!(doc.slice(0, 2).unwrap().tensor().unwrap().shape(), [2, 2]);
+
+        doc.extend_tensor(&Floats2d::from_vec(2, 1, vec![1.0, -1.0]).unwrap())
+            .unwrap();
+        assert_eq!(doc.tensor().shape(), [2, 3]);
+
+        // Static vocab vectors take priority over Doc::tensor.
+        vocab.set_vector_str("Colour", &[1.0, 0.0]).unwrap();
+        vocab.set_vector_str("cat", &[0.0, 1.0]).unwrap();
+        assert_eq!(doc.get(0).unwrap().vector().unwrap(), vec![1.0, 0.0]);
+        assert_eq!(doc.vector().unwrap(), vec![0.5, 0.5]);
+        assert_eq!(
+            doc.get(0).unwrap().similarity(doc.get(1).unwrap()).unwrap(),
+            0.0
+        );
+
+        // Lexeme vector, E010, E073, similarity.
+        let lex_colour = vocab.get_str("Colour").unwrap();
+        let lex_cat = vocab.get_str("cat").unwrap();
+        assert!(lex_colour.has_vector().unwrap());
+        assert_eq!(lex_colour.vector().unwrap(), vec![1.0, 0.0]);
+        assert_eq!(lex_colour.similarity(&lex_colour).unwrap(), 1.0);
+        assert_eq!(lex_colour.similarity(&lex_cat).unwrap(), 0.0);
+        assert_eq!(
+            lex_colour.set_vector(&[1.0, 2.0, 3.0]).unwrap_err().code(),
+            Some("E073")
+        );
+
+        let empty_vocab = Vocab::new();
+        let lex_empty = empty_vocab.get_str("x").unwrap();
+        assert_eq!(lex_empty.vector().unwrap_err().code(), Some("E010"));
 
         doc.token_mut(0).unwrap().set_norm_str("color").unwrap();
         assert_eq!(doc.get(0).unwrap().norm_().unwrap().as_ref(), "color");

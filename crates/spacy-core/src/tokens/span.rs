@@ -4,16 +4,20 @@ use std::fmt;
 use std::sync::Arc;
 
 use spacy_infra::error::{Result, SpacyError};
+use spacy_tensor::array::Floats2d;
 
+use crate::diag::emit_warning;
 use crate::structs::{ENT_IOB_BEGIN, ENT_IOB_INSIDE};
-use crate::tokens::doc::Doc;
+use crate::tokens::doc::{Doc, cosine_from_vectors_and_norms, l2_norm_f32, token_vector_attr};
 use crate::tokens::token::Token;
 use crate::tokens::underscore::{ExtensionSpec, ExtensionTarget, Underscore, UserDataKey};
 use crate::typedefs::HashId;
 use crate::vocab::Vocab;
 
 // DD:DQ-45 — Provide Copy Span<'a> slice view with zero-copy text slices and Result<Arc<str>> metadata.
-// DD:DQ-46 — Implement spaCy-compatible Span::root with cycle guard (E039) and O-4 vector placeholders.
+// DD:DQ-46 — Implement spaCy-compatible Span::root with cycle guard (E039).
+// DD:DQ-120 — Implement Span::tensor, vector, has_vector, vector_norm, and similarity.
+// DD:O-4 — Release O-4 vector placeholders on Span.
 // DD:DQ-51 — Expose Span::set_extension/has_extension/remove_extension delegating to Vocab.
 // DD:DQ-53 — Provide Span::ext() extension view.
 
@@ -524,27 +528,104 @@ impl<'a> Span<'a> {
         Ok(new_doc)
     }
 
-    /// Return whether this span has an associated word vector (always `false` prior to `O-4`).
-    // DD:O-4 — Word vectors and similarity remain deferred to the ML/tensor arc.
-    #[must_use]
-    pub const fn has_vector(&self) -> bool {
-        false
+    /// Return an owned slice of `Doc::tensor` covering `[self.start..self.end)` (or empty `(0, 0)`).
+    pub fn tensor(&self) -> Result<Floats2d> {
+        if self.doc.tensor().is_empty() {
+            Ok(Floats2d::empty())
+        } else {
+            self.doc.tensor().slice_rows(self.start, self.end)
+        }
     }
 
-    /// Return the L2 norm of this span's word vector (`0.0` prior to `O-4`).
+    /// Borrow the contiguous row slice of `Doc::tensor` covering `[self.start..self.end)`, if present.
     #[must_use]
-    pub const fn vector_norm(&self) -> f32 {
-        0.0
+    pub fn tensor_slice(&self) -> Option<&'a [f32]> {
+        if self.doc.tensor().is_empty() {
+            None
+        } else {
+            self.doc.tensor().rows_slice(self.start, self.end)
+        }
     }
 
-    /// Return this span's word vector (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
+    /// Return whether this span has an associated word vector or contextual tensor.
+    pub fn has_vector(&self) -> Result<bool> {
+        if self.doc.vocab().vectors_size()? > 0 {
+            for tok in self.iter() {
+                if tok.has_vector()? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        } else {
+            Ok(!self.doc.tensor().is_empty())
+        }
+    }
+
+    /// Return the L2 norm of this span's vector representation (`0.0` for empty/zero vectors).
+    pub fn vector_norm(&self) -> Result<f32> {
+        let vec = self.vector()?;
+        Ok(l2_norm_f32(&vec))
+    }
+
+    /// Return this span's mean semantic vector over its constituent tokens.
     pub fn vector(&self) -> Result<Vec<f32>> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        let width = self.doc.vocab().vectors_length()?;
+        if self.is_empty() {
+            return Ok(vec![0.0_f32; width]);
+        }
+        let mut iter = self.iter();
+        let Some(first) = iter.next() else {
+            return Ok(vec![0.0_f32; width]);
+        };
+        let first_vec = first.vector()?;
+        let mut sum: Vec<f64> = first_vec.iter().map(|&v| f64::from(v)).collect();
+        for tok in iter {
+            let tv = tok.vector()?;
+            for (dst, &src) in sum.iter_mut().zip(tv.iter()) {
+                *dst += f64::from(src);
+            }
+        }
+        let denom = self.len() as f64;
+        Ok(sum.into_iter().map(|v| (v / denom) as f32).collect())
     }
 
-    /// Compute semantic similarity with `other` (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
-    pub fn similarity(&self, _other: Span<'_>) -> Result<f64> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+    /// Compute semantic cosine similarity with `other` (`1.0` for identical token sequences, `0.0` on zero norm).
+    pub fn similarity(&self, other: Span<'_>) -> Result<f64> {
+        let (attr, n_keys_signed) = self
+            .doc
+            .vocab()
+            .with_vectors(|v| (v.attr(), v.n_keys_signed()))?;
+        if self.len() == other.len() {
+            let mut identical = true;
+            for offset in 0..self.len() {
+                let a = token_vector_attr(&self.doc.tokens_slice()[self.start + offset], attr);
+                let b = token_vector_attr(&other.doc.tokens_slice()[other.start + offset], attr);
+                if a != b {
+                    identical = false;
+                    break;
+                }
+            }
+            if identical {
+                return Ok(1.0);
+            }
+        }
+        if n_keys_signed == 0 {
+            emit_warning(
+                "W007",
+                "The model you're using has no word vectors loaded, so the result of the Span.similarity method will be based on the tagger, parser and NER, which may not give useful similarity judgements.",
+            );
+        }
+        let norm_a = self.vector_norm()?;
+        let norm_b = other.vector_norm()?;
+        if norm_a == 0.0 || norm_b == 0.0 {
+            if !self.has_vector()? || !other.has_vector()? {
+                emit_warning("W008", "Evaluating Span.similarity based on empty vectors.");
+            }
+            return Ok(0.0);
+        }
+        let vec_a = self.vector()?;
+        let vec_b = other.vector()?;
+        cosine_from_vectors_and_norms(&vec_a, norm_a, &vec_b, norm_b)
     }
 }
 

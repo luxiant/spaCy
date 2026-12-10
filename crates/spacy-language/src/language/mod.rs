@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use spacy_core::tokens::doc::Doc;
+use spacy_core::vectors::Vectors;
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue};
 use spacy_infra::error::{Result, SpacyError};
@@ -30,6 +31,7 @@ pub use pipe_iter::{PipeIter, PipeOptions, PipeTuplesIter};
 // DD:DQ-75 — Implement make_doc (E088), call, process_doc, error_handler, disable_pipes/enable_pipes, and panic-safe with_select_pipes.
 // DD:DQ-76 — Expose PipePosition/AddPipeOptions dynamic pipeline CRUD while keeping Layer 7 training methods out of Layer 4.
 // DD:DQ-79 — Synchronize Language.config and LanguageMeta automatically on every pipeline mutation and restore on scope exit.
+// DD:DQ-122 — Expose VectorsFactory wrapper for [nlp.vectors] registry resolution and live VectorsMetaInfo sync.
 
 /// Default maximum input character length (`1_000_000`) enforced by [`Language::make_doc`].
 pub const DEFAULT_MAX_LENGTH: usize = 1_000_000;
@@ -181,6 +183,35 @@ impl TokenizerFactory {
     /// Invoke the wrapped tokenizer constructor.
     pub fn call(&self, defaults: &LanguageDefaults, vocab: Arc<Vocab>) -> Result<Tokenizer> {
         (self.0)(defaults, vocab)
+    }
+}
+
+type VectorsFactoryFn = Arc<dyn Fn(&Arc<Vocab>) -> Result<Vectors> + Send + Sync>;
+
+/// Public newtype wrapper registered in `RegistryHub` under `"vectors"` for custom
+/// `[nlp.vectors]` `@vectors` resolution (`DQ-122`).
+#[derive(Clone)]
+pub struct VectorsFactory(VectorsFactoryFn);
+
+impl fmt::Debug for VectorsFactory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("VectorsFactory(<fn>)")
+    }
+}
+
+impl VectorsFactory {
+    /// Wrap a vectors constructor closure for `RegistryHub` registration.
+    #[must_use]
+    pub fn new<F>(func: F) -> Self
+    where
+        F: Fn(&Arc<Vocab>) -> Result<Vectors> + Send + Sync + 'static,
+    {
+        Self(Arc::new(func))
+    }
+
+    /// Invoke the wrapped vectors constructor.
+    pub fn call(&self, vocab: &Arc<Vocab>) -> Result<Vectors> {
+        (self.0)(vocab)
     }
 }
 
@@ -1271,7 +1302,10 @@ impl Language {
                 self.lang.clone()
             };
         }
-        self.meta.vectors = VectorsMetaInfo::from_vocab(&self.vocab);
+        match VectorsMetaInfo::from_vocab(&self.vocab) {
+            Ok(info) => self.meta.vectors = info,
+            Err(err) => emit_debug("language.sync_meta", &err.to_string()),
+        }
         self.meta.labels = self.pipe_labels();
         self.meta.pipeline = self.pipe_names().into_iter().map(str::to_string).collect();
         self.meta.components = self
@@ -1821,21 +1855,130 @@ factory = "fn_mark"
         assert_eq!(doc.cats().get("TOPIC_A"), Some(&0.9));
         assert!(!doc.cats().contains_key("FN_RAN"));
 
-        // Non-empty / custom [nlp.vectors] returns O-4 unimplemented error.
-        let vec_cfg = Config::from_str(
+        // [nlp.vectors] built-in spacy.Vectors.v1 with name/shape/mode and custom VectorsFactory.
+        let builtin_vec_cfg = Config::from_str(
             r#"
 [nlp]
 lang = "xx"
 
 [nlp.vectors]
-@vectors = "spacy.FloretVectors.v1"
+@vectors = "spacy.Vectors.v1"
+name = "xx_custom_vecs"
+shape = [4, 3]
+"#,
+        )
+        .unwrap();
+        let vec_nlp = Language::from_config(&builtin_vec_cfg).unwrap();
+        assert_eq!(
+            vec_nlp.meta().vectors.name.as_deref(),
+            Some("xx_custom_vecs")
+        );
+        assert_eq!(vec_nlp.meta().vectors.vectors, 4);
+        assert_eq!(vec_nlp.meta().vectors.width, 3);
+        assert_eq!(vec_nlp.meta().vectors.keys, 0);
+        assert_eq!(vec_nlp.meta().vectors.mode, "default");
+
+        let floret_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+
+[nlp.vectors]
+@vectors = "spacy.Vectors.v1"
+mode = "floret"
+name = "xx_floret"
+shape = [8, 4]
+minn = 3
+maxn = 5
+hash_count = 2
+"#,
+        )
+        .unwrap();
+        let floret_nlp = Language::from_config(&floret_cfg).unwrap();
+        assert_eq!(floret_nlp.meta().vectors.mode, "floret");
+        assert_eq!(floret_nlp.meta().vectors.vectors, 8);
+        assert_eq!(floret_nlp.meta().vectors.width, 4);
+        assert_eq!(floret_nlp.meta().vectors.keys, 0);
+        assert_eq!(floret_nlp.meta().vectors.name.as_deref(), Some("xx_floret"));
+
+        // Unregistered custom @vectors returns Registry error.
+        let custom_vec_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+
+[nlp.vectors]
+@vectors = "custom.Vectors.v1"
 "#,
         )
         .unwrap();
         assert!(matches!(
-            Language::from_config(&vec_cfg),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            Language::from_config(&custom_vec_cfg),
+            Err(SpacyError::Registry(_))
         ));
+
+        // Registered custom VectorsFactory resolves via RegistryHub "vectors" namespace.
+        hub.register("vectors", "custom.Vectors.v1", move |_cfg| {
+            Ok(Box::new(VectorsFactory::new(|_vocab| {
+                let mut v = Vectors::with_shape(2, 3)?;
+                v.set_name(Some(String::from("factory_vecs")));
+                v.add(spacy_core::strings::hash_string("cat"), &[1.0, 2.0, 3.0])?;
+                Ok(v)
+            })) as Box<dyn Any + Send + Sync>)
+        })
+        .unwrap();
+        let custom_nlp = Language::from_config_with_options(
+            &custom_vec_cfg,
+            FromConfigOptions {
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            custom_nlp.meta().vectors.name.as_deref(),
+            Some("factory_vecs")
+        );
+        assert_eq!(custom_nlp.meta().vectors.vectors, 2);
+        assert_eq!(custom_nlp.meta().vectors.keys, 1);
+        assert_eq!(custom_nlp.meta().vectors.width, 3);
+        assert_eq!(
+            custom_nlp.vocab().get_vector_str("cat").unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+
+        // Non-empty vocab.vectors roundtrips through to_bytes/from_bytes and to_disk/from_disk/load_from_disk.
+        let vec_bytes = custom_nlp.to_bytes(&[]).unwrap();
+        let mut bytes_restored = Language::new(&XxLanguage.defaults()).unwrap();
+        bytes_restored.from_bytes(&vec_bytes, &[]).unwrap();
+        assert_eq!(
+            bytes_restored.vocab().get_vector_str("cat").unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+        assert_eq!(bytes_restored.meta().vectors.vectors, 2);
+        assert_eq!(bytes_restored.meta().vectors.keys, 1);
+
+        let vec_dir = temp_dir("vectors_roundtrip");
+        let mut disk_src = Language::from_config(&builtin_vec_cfg).unwrap();
+        disk_src
+            .vocab()
+            .set_vector_str("dog", &[4.0, 5.0, 6.0])
+            .unwrap();
+        disk_src.sync_meta_dynamic_fields();
+        disk_src.to_disk(&vec_dir, &[]).unwrap();
+
+        let loaded_disk = Language::load_from_disk(&vec_dir, FromConfigOptions::new()).unwrap();
+        assert_eq!(
+            loaded_disk.vocab().get_vector_str("dog").unwrap(),
+            vec![4.0, 5.0, 6.0]
+        );
+        assert_eq!(
+            loaded_disk.meta().vectors.name.as_deref(),
+            Some("xx_custom_vecs")
+        );
+        assert_eq!(loaded_disk.meta().vectors.vectors, 4);
+        assert_eq!(loaded_disk.meta().vectors.keys, 1);
+        let _ = std::fs::remove_dir_all(&vec_dir);
 
         // enable/disable conflict -> E1042.
         assert_eq!(

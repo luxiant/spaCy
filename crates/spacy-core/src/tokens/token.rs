@@ -6,6 +6,7 @@ use std::sync::Arc;
 use spacy_infra::error::{Result, SpacyError};
 
 use crate::attrs::AttrId;
+use crate::diag::emit_warning;
 use crate::lexeme::Lexeme;
 use crate::parts_of_speech::Pos;
 use crate::structs::{
@@ -13,7 +14,7 @@ use crate::structs::{
     sent_start_to_option, validate_ent_iob,
 };
 use crate::symbols;
-use crate::tokens::doc::Doc;
+use crate::tokens::doc::{Doc, cosine_from_vectors_and_norms, l2_norm_f32, token_vector_attr};
 use crate::tokens::morphanalysis::MorphAnalysis;
 use crate::tokens::span::Span;
 use crate::tokens::underscore::{ExtensionSpec, ExtensionTarget, Underscore, UnderscoreMut};
@@ -22,7 +23,9 @@ use crate::vocab::Vocab;
 
 // DD:DQ-43 — Read lexical attributes in O(1) directly from TokenData's embedded LexemeData snapshot.
 // DD:DQ-45 — Provide Copy Token<'a> read view and TokenMut<'a> single-token mutator view.
-// DD:DQ-46 — Implement cycle-safe dependency traversal, MorphAnalysis access, and O-4 vector placeholders.
+// DD:DQ-46 — Implement cycle-safe dependency traversal and MorphAnalysis access.
+// DD:DQ-120 — Implement Token::tensor, vector, has_vector, vector_norm, and similarity.
+// DD:O-4 — Release O-4 vector placeholders on Token.
 // DD:DQ-51 — Expose Token::set_extension/has_extension/remove_extension delegating to Vocab.
 // DD:DQ-53 — Provide Token::ext() and TokenMut::ext_mut() extension views.
 
@@ -608,27 +611,82 @@ impl<'a> Token<'a> {
         descendant.ancestors().iter().any(|anc| anc.i == self.i)
     }
 
-    /// Return whether this token has an associated word vector (always `false` prior to `O-4`).
-    // DD:O-4 — Word vectors and similarity remain deferred to the ML/tensor arc.
+    /// Borrow this token's contextual tensor row from `Doc::tensor`, if present.
     #[must_use]
-    pub const fn has_vector(&self) -> bool {
-        false
+    pub fn tensor(&self) -> Option<&'a [f32]> {
+        if self.doc.tensor().is_empty() {
+            None
+        } else {
+            self.doc.tensor().row(self.i)
+        }
     }
 
-    /// Return the L2 norm of this token's word vector (`0.0` prior to `O-4`).
-    #[must_use]
-    pub const fn vector_norm(&self) -> f32 {
-        0.0
+    /// Return whether this token has an associated word vector or contextual tensor row.
+    pub fn has_vector(&self) -> Result<bool> {
+        let vocab = self.doc.vocab();
+        if vocab.vectors_size()? == 0 && !self.doc.tensor().is_empty() {
+            return Ok(true);
+        }
+        let attr = vocab.with_vectors(|v| v.attr())?;
+        let key = token_vector_attr(&self.doc.tokens_slice()[self.i], attr);
+        vocab.has_vector(key)
     }
 
-    /// Return this token's word vector (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
+    /// Return the L2 norm of this token's vector representation (`0.0` for empty/zero vectors).
+    pub fn vector_norm(&self) -> Result<f32> {
+        let vec = self.vector()?;
+        Ok(l2_norm_f32(&vec))
+    }
+
+    /// Return this token's vector (static vocab vector takes priority; falls back to `Doc::tensor[i]`).
     pub fn vector(&self) -> Result<Vec<f32>> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        let vocab = self.doc.vocab();
+        if vocab.vectors_size()? == 0 && !self.doc.tensor().is_empty() {
+            let row = self.doc.tensor().row(self.i).ok_or_else(|| {
+                SpacyError::Tensor(format!(
+                    "token index {} out of bounds for Doc::tensor with {} rows",
+                    self.i,
+                    self.doc.tensor().nrows()
+                ))
+            })?;
+            return Ok(row.to_vec());
+        }
+        let attr = vocab.with_vectors(|v| v.attr())?;
+        let key = token_vector_attr(&self.doc.tokens_slice()[self.i], attr);
+        vocab.get_vector(key)
     }
 
-    /// Compute semantic similarity with `other` (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
-    pub fn similarity(&self, _other: Token<'_>) -> Result<f64> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+    /// Compute semantic cosine similarity with `other` (`1.0` for identical attribute hash, `0.0` on zero norm).
+    pub fn similarity(&self, other: Token<'_>) -> Result<f64> {
+        let (attr, n_keys_signed) = self
+            .doc
+            .vocab()
+            .with_vectors(|v| (v.attr(), v.n_keys_signed()))?;
+        if token_vector_attr(&self.doc.tokens_slice()[self.i], attr)
+            == token_vector_attr(&other.doc.tokens_slice()[other.i], attr)
+        {
+            return Ok(1.0);
+        }
+        if n_keys_signed == 0 {
+            emit_warning(
+                "W007",
+                "The model you're using has no word vectors loaded, so the result of the Token.similarity method will be based on the tagger, parser and NER, which may not give useful similarity judgements.",
+            );
+        }
+        let norm_a = self.vector_norm()?;
+        let norm_b = other.vector_norm()?;
+        if norm_a == 0.0 || norm_b == 0.0 {
+            if !self.has_vector()? || !other.has_vector()? {
+                emit_warning(
+                    "W008",
+                    "Evaluating Token.similarity based on empty vectors.",
+                );
+            }
+            return Ok(0.0);
+        }
+        let vec_a = self.vector()?;
+        let vec_b = other.vector()?;
+        cosine_from_vectors_and_norms(&vec_a, norm_a, &vec_b, norm_b)
     }
 }
 

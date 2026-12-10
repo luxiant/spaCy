@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     ".",
     "crates/spacy-infra",
+    "crates/spacy-tensor",
     "crates/spacy-core",
     "crates/spacy-language",
     "crates/spacy-rules",
@@ -23,7 +24,9 @@ serde-saphyr = "3.0"
 flate2 = "1.1"
 tracing = "0.1"
 fancy-regex = "0.21"
+faer = { version = "0.24", default-features = false, features = ["std"] }
 spacy-infra = { path = "crates/spacy-infra" }
+spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-core = { path = "crates/spacy-core" }
 spacy-language = { path = "crates/spacy-language" }
 spacy-rules = { path = "crates/spacy-rules" }
@@ -36,6 +39,7 @@ license.workspace = true
 
 [dependencies]
 spacy-infra = { workspace = true }
+spacy-tensor = { workspace = true }
 spacy-core = { workspace = true }
 spacy-language = { workspace = true }
 spacy-rules = { workspace = true }

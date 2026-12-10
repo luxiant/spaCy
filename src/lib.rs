@@ -17,13 +17,15 @@
 // DD:DQ-85 — Re-export spacy-rules Layer 5 modules and core types through the top-level facade.
 // DD:DQ-96 — Switch spacy::util facade source to spacy_rules::util preserving spacy_language::util and spacy_core::util compatibility.
 // DD:DQ-110 — Unify spacy facade pipeline, lang, lookups, util, and top-level assembly entry points onto spacy-rules while keeping spacy::load omitted.
+// DD:DQ-112 — Re-export spacy_tensor as spacy::tensor and core tensor/vector convenience symbols through the top-level facade.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
-    ExtensionRegistry, ExtensionSpec, ExtensionTarget, HashId, LexAttrGetters, Lexeme, LexemeData,
-    LookupKey, LookupValue, Lookups, MorphAnalysis, Morphology, OOV_RANK, Pos, Retokenizer,
-    SetEntsDefault, Span, SpanGroup, SpanRecord, SplitHead, StringStore, SymbolId, Table, Token,
-    TokenAttrValue, TokenData, TokenMut, Underscore, UnderscoreMut, UserDataKey, Vectors, Vocab,
+    ExtensionRegistry, ExtensionSpec, ExtensionTarget, FloretConfig, HashId, LexAttrGetters,
+    Lexeme, LexemeData, LookupKey, LookupValue, Lookups, MorphAnalysis, Morphology,
+    MostSimilarResult, OOV_RANK, Pos, Retokenizer, SetEntsDefault, Span, SpanGroup, SpanRecord,
+    SplitHead, StringStore, SymbolId, Table, Token, TokenAttrValue, TokenData, TokenMut,
+    Underscore, UnderscoreMut, UserDataKey, Vectors, VectorsFindResult, VectorsMode, Vocab,
     VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, morphology,
     parts_of_speech, strings, structs, symbols, tokens, typedefs, vectors, vocab,
 };
@@ -39,7 +41,8 @@ pub use spacy_language::{
     FactoryMeta, FactoryRegistry, FindIterMatcher, FromConfigOptions, FunctionPipe, Language,
     LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry, LanguageSpec, Pipe,
     PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher, SpecialCaseToken,
-    Tokenizer, TokenizerFactory, XxLanguage, defaults, language, pipe_analysis, tokenizer,
+    Tokenizer, TokenizerFactory, VectorsFactory, VectorsMetaInfo, XxLanguage, defaults, language,
+    pipe_analysis, tokenizer,
 };
 pub use spacy_rules::{
     AttrMatcher, AttributeRuler, AttributeRulerRule, Candidate, CompareOp, CompiledRegex,
@@ -58,6 +61,8 @@ pub use spacy_rules::{
     merge_entities, merge_subtokens, pipeline, register_builtin_factories,
     register_builtin_languages, resolve_lang_alias, util, validate_lemmatizer_lookups,
 };
+pub use spacy_tensor as tensor;
+pub use spacy_tensor::{CpuOps, Floats1d, Floats2d, Ops, Padded, Ragged};
 
 #[cfg(test)]
 mod tests {
@@ -144,13 +149,19 @@ mod tests {
             Some(&LookupValue::String(String::from("color")))
         );
 
-        let mut vecs = Vectors::new();
-        assert!(vecs.is_empty());
-        assert_eq!(vecs.shape(), (0, 0));
-        assert!(matches!(
-            vecs.add(id, &[0.1, 0.2]),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        let empty_vecs = Vectors::new();
+        assert!(empty_vecs.is_empty());
+        assert_eq!(empty_vecs.shape(), (0, 0));
+
+        let mut vecs = Vectors::with_shape(1, 2).unwrap();
+        vecs.add(id, &[0.1, 0.2]).unwrap();
+        assert_eq!(vecs.get(id).unwrap(), vec![0.1, 0.2]);
+        assert_eq!(
+            vecs.add(hash_string("overflow"), &[0.3, 0.4])
+                .unwrap_err()
+                .code(),
+            Some("E060")
+        );
 
         let domain_err = SpacyError::domain("E018", "missing hash");
         assert_eq!(domain_err.code(), Some("E018"));
@@ -773,14 +784,10 @@ factory = "require_cats_and_tag"
             vec![DepMatch::new(dep_id, vec![2, 1, 3, 6, 5])]
         );
 
-        // 5. InMemoryLookupKB + Candidate + O-4 boundary + disk round-trip + multithreaded concurrency
-        assert!(matches!(
-            InMemoryLookupKB::new(Arc::clone(&vocab), 128),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 0).unwrap();
-        kb.add_entity("Q312", 120.5, &[]).unwrap();
-        kb.add_entity("Q60", 980.0, &[]).unwrap();
+        // 5. InMemoryLookupKB + Candidate + entity vectors + disk round-trip + multithreaded concurrency
+        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 2).unwrap();
+        kb.add_entity("Q312", 120.5, &[0.25, 0.75]).unwrap();
+        kb.add_entity("Q60", 980.0, &[1.0, 2.0]).unwrap();
         kb.add_alias("Apple Inc", &["Q312"], &[0.95]).unwrap();
         kb.add_alias("New York City", &["Q60"], &[1.0]).unwrap();
 
@@ -796,6 +803,8 @@ factory = "require_cats_and_tag"
         let fresh_vocab = Arc::new(Vocab::new());
         let mut reloaded_kb = InMemoryLookupKB::new(Arc::clone(&fresh_vocab), 0).unwrap();
         reloaded_kb.from_disk(&dir, &[]).unwrap();
+        assert_eq!(reloaded_kb.entity_vector_length(), 2);
+        assert_eq!(reloaded_kb.get_vector("Q60").unwrap(), vec![1.0, 2.0]);
         let _ = std::fs::remove_dir_all(&dir);
 
         let shared_matcher = Arc::new(restored_matcher);
@@ -819,10 +828,7 @@ factory = "require_cats_and_tag"
                 let cands = k.get_candidates(sp).unwrap();
                 assert_eq!(cands.len(), 1);
                 assert_eq!(cands[0].entity_().unwrap().as_ref(), "Q60");
-                assert!(matches!(
-                    cands[0].entity_vector(),
-                    Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-                ));
+                assert_eq!(cands[0].entity_vector().unwrap(), vec![1.0, 2.0]);
             }));
         }
         for h in handles {
@@ -1213,7 +1219,7 @@ factory = "merge_entities"
     }
 
     #[test]
-    fn e2e_rules_entity_ruler_kb_candidates_and_o4_boundary() {
+    fn e2e_rules_entity_ruler_kb_candidates_and_entity_vectors() {
         use std::sync::Arc;
 
         let mut nlp = crate::blank("en").unwrap();
@@ -1236,27 +1242,201 @@ factory = "merge_entities"
         let ents = doc.ents();
         assert_eq!(ents.len(), 2);
 
-        let mut kb = crate::InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 0).unwrap();
-        kb.add_entity("Q312", 500.0, &[]).unwrap();
-        kb.add_entity("Q60", 900.0, &[]).unwrap();
+        let mut kb = crate::InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 3).unwrap();
+        kb.add_entity("Q312", 500.0, &[1.0, 0.5, 0.25]).unwrap();
+        kb.add_entity("Q60", 900.0, &[0.0, 2.0, 4.0]).unwrap();
         kb.add_alias("Apple Inc.", &["Q312"], &[0.9]).unwrap();
         kb.add_alias("New York City", &["Q60"], &[0.95]).unwrap();
 
         let org_cands = kb.get_candidates(ents[0]).unwrap();
         assert_eq!(org_cands.len(), 1);
         assert_eq!(org_cands[0].entity_().unwrap().as_ref(), "Q312");
-        assert!(matches!(
-            org_cands[0].entity_vector(),
-            Err(crate::SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        assert_eq!(org_cands[0].entity_vector().unwrap(), vec![1.0, 0.5, 0.25]);
 
         let gpe_cands = kb.get_candidates(ents[1]).unwrap();
         assert_eq!(gpe_cands.len(), 1);
         assert_eq!(gpe_cands[0].entity_().unwrap().as_ref(), "Q60");
+        assert_eq!(gpe_cands[0].entity_vector().unwrap(), vec![0.0, 2.0, 4.0]);
 
-        assert!(matches!(
-            crate::InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 64),
-            Err(crate::SpacyError::Unimplemented { deferred_id: "O-4" })
+        assert_eq!(kb.get_vector("UNKNOWN").unwrap(), vec![0.0, 0.0, 0.0]);
+        assert_eq!(
+            kb.add_entity("BAD", 1.0, &[1.0]).unwrap_err().code(),
+            Some("E141")
+        );
+    }
+
+    #[test]
+    fn e2e_ml_1_tensor_vectors_doc_similarity_language_and_kb() {
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static ML1_SEQ: AtomicU64 = AtomicU64::new(0);
+
+        // 1. spacy::tensor primitives, CpuOps::new() vs deterministic() parity, msgpack_numpy, .npy
+        let a = Floats2d::from_vec(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        let b = Floats2d::from_vec(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap();
+        let fast = CpuOps::new();
+        let det = CpuOps::deterministic();
+        let c_fast = fast.gemm(&a, &b, false, false).unwrap();
+        let c_det = det.gemm(&a, &b, false, false).unwrap();
+        assert!(
+            tensor::parity::allclose_f32(
+                c_fast.as_slice(),
+                c_det.as_slice(),
+                tensor::parity::FloatTolerance::strict(),
+            )
+            .unwrap()
+        );
+
+        let v1 = Floats1d::from_vec(vec![3.0, 4.0]);
+        assert!((fast.dot(v1.as_slice(), v1.as_slice()).unwrap() - 25.0).abs() < 1e-6);
+        let ragged = Ragged::new(a.clone(), tensor::Ints1d::from_vec(vec![1, 1])).unwrap();
+        assert_eq!(ragged.lengths.as_slice(), &[1, 1]);
+        let padded = Padded::new(
+            tensor::Floats3d::from_vec(2, 1, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
+            tensor::Ints1d::from_vec(vec![1, 1]),
+            tensor::Ints1d::from_vec(vec![2]),
+            tensor::Ints1d::from_vec(vec![0]),
+        )
+        .unwrap();
+        assert_eq!(padded.data.shape(), [2, 1, 2]);
+
+        let mp_bytes = tensor::msgpack_numpy::dumps_floats2d(&a).unwrap();
+        assert_eq!(tensor::msgpack_numpy::loads_floats2d(&mp_bytes).unwrap(), a);
+        let npy_bytes = tensor::npy::write_floats2d_npy(&a).unwrap();
+        assert_eq!(tensor::npy::read_floats2d_npy(&npy_bytes).unwrap(), a);
+
+        let tensor_err = SpacyError::Tensor(String::from("shape mismatch"));
+        assert_eq!(tensor_err.to_string(), "tensor error: shape mismatch");
+
+        // 2. Language [nlp.vectors], VectorsMode::Default + Floret, most_similar, and disk .npy roundtrip
+        let cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "en"
+
+[nlp.vectors]
+@vectors = "spacy.Vectors.v1"
+name = "en_ml1_vecs"
+shape = [4, 3]
+"#,
+        )
+        .unwrap();
+        let nlp = from_config(&cfg).unwrap();
+        nlp.vocab()
+            .set_vector_str("king", &[1.0, 0.0, 0.0])
+            .unwrap();
+        nlp.vocab()
+            .set_vector_str("queen", &[0.8, 0.6, 0.0])
+            .unwrap();
+        nlp.vocab()
+            .set_vector_str("apple", &[0.0, 0.0, 1.0])
+            .unwrap();
+
+        // Check Lexeme similarity and Doc/Token/Span static vector similarity
+        let lex_king = nlp.vocab().get_str("king").unwrap();
+        let lex_queen = nlp.vocab().get_str("queen").unwrap();
+        assert!(lex_king.has_vector().unwrap());
+        assert!((lex_king.similarity(&lex_queen).unwrap() - 0.8).abs() < 1e-6);
+
+        let mut doc1 = nlp.call("king queen").unwrap();
+        let doc2 = nlp.call("king apple").unwrap();
+        assert!(doc1.has_vector().unwrap());
+        assert!(
+            doc1.get(0)
+                .unwrap()
+                .similarity(doc1.get(0).unwrap())
+                .unwrap()
+                == 1.0
+        );
+        assert!(
+            (doc1
+                .get(0)
+                .unwrap()
+                .similarity(doc1.get(1).unwrap())
+                .unwrap()
+                - 0.8)
+                .abs()
+                < 1e-6
+        );
+        assert!(doc1.similarity(&doc2).unwrap() > 0.0);
+
+        // Attach Doc.tensor, retokenize (merge), and roundtrip Doc & DocBin
+        let tensor_in = Floats2d::from_vec(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        doc1.set_tensor(tensor_in).unwrap();
+        assert_eq!(doc1.tensor().shape(), [2, 2]);
+        assert_eq!(doc1.get(1).unwrap().tensor(), Some(&[3.0_f32, 4.0][..]));
+
+        let mut doc_bin = DocBin::new();
+        doc_bin.add(&doc1).unwrap();
+        doc_bin.add(&doc2).unwrap();
+        let bin_bytes = doc_bin.to_bytes().unwrap();
+        let restored_bin = DocBin::from_bytes(&bin_bytes).unwrap();
+        let restored_docs = restored_bin.get_docs(Arc::clone(nlp.vocab())).unwrap();
+        assert_eq!(restored_docs[0].tensor().shape(), [2, 2]);
+        assert!(restored_docs[1].tensor().is_empty());
+
+        doc1.retokenize(|rt| {
+            rt.merge(0..2, BTreeMap::new());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(doc1.len(), 1);
+        assert_eq!(doc1.tensor().shape(), [1, 2]);
+        assert_eq!(doc1.get(0).unwrap().tensor(), Some(&[3.0_f32, 4.0][..]));
+        assert!(nlp.vocab().has_vector_str("king queen").unwrap());
+
+        // Language to_disk + load_from_disk persists vocab/vectors (.npy) and meta.vectors
+        let dir = std::env::temp_dir().join(format!(
+            "spacy_facade_ml1_{}_{}",
+            std::process::id(),
+            ML1_SEQ.fetch_add(1, Ordering::Relaxed)
         ));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        nlp.to_disk(&dir, &[]).unwrap();
+        assert!(dir.join("vocab").join("vectors").is_file());
+        let loaded = load_from_disk(&dir).unwrap();
+        assert_eq!(
+            loaded.vocab().get_vector_str("king").unwrap(),
+            vec![1.0, 0.0, 0.0]
+        );
+        assert_eq!(loaded.meta().vectors.name.as_deref(), Some("en_ml1_vecs"));
+        assert_eq!(loaded.meta().vectors.vectors, 4);
+        assert_eq!(loaded.meta().vectors.width, 3);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Floret mode via Vectors::new_floret
+        let floret_data =
+            Floats2d::from_vec(4, 2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0]).unwrap();
+        let floret = Vectors::new_floret(
+            Some(floret_data),
+            None,
+            FloretConfig {
+                minn: 3,
+                maxn: 4,
+                hash_count: 2,
+                hash_seed: 0,
+                bow: String::from("<"),
+                eow: String::from(">"),
+            },
+            Some(String::from("floret_test")),
+            AttrId::Orth,
+        )
+        .unwrap();
+        assert_eq!(floret.mode(), VectorsMode::Floret);
+        assert_eq!(floret.n_keys(), 0);
+        assert_eq!(floret.n_keys_signed(), -1);
+        assert_eq!(floret.get_floret_str("hello").unwrap().len(), 2);
+
+        // InMemoryLookupKB matrix + remove_entity consistency
+        let mut kb = InMemoryLookupKB::new(Arc::clone(loaded.vocab()), 2).unwrap();
+        kb.add_entity("Q1", 10.0, &[1.0, 2.0]).unwrap();
+        kb.add_entity("Q2", 20.0, &[3.0, 4.0]).unwrap();
+        kb.remove_entity("Q1").unwrap();
+        assert_eq!(kb.entity_vectors_matrix().shape(), [1, 2]);
+        assert_eq!(kb.get_vector("Q2").unwrap(), vec![3.0, 4.0]);
     }
 }

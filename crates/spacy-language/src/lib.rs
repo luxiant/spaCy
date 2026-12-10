@@ -40,7 +40,7 @@ pub use lang::{LanguageRegistry, XxLanguage, builtin_language_spec};
 pub use language::{
     AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, DEFAULT_MAX_LENGTH, ErrorHandler,
     FromConfigOptions, Language, LanguageCallback, LanguageMeta, PipeIter, PipeOptions,
-    PipePosition, PipeTarget, PipeTuplesIter, TokenizerFactory, VectorsMetaInfo,
+    PipePosition, PipeTarget, PipeTuplesIter, TokenizerFactory, VectorsFactory, VectorsMetaInfo,
 };
 pub use pipe_analysis::{
     AttrAnalysis, DOC_ATTRS, PipeAnalysisReport, PipeSummary, TOKEN_ATTRS, analyze_pipes,

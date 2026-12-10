@@ -27,7 +27,7 @@ use crate::vectors::Vectors;
 // DD:DQ-35 — Expose snapshot Lexeme queries and explicit Vocab mutation methods.
 // DD:DQ-36 — Allow injecting custom LexAttrGetters and stop words into Vocab.
 // DD:DQ-39 — Separate RwLock domains in Vocab and forbid nested lock acquisition on cache miss.
-// DD:DQ-40 — Hold empty-state Vectors placeholder on Vocab with O-4 error boundaries.
+// DD:DQ-119 — Guard dense Vectors behind an independent RwLock<Vectors> on Vocab without nested locks.
 // DD:DQ-41 — Delegate Vocab exclude-filtered serialization to spacy_core::util helpers.
 // DD:DQ-51 — Embed independent RwLock<ExtensionRegistry> lock domain inside Vocab.
 
@@ -69,8 +69,10 @@ pub struct VocabOptions {
     pub oov_prob: f32,
     /// Language code string (for example `"en"` or `""`).
     pub lang: String,
-    /// Optional name for the placeholder [`Vectors`] table.
+    /// Optional name for the default [`Vectors`] table when `vectors` is `None`.
     pub vectors_name: Option<String>,
+    /// Optional pre-constructed [`Vectors`] table (takes precedence over `vectors_name`).
+    pub vectors: Option<Vectors>,
 }
 
 impl Default for VocabOptions {
@@ -84,6 +86,7 @@ impl Default for VocabOptions {
             oov_prob: DEFAULT_OOV_PROB,
             lang: String::new(),
             vectors_name: None,
+            vectors: None,
         }
     }
 }
@@ -109,7 +112,7 @@ pub struct Vocab {
     lex_attr_getters: LexAttrGetters,
     stop_words: RwLock<BTreeSet<String>>,
     extensions: RwLock<ExtensionRegistry>,
-    vectors: Vectors,
+    vectors: Arc<RwLock<Vectors>>,
     writing_system: WritingSystem,
     oov_prob: f32,
     lang: String,
@@ -149,9 +152,10 @@ impl Vocab {
             .into_iter()
             .map(|w| w.to_lowercase())
             .collect();
-        let vectors = match options.vectors_name {
-            Some(name) => Vectors::with_name(name),
-            None => Vectors::new(),
+        let vectors = match (options.vectors, options.vectors_name) {
+            (Some(v), _) => v,
+            (None, Some(name)) => Vectors::with_name(name),
+            (None, None) => Vectors::new(),
         };
 
         Self {
@@ -162,7 +166,7 @@ impl Vocab {
             lex_attr_getters,
             stop_words: RwLock::new(normalized_stops),
             extensions: RwLock::new(ExtensionRegistry::new()),
-            vectors,
+            vectors: Arc::new(RwLock::new(vectors)),
             writing_system: options.writing_system,
             oov_prob: options.oov_prob,
             lang: options.lang,
@@ -215,6 +219,18 @@ impl Vocab {
         self.extensions
             .write()
             .map_err(|_| SpacyError::Internal(String::from("Vocab extensions write lock poisoned")))
+    }
+
+    fn read_vectors(&self) -> Result<RwLockReadGuard<'_, Vectors>> {
+        self.vectors
+            .read()
+            .map_err(|_| SpacyError::Internal(String::from("Vocab vectors read lock poisoned")))
+    }
+
+    fn write_vectors(&self) -> Result<RwLockWriteGuard<'_, Vectors>> {
+        self.vectors
+            .write()
+            .map_err(|_| SpacyError::Internal(String::from("Vocab vectors write lock poisoned")))
     }
 
     /// Register a custom extension attribute for `target` under this vocabulary's registry.
@@ -340,10 +356,175 @@ impl Vocab {
         Ok(f(&mut guard))
     }
 
-    /// Return a reference to the placeholder [`Vectors`] container.
-    #[must_use]
-    pub const fn vectors(&self) -> &Vectors {
-        &self.vectors
+    /// Borrow the [`Vectors`] table under a shared read lock for the duration of `f`.
+    pub fn with_vectors<R>(&self, f: impl FnOnce(&Vectors) -> R) -> Result<R> {
+        let guard = self.read_vectors()?;
+        Ok(f(&guard))
+    }
+
+    /// Borrow the [`Vectors`] table under an exclusive write lock for the duration of `f`.
+    pub fn with_vectors_mut<R>(&self, f: impl FnOnce(&mut Vectors) -> R) -> Result<R> {
+        let mut guard = self.write_vectors()?;
+        Ok(f(&mut guard))
+    }
+
+    /// Replace the vocabulary's [`Vectors`] table atomically under its independent write lock.
+    pub fn set_vectors(&self, vectors: Vectors) -> Result<()> {
+        let mut guard = self.write_vectors()?;
+        *guard = vectors;
+        Ok(())
+    }
+
+    /// Return the vector dimensionality (`vectors.width()`).
+    pub fn vectors_length(&self) -> Result<usize> {
+        let guard = self.read_vectors()?;
+        Ok(guard.width())
+    }
+
+    /// Return total scalar element count in the vector table (`vectors.size()`).
+    pub fn vectors_size(&self) -> Result<usize> {
+        let guard = self.read_vectors()?;
+        Ok(guard.size())
+    }
+
+    /// Reset the vector table to a fresh zero-filled `Default`-mode table of shape `(rows, width)`.
+    pub fn reset_vectors(&self, rows: usize, width: usize) -> Result<()> {
+        let fresh = Vectors::with_shape(rows, width)?;
+        self.set_vectors(fresh)
+    }
+
+    /// Check whether `orth_id` has an entry in the vocabulary's vector table.
+    pub fn has_vector(&self, orth_id: HashId) -> Result<bool> {
+        let (mode, attr) = {
+            let guard = self.read_vectors()?;
+            (guard.mode(), guard.attr())
+        };
+        if mode == crate::vectors::VectorsMode::Floret {
+            return Ok(true);
+        }
+        let lookup_key = self.resolve_vector_attr_key(orth_id, attr)?;
+        let guard = self.read_vectors()?;
+        Ok(guard.contains_key(lookup_key))
+    }
+
+    /// Check whether string `word` has an entry in the vocabulary's vector table.
+    pub fn has_vector_str(&self, word: &str) -> Result<bool> {
+        let orth_id = self.strings.as_int(word);
+        self.has_vector(orth_id)
+    }
+
+    /// Retrieve the vector for `orth_id`, returning a zero vector of length `vectors_length()` if OOV.
+    pub fn get_vector(&self, orth_id: HashId) -> Result<Vec<f32>> {
+        let (mode, attr, width) = {
+            let guard = self.read_vectors()?;
+            (guard.mode(), guard.attr(), guard.width())
+        };
+        let lookup_key = self.resolve_vector_attr_key(orth_id, attr)?;
+        if mode == crate::vectors::VectorsMode::Floret {
+            if lookup_key == 0 {
+                return Ok(vec![0.0_f32; width]);
+            }
+            let text = match self.strings.get(lookup_key) {
+                Ok(s) => s,
+                Err(_) => return Ok(vec![0.0_f32; width]),
+            };
+            let guard = self.read_vectors()?;
+            return guard.get_floret_str(&text);
+        }
+        let guard = self.read_vectors()?;
+        match guard.get(lookup_key) {
+            Ok(slice) => Ok(slice.to_vec()),
+            Err(_) => Ok(vec![0.0_f32; guard.width()]),
+        }
+    }
+
+    /// Retrieve the vector for string `word`, returning a zero vector of length `vectors_length()` if OOV.
+    pub fn get_vector_str(&self, word: &str) -> Result<Vec<f32>> {
+        if word.is_empty() {
+            return Ok(vec![0.0_f32; self.vectors_length()?]);
+        }
+        let (mode, attr) = {
+            let guard = self.read_vectors()?;
+            (guard.mode(), guard.attr())
+        };
+        if mode == crate::vectors::VectorsMode::Floret && attr == AttrId::Orth {
+            let guard = self.read_vectors()?;
+            return guard.get_floret_str(word);
+        }
+        let orth_id = self.strings.add(word)?;
+        self.get_vector(orth_id)
+    }
+
+    /// Assign `vector` to `orth_id`, auto-growing the vector table if full (matching spaCy's `Vocab.set_vector`).
+    ///
+    /// Acquires `vectors` and `lexemes` locks strictly sequentially to satisfy `DQ-39`.
+    pub fn set_vector(&self, orth_id: HashId, vector: &[f32]) -> Result<()> {
+        let attr = {
+            let guard = self.read_vectors()?;
+            guard.attr()
+        };
+        let lookup_key = self.resolve_vector_attr_key(orth_id, attr)?;
+
+        let assigned_row = {
+            let mut guard = self.write_vectors()?;
+            if guard.mode() == crate::vectors::VectorsMode::Default
+                && guard.is_full()
+                && !guard.contains_key(lookup_key)
+            {
+                let cur_rows = guard.len();
+                let grown = ((cur_rows as f64) * 1.3) as usize;
+                let new_rows = grown.max(100);
+                let new_width = if guard.width() == 0 {
+                    vector.len()
+                } else {
+                    guard.width()
+                };
+                guard.resize(new_rows, new_width)?;
+            }
+            let row = guard.add(lookup_key, vector)?;
+            if guard.mode() == crate::vectors::VectorsMode::Default {
+                Some(row)
+            } else {
+                None
+            }
+        };
+
+        if let Some(row) = assigned_row
+            && orth_id != 0
+            && self.strings.contains_id(orth_id)?
+        {
+            self.update_lexeme(orth_id, |data| {
+                data.id = row as u64;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Intern `word` and assign `vector` in the vocabulary's vector table.
+    pub fn set_vector_str(&self, word: &str, vector: &[f32]) -> Result<()> {
+        let orth_id = self.strings.add(word)?;
+        self.set_vector(orth_id, vector)
+    }
+
+    fn resolve_vector_attr_key(&self, orth_id: HashId, attr: AttrId) -> Result<HashId> {
+        if attr == AttrId::Orth || orth_id == 0 {
+            return Ok(orth_id);
+        }
+        let lex = match self.get_lexeme_data_id(orth_id) {
+            Ok(d) => d,
+            Err(_) => return Ok(orth_id),
+        };
+        let key = match attr {
+            AttrId::Lower => lex.lower,
+            AttrId::Norm => lex.norm,
+            AttrId::Shape => lex.shape,
+            AttrId::Prefix => lex.prefix,
+            AttrId::Suffix => lex.suffix,
+            AttrId::Lang => lex.lang,
+            _ => lex.orth,
+        };
+        Ok(key)
     }
 
     /// Return the configured [`WritingSystem`] metadata.
@@ -499,7 +680,11 @@ impl Vocab {
     /// Empty strings return an empty [`Lexeme`] snapshot without inserting into the cache.
     pub fn get_str(&self, orth: &str) -> Result<Lexeme> {
         let data = self.get_lexeme_data_str(orth)?;
-        Ok(Lexeme::new(data, Arc::clone(&self.strings)))
+        Ok(Lexeme::with_vectors(
+            data,
+            Arc::clone(&self.strings),
+            Arc::clone(&self.vectors),
+        ))
     }
 
     /// Retrieve or lazily initialize the [`Lexeme`] for `orth_id`.
@@ -508,7 +693,11 @@ impl Vocab {
     /// if `orth_id` is not registered in the underlying [`StringStore`].
     pub fn get_id(&self, orth_id: HashId) -> Result<Lexeme> {
         let data = self.get_lexeme_data_id(orth_id)?;
-        Ok(Lexeme::new(data, Arc::clone(&self.strings)))
+        Ok(Lexeme::with_vectors(
+            data,
+            Arc::clone(&self.strings),
+            Arc::clone(&self.vectors),
+        ))
     }
 
     fn build_lexeme_data(&self, text: &str) -> Result<LexemeData> {
@@ -623,7 +812,11 @@ impl Vocab {
         let mut out = Vec::with_capacity(guard.order.len());
         for &id in &guard.order {
             if let Some(&data) = guard.map.get(id) {
-                out.push(Lexeme::new(data, Arc::clone(&self.strings)));
+                out.push(Lexeme::with_vectors(
+                    data,
+                    Arc::clone(&self.strings),
+                    Arc::clone(&self.vectors),
+                ));
             }
         }
         Ok(out)
@@ -697,7 +890,13 @@ impl Vocab {
                 guard.to_bytes()
             }),
         );
-        getters.insert("vectors", Box::new(|| self.vectors.to_bytes()));
+        getters.insert(
+            "vectors",
+            Box::new(|| {
+                let guard = self.read_vectors()?;
+                guard.to_bytes_with_strings(None, &["strings"])
+            }),
+        );
         to_bytes_map(&getters, exclude)
     }
 
@@ -716,15 +915,15 @@ impl Vocab {
         setters.insert(
             "vectors",
             Box::new(|b| {
-                let mut probe = Vectors::new();
-                probe.from_bytes(b)
+                let mut guard = self.write_vectors()?;
+                guard.from_bytes_with_strings(b, None, &["strings"])
             }),
         );
         from_bytes_map(bytes, &mut setters, exclude)?;
         self.clear_lexeme_cache()
     }
 
-    /// Persist vocabulary components (`strings.json`, `lookups.bin`, `vectors.cfg`) into `path`.
+    /// Persist vocabulary components (`strings.json`, `lookups.bin`, `vectors`, `key2row`, `vectors.cfg`) into `path`.
     pub fn to_disk(&self, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {
         let root = ensure_path(path);
         let mut writers: BTreeMap<&str, DiskWriter<'_>> = BTreeMap::new();
@@ -739,16 +938,17 @@ impl Vocab {
             }),
         );
         writers.insert(
-            "vectors.cfg",
+            "vectors",
             Box::new(|p| {
                 let parent = p.parent().unwrap_or(root.as_path());
-                self.vectors.to_disk(parent)
+                let guard = self.read_vectors()?;
+                guard.to_disk_with_strings(parent, None, &["strings"])
             }),
         );
         to_disk_dir(&root, &writers, exclude)
     }
 
-    /// Load vocabulary components (`strings.json`, `lookups.bin`, `vectors.cfg`) from `path`
+    /// Load vocabulary components (`strings.json`, `lookups.bin`, `vectors`, `key2row`, `vectors.cfg`) from `path`
     /// and clear the cached lexeme table afterwards.
     pub fn from_disk(&self, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {
         let root = ensure_path(path);
@@ -763,11 +963,11 @@ impl Vocab {
             }),
         );
         readers.insert(
-            "vectors.cfg",
+            "vectors",
             Box::new(|p| {
                 let parent = p.parent().unwrap_or(root.as_path());
-                let mut probe = Vectors::new();
-                probe.from_disk(parent)
+                let mut guard = self.write_vectors()?;
+                guard.from_disk_with_strings(parent, None, &["strings"])
             }),
         );
         from_disk_dir(&root, &mut readers, exclude)?;
@@ -934,16 +1134,45 @@ mod tests {
             })
             .unwrap();
 
-        // Exclude lookups during to_disk / from_disk.
+        // Exclude lookups during to_disk / from_disk; also verify non-empty vectors roundtrip.
+        vocab.set_vector_str("hello", &[1.0, 2.0, 3.0]).unwrap();
+        vocab.set_vector_str("world", &[0.0, 4.0, 0.0]).unwrap();
+        assert_eq!(vocab.vectors_length().unwrap(), 3);
+        assert!(vocab.has_vector_str("hello").unwrap());
+        assert_eq!(vocab.get_vector_str("hello").unwrap(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(vocab.get_vector_str("oov").unwrap(), vec![0.0, 0.0, 0.0]);
+
+        let vec_bytes = vocab.to_bytes(&[]).unwrap();
+        let restored_vecs = Vocab::new();
+        restored_vecs.from_bytes(&vec_bytes, &[]).unwrap();
+        assert_eq!(
+            restored_vecs.get_vector_str("hello").unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+        assert_eq!(
+            restored_vecs.get_vector_str("world").unwrap(),
+            vec![0.0, 4.0, 0.0]
+        );
+
         let dir = temp_dir("disk");
         vocab.to_disk(&dir, &["lookups"]).unwrap();
         assert!(dir.join("strings.json").is_file());
         assert!(!dir.join("lookups.bin").exists());
         assert!(dir.join("vectors.cfg").is_file());
+        assert!(dir.join("vectors").is_file());
+        assert!(dir.join("key2row").is_file());
 
         let from_disk = Vocab::new();
         from_disk.from_disk(&dir, &[]).unwrap();
         assert!(from_disk.strings().contains_str("world").unwrap());
+        assert_eq!(
+            from_disk.get_vector_str("hello").unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+        assert_eq!(
+            from_disk.get_vector_str("world").unwrap(),
+            vec![0.0, 4.0, 0.0]
+        );
         from_disk
             .with_lookups(|l| {
                 assert!(l.is_empty());

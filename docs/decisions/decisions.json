@@ -889,6 +889,102 @@
       "basis": "rules-2 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 6개 영역 원본 파일 및 현행 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 7건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 하위 크레이트 무변경 경계 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "rules-2 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-112",
+      "title": "spacy-tensor 크레이트 워크스페이스 편입 및 단방향 계층 의존성 경계",
+      "statement": "텐서 프리미티브, msgpack_numpy 코덱, 연산 백엔드 추상화(Ops), 및 수치 정합성 검증 하네스 구현을 위해 crates/spacy-tensor 크레이트를 신설하여 워크스페이스 루트 Cargo.toml의 멤버 목록을 members = [\".\", \"crates/spacy-infra\", \"crates/spacy-tensor\", \"crates/spacy-core\", \"crates/spacy-language\", \"crates/spacy-rules\", \"crates/xtask\"]로 확장한다. crates/spacy-tensor는 spacy -> spacy-rules -> spacy-language -> spacy-core -> spacy-tensor -> spacy-infra의 단방향 계층 의존성과 edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 승계한다.",
+      "basis": "DQ-1과 DQ-85의 단방향 계층 규율을 유지하면서 spacy-core가 Vectors와 Doc::tensor에서 텐서 및 msgpack_numpy 계층을 직접 소비할 수 있게 하고, 최하위 spacy-infra를 선형대수 의존성으로부터 분리된 경량 상태로 유지하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-113",
+      "title": "SpacyError에 Tensor 도메인 변형 추가",
+      "statement": "spacy_infra::error::SpacyError에 텐서 형상 불일치, 차원 오류, dtype 불일치, 디바이스 불일치, 및 연산 백엔드 실패를 표현하는 Tensor(String) 변형을 추가한다. Display 출력 문자열에는 내부 원장 표지(DD:)를 포함하지 않는다.",
+      "basis": "DQ-7·DQ-8·DQ-20의 통합 에러 확장 원칙에 따라 텐서와 선형대수 계층의 오류를 일반 직렬화 및 입력 오류와 명확히 구분하여 상위 계층이 실패 원인을 정확히 분기 처리할 수 있도록 하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-114",
+      "title": "고정 차원 배열·NdArray·Ragged·Padded 및 불투명 버퍼(TensorStorage) 캡슐화 계약",
+      "statement": "spacy_tensor::array 모듈에 고정 차원 강타입 배열 Array1d<T>~Array4d<T>(및 Floats1d~4d, Ints1d~4d, Uints2d 별칭), 동적 랭크·DType 컨테이너 NdArray, 그리고 가변 길이 배치 컨테이너 Ragged<T>·Padded<T>를 정의한다. 외부 텐서 크레이트 타입은 공개 API 시그니처에 노출하지 않으며(DQ-3), 배열 내부 버퍼는 비공개 불투명 저장소 TensorStorage<T> 뒤로 캡슐화하여 ml-1에서는 행 우선(C-contiguous) CPU 연속 메모리(Vec<T>)로 구현하되 후속 ml-4의 디바이스 상주 버퍼(DeviceId) 확장이 공개 API를 깨뜨리지 않도록 경계를 열어 둔다.",
+      "basis": "컴파일 타임 차원 안전성과 동적 msgpack_numpy 역직렬화를 함께 충족하면서, 향후 선택적 GPU 백엔드를 통합할 때 공개 시그니처 변경 없이 디바이스 상주 텐서를 수용할 수 있게 하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-115",
+      "title": "O-4 소비 종료 및 무신규의존성 순수 안전 Rust msgpack_numpy 와이어 호환 코덱 계약",
+      "statement": "이연 항목 O-4(srsly msgpack_numpy 바이너리 확장 타입 지원)를 ml-1에서 소비로 닫는다. spacy_tensor::msgpack_numpy 모듈에 워크스페이스 루트에 이미 승인된 serde와 rmp-serde만 내부 격리 소비하여 원본 srsly.msgpack_numpy 와이어 포맷과 1:1 호환되는 순수 안전 Rust 코덱을 구현하며, 손상된 형상 정보·바이트 길이 불일치·미지원 dtype 문자열은 조용히 무시하지 않고 명시적 SpacyError로 거부한다.",
+      "basis": "ml-1에서 텐서 데이터 구조가 확정되어 O-4의 재개 조건이 충족되었으며, 신규 외부 크레이트 추가 없이 기존 Python spaCy의 단어 벡터·문서 텐서·신경망 가중치 MessagePack 바이너리와 F-1 수준의 포맷 호환성을 확보하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-116",
+      "title": "객체 안전 Ops: Send + Sync 연산 백엔드 트레이트 및 전역 상태 배제 주입 계약",
+      "statement": "spacy_tensor::ops 모듈에 객체 안전 연산 백엔드 트레이트 pub trait Ops: Send + Sync, 백엔드 식별 열거형 BackendKind::{Cpu, Cuda, AppleAccelerate}, 및 불변 기본 팩토리 default_cpu_ops() -> Arc<dyn Ops>를 정의한다. 프로세스 전역 가변 싱글턴 백엔드 상태를 배제하고 명시적 &dyn Ops 또는 Arc<dyn Ops> 주입을 기본 계약으로 삼으며, ml-1에서는 디바이스 전송, BLAS 핵심 연산(gemm, gemm_into, axpy, scal, dot), 및 벡터·축 연산(row_norms_l2, normalize_rows_l2, cosine_similarity, argmax_rows, topk_rows, 기본 원소별 연산)을 확정하고 후속 ml-2·ml-3의 신경망 커널은 기본 구현을 갖춘 메서드로 점진 확장한다.",
+      "basis": "DQ-21·DQ-51·DQ-62·DQ-73의 전역 상태 배제 원칙을 연산 백엔드에 일관되게 적용하면서, 후속 ml-4의 선택적 가속 백엔드가 핵심 행렬 연산부터 점진적으로 구현을 대체할 수 있는 안정된 추상화 경계를 확보하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-117",
+      "title": "faer 내부 격리 기반 기본 CpuOps 및 결정론적 참조 모드 병행 계약",
+      "statement": "기본 CPU 선형대수 백엔드인 spacy_tensor::ops::CpuOps는 워크스페이스 루트 [workspace.dependencies]에 순수 Rust 선형대수 크레이트 faer를 최소 피처로 단일 선언하여 내부 구현 뒤로 완전 격리함으로써 #![deny(unsafe_code)]와 DQ-3 외부 타입 격리 규율을 유지한다. CpuOps는 고속 faer GEMM 경로(CpuOps::new())와 외부 SIMD 디스패치 및 스레드 분할 없이 고정 순서로 누적하는 결정론적 참조 모드(CpuOps::deterministic())를 병행 제공한다.",
+      "basis": "기본 CPU 빌드를 외부 C/C++ 컴파일러나 unsafe 코드 없는 순수 안전 Rust로 유지하면서도 대규모 단어 벡터와 신경망 행렬 곱셈의 실용적 성능을 확보하고, 부동소수점 누적 오차를 추적할 고정 기준선을 함께 갖추기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-118",
+      "title": "spacy_tensor::parity 2층 수치 정합성 검증 하네스 및 NaN·Inf 차단 계약",
+      "statement": "spacy_tensor::parity 모듈에 NumPy allclose 규약(|a - b| <= atol + rtol * |b|)과 NaN·예상치 못한 Inf 엄격 차단을 적용한 수치 정합성 검증 하네스(FloatTolerance, ParityReport, compare_f32_slices, allclose_f32, max_abs_diff_f32, max_rel_diff_f32)를 구축한다. CpuOps::new()와 CpuOps::deterministic() 간의 내부 교차 검증과 원본 실측 기반 골든 테스트 벡터 대조의 2층 검증을 수행하며, 후속 ml-2·ml-3·ml-4의 레이어·모델·가속 백엔드 검증이 동일한 하네스를 공용으로 소비한다.",
+      "basis": "BLAS 백엔드 간 부동소수점 반올림 차이와 연산자 의미론 불일치를 초기 단계에서 정량 검출하여 후속 상태 전이 파서의 연쇄 오차 위험을 구조적으로 통제하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-119",
+      "title": "spacy_core::vectors::Vectors 실구현, Vocab RwLock<Vectors> 락 분리, 및 O-4 자리표시자 해제",
+      "statement": "spacy_core::vectors::Vectors를 data: Floats2d, key2row: PreshMap<usize>, name: Option<String>, mode: VectorsMode::{Default, Floret}를 소유하는 실구현으로 전환하여 DQ-40·DQ-42의 O-4 자리표시자 경계를 해제한다. Vectors 자체는 &mut self 외부 가변성과 Send + Sync를 유지하고 Vocab 내부에서 독립된 RwLock<Vectors>로 감싸 DQ-39의 중첩 락 배제 규약과 락 포이즈닝 SpacyError::Internal 전파를 준수하며, spacy_tensor::msgpack_numpy 소비 및 키 정렬을 통한 결정론적 직렬화와 명시적 ops: &dyn Ops 인자 및 기본 CpuOps 편의 most_similar 경로를 병행 제공한다.",
+      "basis": "DQ-14·DQ-38·DQ-39의 외부 가변성과 락 분리 원칙을 단어 벡터 저장소에 일관되게 적용하면서 기존 Python spaCy 단어 벡터 테이블과 F-1 수준의 기능 및 직렬화 호환성을 제공하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-120",
+      "title": "Doc::tensor 소유권, Lexeme·Doc·Token·Span 벡터·유사도 실구현, 및 spacy-core 내부 tracing 격리 연결",
+      "statement": "Doc은 문맥 표현 행렬 tensor: Floats2d(기본 빈 형상 (0, 0))를 직접 소유하고(tensor, set_tensor, extend_tensor; 비어 있지 않은 텐서 설정 시 행 수와 doc.len() 불일치는 SpacyError::Tensor로 거부), Token::tensor와 Span::tensor 행 뷰를 제공한다. Lexeme·Doc·Token·Span의 vector, has_vector, vector_norm, similarity를 실구현하여 DQ-46의 O-4 경계를 해제하고 0-노름 비교 시 NaN 대신 0.0을 반환한다. 원본 [W007]·[W008] 경고 발행을 위해 이미 워크스페이스에 승인된 tracing 파사드(DQ-59)를 crates/spacy-core 내부 spacy_core::diag 모듈 뒤로만 격리 연결하며 구독자 크레이트는 추가하지 않는다.",
+      "basis": "문맥 텐서와 정적 단어 벡터의 조회 및 코사인 유사도 계산을 Python spaCy 의미론과 동등하게 제공하고, 정적 벡터 부재 및 영벡터 비교 경고를 외부 타입 노출 없이 원본 경고 코드로 전달하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-121",
+      "title": "Doc·DocBin msgpack_numpy 텐서 직렬화 해제 및 Retokenizer 텐서 정합성 계약",
+      "statement": "Doc과 DocBin의 직렬화·역직렬화에서 spacy_tensor::msgpack_numpy를 소비하여 doc.tensor를 왕복 저장·복원함으로써 DQ-54·DQ-55·DQ-57의 O-4 거부를 해제한다. 역직렬화 시 2차원이 아니거나 비어 있지 않은 상태에서 행 수가 doc.len()과 불일치하는 손상 텐서 페이로드는 명시적 SpacyError로 거부하며, Retokenizer::apply 실행 시에도 doc.tensor와 새 토큰 수 사이의 정합성을 원본 규약에 맞추어 유지한다.",
+      "basis": "문맥 텐서를 포함한 문서와 .spacy 바이너리 컨테이너의 무손실 왕복 직렬화를 보장하고, 재토큰화 이후 잔여 텐서 행 수 불일치로 인한 지연 오류를 구조적으로 차단하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-122",
+      "title": "spacy-language [nlp.vectors] 조립·VectorsFactory·LanguageMeta::vectors 동기화 및 벡터 직렬화 해제",
+      "statement": "spacy-language의 Language::from_config와 from_config_with_options에서 내장 [nlp.vectors] 스펙(\"spacy.Vectors.v1\")의 설정 인자(name, mode 등)를 실구현된 Vectors로 정상 조립하고, RegistryHub의 \"vectors\" 네임스페이스 다운캐스트용 공개 뉴타입 래퍼 VectorsFactory를 spacy_language::language에 추가한다. 아울러 Language::to_bytes·from_bytes·to_disk·from_disk·load_from_disk의 비어 있지 않은 벡터 O-4 차단을 해제하고, LanguageMeta의 동적 vectors 필드가 vocab.vectors() 메타데이터를 자동 동기화하도록 갱신한다.",
+      "basis": "DQ-78·DQ-80·DQ-84의 설정 조립 및 직렬화 계약에서 잠겨 있던 단어 벡터 경로를 해제하여 단어 벡터를 포함한 파이프라인 전체의 config.cfg 조립과 디스크·바이트 왕복 복원을 완결하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-123",
+      "title": "spacy-rules KnowledgeBase·InMemoryLookupKB 엔티티 벡터 Floats2d 실구현 및 O-4 해제 계약",
+      "statement": "crates/spacy-rules가 단방향 계층 규율 안에서 spacy-tensor를 소비하도록 연결하고, DQ-92의 KnowledgeBase 공개 메서드 시그니처(get_vector, get_vectors, Candidate::entity_vector) 하위 호환을 유지한 채 InMemoryLookupKB 내부에 Floats2d 기반 엔티티 벡터 행렬 저장소와 편의 접근자 entity_vectors_matrix(&self) -> &Floats2d를 실구현하여 DQ-94의 O-4 경계를 해제한다. 엔티티 벡터 길이 불일치는 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부하고, remove_entity 시 남은 엔티티와 벡터 행 인덱스 정합성을 유지하며, to_bytes·from_bytes·to_disk·from_disk에서 spacy_tensor::msgpack_numpy로 결정론적 직렬화를 수행한다.",
+      "basis": "기존 5계층 지식 베이스 공개 API의 하위 호환을 지키면서 엔티티 벡터 저장·조회·직렬화를 완결하고, 후속 ml-3의 EntityLinker가 제로카피로 엔티티 벡터 행렬을 소비할 수 있게 하기 위함이다.",
+      "source": "ml-1 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

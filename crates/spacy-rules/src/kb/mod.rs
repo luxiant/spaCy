@@ -1,5 +1,5 @@
 //! Layer 5 Knowledge Base abstraction (`KnowledgeBase`, `Candidate`, and `InMemoryLookupKB`)
-//! (`DQ-92`~`DQ-95`, `O-4`).
+//! (`DQ-92`~`DQ-95`, `DQ-123`).
 
 pub mod in_memory;
 
@@ -10,20 +10,20 @@ use std::sync::Arc;
 use spacy_core::tokens::Span;
 use spacy_core::typedefs::HashId;
 use spacy_core::vocab::Vocab;
-use spacy_infra::error::{Result, SpacyError};
+use spacy_infra::error::Result;
 
 pub use in_memory::{InMemoryLookupKB, PRIOR_PROB_SUM_TOLERANCE};
 
 // DD:DQ-92 — Define object-safe Send+Sync KnowledgeBase trait and Candidate with f32 entity_freq and exclude disk I/O.
-// DD:DQ-94 — Enforce O-4 deferred boundary on Candidate::entity_vector and KnowledgeBase vector queries.
-// DD:O-4 — Entity vectors remain deferred until the ML/tensor arc.
+// DD:DQ-123 — Populate real entity vectors in Candidate and KnowledgeBase backed by spacy-tensor.
 
-/// Candidate linking a textual alias mention to a Knowledge Base entity (`DQ-92`).
+/// Candidate linking a textual alias mention to a Knowledge Base entity (`DQ-92`, `DQ-123`).
 #[derive(Debug, Clone)]
 pub struct Candidate {
     vocab: Arc<Vocab>,
     entity: HashId,
     entity_freq: f32,
+    entity_vector: Vec<f32>,
     alias: HashId,
     prior_prob: f32,
 }
@@ -32,6 +32,12 @@ impl PartialEq for Candidate {
     fn eq(&self, other: &Self) -> bool {
         self.entity == other.entity
             && self.entity_freq.to_bits() == other.entity_freq.to_bits()
+            && self.entity_vector.len() == other.entity_vector.len()
+            && self
+                .entity_vector
+                .iter()
+                .zip(other.entity_vector.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
             && self.alias == other.alias
             && self.prior_prob.to_bits() == other.prior_prob.to_bits()
     }
@@ -40,7 +46,7 @@ impl PartialEq for Candidate {
 impl Eq for Candidate {}
 
 impl Candidate {
-    /// Construct a new [`Candidate`] bound to `vocab`.
+    /// Construct a new [`Candidate`] bound to `vocab` with an empty entity vector.
     #[must_use]
     pub const fn new(
         vocab: Arc<Vocab>,
@@ -53,6 +59,27 @@ impl Candidate {
             vocab,
             entity,
             entity_freq,
+            entity_vector: Vec::new(),
+            alias,
+            prior_prob,
+        }
+    }
+
+    /// Construct a new [`Candidate`] bound to `vocab` carrying an explicit `entity_vector`.
+    #[must_use]
+    pub const fn with_vector(
+        vocab: Arc<Vocab>,
+        entity: HashId,
+        entity_freq: f32,
+        entity_vector: Vec<f32>,
+        alias: HashId,
+        prior_prob: f32,
+    ) -> Self {
+        Self {
+            vocab,
+            entity,
+            entity_freq,
+            entity_vector,
             alias,
             prior_prob,
         }
@@ -92,9 +119,9 @@ impl Candidate {
         self.prior_prob
     }
 
-    /// Return the entity's embedding vector (returns `SpacyError::Unimplemented { deferred_id: "O-4" }`).
+    /// Return the entity's embedding vector.
     pub fn entity_vector(&self) -> Result<Vec<f32>> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+        Ok(self.entity_vector.clone())
     }
 }
 
@@ -105,7 +132,7 @@ pub trait KnowledgeBase: Send + Sync {
     /// Return a reference to the backing shared [`Vocab`].
     fn vocab(&self) -> &Arc<Vocab>;
 
-    /// Return the configured entity vector dimensionality (`0` prior to `O-4`).
+    /// Return the configured entity vector dimensionality.
     fn entity_vector_length(&self) -> usize;
 
     /// Return candidate entities matching `mention`.
@@ -120,7 +147,7 @@ pub trait KnowledgeBase: Send + Sync {
         Ok(out)
     }
 
-    /// Return the entity embedding vector (`O-4` unimplemented boundary prior to the ML arc).
+    /// Return the entity embedding vector (returns a zero vector of length `entity_vector_length` if unknown).
     fn get_vector(&self, entity: &str) -> Result<Vec<f32>>;
 
     /// Return entity embedding vectors for a batch of entity identifiers.

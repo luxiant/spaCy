@@ -29,9 +29,9 @@
     {
       "id": "O-4",
       "title": "srsly msgpack_numpy 바이너리 확장 타입 지원",
-      "reason": "infra 아크는 행렬과 텐서 표현(blis, thinc 대체 계층)을 알지 못하는 최하위 계층이므로 NumPy 배열용 MessagePack 확장을 선행 구현할 수 없다.",
+      "reason": "infra 아크는 행렬과 텐서 표현(blis, thinc 대체 계층)을 알지 못하는 최하위 계층이므로 NumPy 배열용 MessagePack 확장을 선행 구현할 수 없다. (ml-1에서 DQ-115에 따라 소비로 닫힘.)",
       "reopen_trigger": "후속 ML·텐서 아크에서 텐서 데이터 구조가 확정되고 기존 spaCy 모델 가중치나 단어 벡터의 MessagePack 적재를 구현할 때 재개한다.",
-      "state": "살아 있음",
+      "state": "닫힘",
       "source": "infra-1 (2026-12-09)"
     }
   ]

@@ -10,6 +10,8 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::serde::{msgpack_dumps, msgpack_loads, zlib_compress, zlib_decompress};
+use spacy_tensor::array::Floats2d;
+use spacy_tensor::msgpack_numpy::{dumps_floats2d, loads_floats2d};
 
 use crate::attrs::AttrId;
 use crate::parts_of_speech::Pos;
@@ -24,9 +26,10 @@ use crate::typedefs::HashId;
 use crate::util::{BytesGetter, BytesSetter, ensure_path, from_bytes_map, to_bytes_map};
 use crate::vocab::Vocab;
 
-// DD:DQ-54 — Implement pure-Rust AttrArray and Doc exclude-filtered serialization with O-4 tensor guard.
+// DD:DQ-54 — Implement pure-Rust AttrArray and Doc exclude-filtered serialization.
 // DD:DQ-55 — Implement zlib-compressed MessagePack DocBin container using spacy_infra::serde helpers.
-// DD:O-4 — Reject non-empty tensor payloads with SpacyError::Unimplemented { deferred_id: "O-4" }.
+// DD:DQ-121 — Roundtrip Doc::tensor in Doc and DocBin via spacy_tensor::msgpack_numpy with strict shape validation.
+// DD:O-4 — Release O-4 tensor serialization guards in Doc and DocBin.
 
 /// Container format version string matching Python spaCy's `DocBin` (`"0.1"`).
 pub const DOCBIN_VERSION: &str = "0.1";
@@ -562,14 +565,23 @@ pub(crate) fn doc_to_bytes(doc: &Doc, exclude: &[&str]) -> Result<Vec<u8>> {
         "user_data",
         Box::new(|| serialize_user_data(doc.user_data())),
     );
-    getters.insert("tensor", Box::new(|| Ok(Vec::new())));
+    getters.insert(
+        "tensor",
+        Box::new(|| {
+            if doc.tensor().is_empty() {
+                Ok(Vec::new())
+            } else {
+                dumps_floats2d(doc.tensor())
+            }
+        }),
+    );
 
     to_bytes_map(&getters, exclude)
 }
 
-/// Deserialize an `exclude`-filtered MessagePack bundle into an empty [`Doc`] (`DQ-54`).
+/// Deserialize an `exclude`-filtered MessagePack bundle into an empty [`Doc`] (`DQ-54`, `DQ-121`).
 ///
-/// Returns `E033` if `doc` is not empty and `O-4` if a non-empty `tensor` payload is present.
+/// Returns `E033` if `doc` is not empty and rejects non-2D or row-mismatched tensor payloads.
 pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> Result<()> {
     if !doc.is_empty() {
         return Err(SpacyError::domain(
@@ -586,6 +598,7 @@ pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> R
     let mut loaded_cats: BTreeMap<String, f64> = BTreeMap::new();
     let mut loaded_spans: BTreeMap<String, SpanGroup> = BTreeMap::new();
     let mut loaded_user_data: BTreeMap<UserDataKey, ExtValue> = BTreeMap::new();
+    let mut loaded_tensor: Option<Floats2d> = None;
 
     {
         let mut setters: BTreeMap<&str, BytesSetter<'_>> = BTreeMap::new();
@@ -593,7 +606,7 @@ pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> R
             "tensor",
             Box::new(|payload| {
                 if !payload.is_empty() {
-                    return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
+                    loaded_tensor = Some(loads_floats2d(payload)?);
                 }
                 Ok(())
             }),
@@ -719,6 +732,9 @@ pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> R
         rebuilt.set_span_group(k, group)?;
     }
     *rebuilt.user_data_mut() = loaded_user_data;
+    if let Some(tensor) = loaded_tensor {
+        rebuilt.set_tensor(tensor)?;
+    }
 
     *doc = rebuilt;
     Ok(())
@@ -779,6 +795,7 @@ pub struct DocBin {
     flags: Vec<BTreeMap<String, bool>>,
     span_groups: Vec<Vec<u8>>,
     user_data: Vec<Vec<u8>>,
+    tensors: Vec<Floats2d>,
 }
 
 impl Default for DocBin {
@@ -805,6 +822,7 @@ impl DocBin {
             flags: Vec::new(),
             span_groups: Vec::new(),
             user_data: Vec::new(),
+            tensors: Vec::new(),
         }
     }
 
@@ -825,6 +843,7 @@ impl DocBin {
             flags: Vec::new(),
             span_groups: Vec::new(),
             user_data: Vec::new(),
+            tensors: Vec::new(),
         })
     }
 
@@ -882,6 +901,7 @@ impl DocBin {
         if let Some(ud) = ud_bytes {
             self.user_data.push(ud);
         }
+        self.tensors.push(doc.tensor().clone());
         Ok(())
     }
 
@@ -953,6 +973,11 @@ impl DocBin {
             {
                 *doc.user_data_mut() = deserialize_user_data(ud_bytes)?;
             }
+            if let Some(tensor) = self.tensors.get(doc_idx)
+                && !tensor.is_empty()
+            {
+                doc.set_tensor(tensor.clone())?;
+            }
 
             docs.push(doc);
             tok_offset = end_tok;
@@ -987,11 +1012,26 @@ impl DocBin {
         if self.store_user_data {
             self.user_data.extend(other.user_data.iter().cloned());
         }
+        self.tensors.extend(other.tensors.iter().cloned());
         Ok(())
     }
 
     /// Serialize this `DocBin` to deterministic zlib-compressed MessagePack bytes.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let tensor_field = if self.tensors.iter().all(Floats2d::is_empty) {
+            None
+        } else {
+            let mut encoded = Vec::with_capacity(self.tensors.len());
+            for t in &self.tensors {
+                if t.is_empty() {
+                    encoded.push(MsgpackBytes(Vec::new()));
+                } else {
+                    encoded.push(MsgpackBytes(dumps_floats2d(t)?));
+                }
+            }
+            Some(encoded)
+        };
+
         let wire = DocBinWire {
             version: String::from(DOCBIN_VERSION),
             attrs: self.attrs.iter().map(|a| a.as_u64()).collect(),
@@ -1007,7 +1047,7 @@ impl DocBin {
             } else {
                 None
             },
-            tensor: None,
+            tensor: tensor_field,
         };
         let raw_msgpack = msgpack_dumps(&wire)?;
         zlib_compress(&raw_msgpack)
@@ -1015,8 +1055,8 @@ impl DocBin {
 
     /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes.
     ///
-    /// Returns [`SpacyError::Domain`] (`E1014`) on corrupt zlib input and
-    /// [`SpacyError::Unimplemented`] (`O-4`) if any non-empty tensor payload is present.
+    /// Returns [`SpacyError::Domain`] (`E1014`) on corrupt zlib input and rejects malformed,
+    /// non-2D, or row-mismatched tensor payloads explicitly.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let raw_msgpack = zlib_decompress(bytes).map_err(|err| {
             SpacyError::domain(
@@ -1025,12 +1065,6 @@ impl DocBin {
             )
         })?;
         let wire: DocBinWire = msgpack_loads(&raw_msgpack)?;
-
-        if let Some(tensors) = &wire.tensor
-            && tensors.iter().any(|t| !t.0.is_empty())
-        {
-            return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
-        }
 
         let mut attrs = Vec::with_capacity(wire.attrs.len());
         for id in wire.attrs {
@@ -1066,6 +1100,36 @@ impl DocBin {
             });
         }
 
+        let tensors = match wire.tensor {
+            None => vec![Floats2d::empty(); lengths.len()],
+            Some(raw_list) => {
+                if raw_list.len() != lengths.len() {
+                    return Err(SpacyError::Tensor(format!(
+                        "DocBin tensor list length {} does not match document count {}",
+                        raw_list.len(),
+                        lengths.len()
+                    )));
+                }
+                let mut decoded = Vec::with_capacity(raw_list.len());
+                for (doc_idx, item) in raw_list.into_iter().enumerate() {
+                    if item.0.is_empty() {
+                        decoded.push(Floats2d::empty());
+                    } else {
+                        let mat = loads_floats2d(&item.0)?;
+                        let expected_rows = lengths[doc_idx] as usize;
+                        if !mat.is_empty() && mat.nrows() != expected_rows {
+                            return Err(SpacyError::Tensor(format!(
+                                "DocBin doc #{doc_idx} tensor row count {} does not match doc length {expected_rows}",
+                                mat.nrows()
+                            )));
+                        }
+                        decoded.push(mat);
+                    }
+                }
+                decoded
+            }
+        };
+
         let store_user_data = wire.user_data.is_some();
         let user_data = match wire.user_data {
             Some(list) => list.into_iter().map(|b| b.0).collect(),
@@ -1083,6 +1147,7 @@ impl DocBin {
             flags: wire.flags,
             span_groups: wire.span_groups.into_iter().map(|b| b.0).collect(),
             user_data,
+            tensors,
         })
     }
 
@@ -1282,14 +1347,35 @@ mod tests {
         assert_eq!(from_file.text(), doc.text());
         let _ = fs::remove_file(&path);
 
-        // Non-empty tensor payload returns O-4.
+        // Non-empty Doc::tensor roundtrips cleanly via msgpack_numpy; corrupt / row-mismatched tensors fail.
+        let mut doc_with_tensor = build_annotated_doc(&vocab_src);
+        let t = Floats2d::from_vec(
+            5,
+            2,
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+        )
+        .unwrap();
+        doc_with_tensor.set_tensor(t.clone()).unwrap();
+        let t_bytes = doc_with_tensor.to_bytes(&[]).unwrap();
+        let mut t_loaded = Doc::new(Arc::clone(&vocab_dst));
+        t_loaded.from_bytes(&t_bytes, &[]).unwrap();
+        assert_eq!(t_loaded.tensor(), &t);
+
+        // Corrupt tensor payload returns explicit Serialization/Tensor error.
         let mut raw_bundle: BTreeMap<String, Vec<u8>> = msgpack_loads(&bytes).unwrap();
         raw_bundle.insert(String::from("tensor"), vec![1, 2, 3, 4]);
-        let with_tensor = msgpack_dumps(&raw_bundle).unwrap();
+        let with_corrupt_tensor = msgpack_dumps(&raw_bundle).unwrap();
         let mut target = Doc::new(Arc::clone(&vocab_dst));
+        assert!(target.from_bytes(&with_corrupt_tensor, &[]).is_err());
+
+        // Row-mismatched tensor payload returns explicit Tensor error.
+        let wrong_rows = dumps_floats2d(&Floats2d::zeros(2, 2).unwrap()).unwrap();
+        raw_bundle.insert(String::from("tensor"), wrong_rows);
+        let with_wrong_rows = msgpack_dumps(&raw_bundle).unwrap();
+        let mut target2 = Doc::new(Arc::clone(&vocab_dst));
         assert!(matches!(
-            target.from_bytes(&with_tensor, &[]),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            target2.from_bytes(&with_wrong_rows, &[]),
+            Err(SpacyError::Tensor(_))
         ));
     }
 
@@ -1359,14 +1445,41 @@ mod tests {
             Some("E1014")
         );
 
-        // Non-empty tensor payload inside DocBin -> O-4.
-        let raw_mp = zlib_decompress(&bytes_a).unwrap();
-        let mut wire: DocBinWire = msgpack_loads(&raw_mp).unwrap();
-        wire.tensor = Some(vec![MsgpackBytes(vec![0xaa, 0xbb])]);
-        let compressed_tensor = zlib_compress(&msgpack_dumps(&wire).unwrap()).unwrap();
+        // When all docs have empty tensors, wire.tensor is omitted (None) for Python DocBin parity.
+        let raw_mp_empty = zlib_decompress(&bytes_a).unwrap();
+        let wire_empty: DocBinWire = msgpack_loads(&raw_mp_empty).unwrap();
+        assert!(wire_empty.tensor.is_none());
+
+        // Non-empty Doc::tensor roundtrips cleanly through DocBin; mismatched rows fail explicitly.
+        let mut doc_with_t = build_annotated_doc(&vocab_src);
+        let expected_t = Floats2d::from_vec(
+            5,
+            2,
+            vec![0.5, -0.5, 1.0, 2.0, 3.0, 4.0, -1.0, 0.0, 2.5, 3.5],
+        )
+        .unwrap();
+        doc_with_t.set_tensor(expected_t.clone()).unwrap();
+        let mut t_bin = DocBin::new();
+        t_bin.add(&doc_with_t).unwrap();
+        t_bin.add(&doc2).unwrap();
+        let t_bin_bytes = t_bin.to_bytes().unwrap();
+        let t_docs = DocBin::from_bytes(&t_bin_bytes)
+            .unwrap()
+            .get_docs(Arc::clone(&vocab_dst))
+            .unwrap();
+        assert_eq!(t_docs[0].tensor(), &expected_t);
+        assert!(t_docs[1].tensor().is_empty());
+
+        // Row-mismatched or corrupt tensor inside DocBin -> explicit error.
+        let mut wire_bad: DocBinWire = msgpack_loads(&raw_mp_empty).unwrap();
+        wire_bad.tensor = Some(vec![
+            MsgpackBytes(dumps_floats2d(&Floats2d::zeros(1, 2).unwrap()).unwrap()),
+            MsgpackBytes(Vec::new()),
+        ]);
+        let compressed_bad = zlib_compress(&msgpack_dumps(&wire_bad).unwrap()).unwrap();
         assert!(matches!(
-            DocBin::from_bytes(&compressed_tensor),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            DocBin::from_bytes(&compressed_bad),
+            Err(SpacyError::Tensor(_))
         ));
     }
 }

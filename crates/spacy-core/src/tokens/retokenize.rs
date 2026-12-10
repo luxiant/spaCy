@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use spacy_infra::error::{Result, SpacyError};
+use spacy_tensor::array::Floats2d;
 
 use crate::attrs::AttrId;
 use crate::parts_of_speech::Pos;
@@ -17,6 +18,7 @@ use crate::typedefs::HashId;
 
 // DD:DQ-48 — Avoid implicit Drop commits; provide closure transaction Doc::retokenize and #[must_use] Retokenizer builder.
 // DD:DQ-49 — Perform atomic pre-mutation validation, enforce lossless text invariant, and remap tree/ents/SpanGroup indices.
+// DD:DQ-121 — Preserve Doc::tensor row-count consistency across merge (last row) and split (zero rows) and update vocab vectors on merge.
 
 /// Strongly typed attribute override value accepted by [`Retokenizer::merge`] and [`Retokenizer::split`].
 #[derive(Debug, Clone, PartialEq)]
@@ -264,8 +266,16 @@ impl Retokenizer {
             split_by_idx.insert(split.token_idx, split);
         }
 
-        // 3. Build new TokenData sequence and old->new range map without mutating `doc`.
+        // 3. Build new TokenData sequence, updated tensor rows, pending vocab vector updates,
+        //    and old->new range map without mutating `doc`.
         let old_tokens = doc.tokens_slice();
+        let old_tensor = doc.tensor();
+        let has_tensor = !old_tensor.is_empty();
+        let tensor_width = old_tensor.ncols();
+        let mut new_tensor_rows: Vec<f32> = Vec::new();
+        let mut pending_vocab_vectors: Vec<(String, Vec<f32>)> = Vec::new();
+        let vocab_vec_len = doc.vocab().vectors_length()?;
+
         let mut new_tokens: Vec<TokenData> = Vec::with_capacity(old_len);
         let mut old_to_new: Vec<(usize, usize)> = vec![(0, 0); old_len];
 
@@ -291,6 +301,15 @@ impl Retokenizer {
                 let root = span.root()?;
                 let root_td = old_tokens[root.i()];
                 let merged_text = span.text();
+                if vocab_vec_len > 0 {
+                    let existing_vec = doc.vocab().get_vector_str(merged_text)?;
+                    if !existing_vec.iter().any(|&v| v != 0.0) {
+                        let span_vec = span.vector()?;
+                        if span_vec.len() == vocab_vec_len {
+                            pending_vocab_vectors.push((merged_text.to_string(), span_vec));
+                        }
+                    }
+                }
                 let lex = doc.vocab().get_lexeme_data_str(merged_text)?;
                 let last_td = old_tokens[end - 1];
 
@@ -359,6 +378,12 @@ impl Retokenizer {
 
                 new_tokens.push(td);
                 pending_heads.push(pending);
+                if has_tensor {
+                    let last_row = old_tensor.row(end - 1).ok_or_else(|| {
+                        SpacyError::Internal(String::from("Doc tensor row out of bounds on merge"))
+                    })?;
+                    new_tensor_rows.extend_from_slice(last_row);
+                }
                 i = end;
             } else if let Some(split) = split_by_idx.get(&i) {
                 let base = new_tokens.len();
@@ -414,6 +439,12 @@ impl Retokenizer {
                     new_tokens.push(td);
                     pending_heads.push(pending);
                 }
+                if has_tensor {
+                    new_tensor_rows.extend(std::iter::repeat_n(
+                        0.0_f32,
+                        count.saturating_mul(tensor_width),
+                    ));
+                }
                 i += 1;
             } else {
                 let new_idx = new_tokens.len();
@@ -435,6 +466,12 @@ impl Retokenizer {
 
                 new_tokens.push(td);
                 pending_heads.push(pending);
+                if has_tensor {
+                    let row = old_tensor.row(i).ok_or_else(|| {
+                        SpacyError::Internal(String::from("Doc tensor row out of bounds"))
+                    })?;
+                    new_tensor_rows.extend_from_slice(row);
+                }
                 i += 1;
             }
         }
@@ -498,8 +535,17 @@ impl Retokenizer {
             new_spans.insert(group_key.clone(), remapped_group);
         }
 
-        // 8. Commit atomically and recompute dependency tree caches.
-        doc.replace_tokens_and_spans(new_tokens, new_spans);
+        let new_tensor = if has_tensor {
+            Floats2d::from_vec(new_len, tensor_width, new_tensor_rows)?
+        } else {
+            Floats2d::empty()
+        };
+
+        // 8. Commit atomically (vocab vector updates use independent lock per DQ-39) and recompute caches.
+        for (merged_orth, vec) in pending_vocab_vectors {
+            doc.vocab().set_vector_str(&merged_orth, &vec)?;
+        }
+        doc.replace_tokens_spans_and_tensor(new_tokens, new_spans, new_tensor);
         doc.recompute_tree_caches();
         Ok(())
     }
@@ -864,5 +910,50 @@ mod tests {
         );
         assert_eq!(rt.apply(&mut doc).unwrap_err().code(), Some("E115"));
         assert_eq!(doc.len(), 3);
+    }
+
+    #[test]
+    fn retokenizer_maintains_doc_tensor_and_updates_vocab_vector_on_merge() {
+        let vocab = Arc::new(Vocab::new());
+        vocab.set_vector_str("New", &[1.0, 0.0]).unwrap();
+        vocab.set_vector_str("York", &[0.0, 3.0]).unwrap();
+
+        let mut doc = Doc::from_words(
+            Arc::clone(&vocab),
+            &["New", "York", "don't", "!"],
+            Some(&[true, true, false, false]),
+        )
+        .unwrap();
+        // Set 4x2 tensor: rows [0]=(1,1), [1]=(2,2), [2]=(3,3), [3]=(4,4).
+        doc.set_tensor(
+            Floats2d::from_vec(4, 2, vec![1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0]).unwrap(),
+        )
+        .unwrap();
+
+        doc.retokenize(|rt| {
+            rt.merge(0..2, BTreeMap::new());
+            rt.split(
+                2,
+                vec![String::from("do"), String::from("n't")],
+                vec![SplitHead::Subtoken(0), SplitHead::Subtoken(0)],
+                BTreeMap::new(),
+            );
+            Ok(())
+        })
+        .unwrap();
+
+        // New tokens: ["New York", "do", "n't", "!"] -> 4 tokens, tensor must be (4, 2).
+        assert_eq!(doc.len(), 4);
+        assert_eq!(doc.tensor().shape(), [4, 2]);
+        // Merged span [0..2) retains last row (row 1 = [2.0, 2.0]).
+        assert_eq!(doc.tensor().row(0), Some(&[2.0, 2.0][..]));
+        // Split token [2] replaced with 2 zero rows.
+        assert_eq!(doc.tensor().row(1), Some(&[0.0, 0.0][..]));
+        assert_eq!(doc.tensor().row(2), Some(&[0.0, 0.0][..]));
+        // Untouched trailing token keeps row 3 = [4.0, 4.0].
+        assert_eq!(doc.tensor().row(3), Some(&[4.0, 4.0][..]));
+
+        // Merged phrase "New York" receives mean span vector ([0.5, 1.5]) in Vocab.
+        assert_eq!(vocab.get_vector_str("New York").unwrap(), vec![0.5, 1.5]);
     }
 }

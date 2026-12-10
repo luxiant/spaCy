@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use spacy_core::attrs::AttrId;
+use spacy_core::vectors::{FloretConfig, Vectors, VectorsMode};
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue};
 use spacy_infra::error::{Result, SpacyError};
@@ -18,12 +20,12 @@ use crate::tokenizer::Tokenizer;
 use super::meta::LanguageMeta;
 use super::{
     AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, Language, LanguageCallback,
-    PipeEntry, PipePosition, TokenizerFactory,
+    PipeEntry, PipePosition, TokenizerFactory, VectorsFactory,
 };
 
-// DD:DQ-78 — Assemble Language from Config with language defaults merge, overrides, interpolation, callbacks, @tokenizers, source copy, and O-4 vector guard.
+// DD:DQ-78 — Assemble Language from Config with language defaults merge, overrides, interpolation, callbacks, @tokenizers, and source copy.
 // DD:rej:reflection-fill-config — Replace runtime signature reflection auto_fill with LanguageDefaults and FactoryMeta::default_config merge.
-// DD:O-4 — Reject custom or non-empty [nlp.vectors] configurations with SpacyError::Unimplemented("O-4").
+// DD:DQ-122 — Resolve [nlp.vectors] built-in spacy.Vectors.v1 and RegistryHub VectorsFactory configurations.
 
 const DEFAULT_TOKENIZER_FACTORY: &str = "spacy.Tokenizer.v1";
 const DEFAULT_VECTORS_FACTORY: &str = "spacy.Vectors.v1";
@@ -127,10 +129,8 @@ pub(crate) fn assemble_from_config(
         defaults = cb.call(defaults)?;
     }
 
-    // 6. Validate [nlp.vectors] against O-4 boundary.
-    validate_nlp_vectors(interp_nlp)?;
-
-    // 7. Create or validate injected Vocab (E150 on language conflict).
+    // 6. Create or validate injected Vocab (E150 on language conflict).
+    let vocab_injected = options.vocab.is_some();
     let vocab = match options.vocab {
         Some(v) => {
             if !defaults.lang.is_empty() && !v.lang().is_empty() && v.lang() != defaults.lang {
@@ -147,6 +147,13 @@ pub(crate) fn assemble_from_config(
         }
         None => defaults.create_vocab()?,
     };
+
+    // 7. Resolve [nlp.vectors] (@vectors built-in or RegistryHub VectorsFactory).
+    if let Some(resolved_vecs) = resolve_nlp_vectors(interp_nlp, &vocab, options.registry_hub)?
+        && !vocab_injected
+    {
+        vocab.set_vectors(resolved_vecs)?;
+    }
 
     // 8. Resolve [nlp.tokenizer] (@tokenizers factory or built-in default).
     let tokenizer = resolve_nlp_tokenizer(interp_nlp, &defaults, &vocab, options.registry_hub)?;
@@ -348,13 +355,17 @@ pub(crate) fn copy_component_from_source(
     new_name: &str,
     warn_vectors: bool,
 ) -> Result<()> {
-    if warn_vectors && target.vocab().vectors() != source.vocab().vectors() {
-        emit_warning(
-            "W113",
-            &format!(
-                "Sourced component '{source_name}' may not work as expected: source vectors are not identical to current pipeline vectors."
-            ),
-        );
+    if warn_vectors {
+        let target_vecs = target.vocab().with_vectors(Clone::clone)?;
+        let source_vecs = source.vocab().with_vectors(Clone::clone)?;
+        if target_vecs != source_vecs {
+            emit_warning(
+                "W113",
+                &format!(
+                    "Sourced component '{source_name}' may not work as expected: source vectors are not identical to current pipeline vectors."
+                ),
+            );
+        }
     }
 
     let Some(idx) = source.components.iter().position(|e| e.name == source_name) else {
@@ -423,28 +434,164 @@ fn extract_target_lang(
     }
 }
 
-fn validate_nlp_vectors(nlp_sec: &ConfigSection) -> Result<()> {
+fn resolve_nlp_vectors(
+    nlp_sec: &ConfigSection,
+    vocab: &Arc<Vocab>,
+    registry_hub: Option<&RegistryHub>,
+) -> Result<Option<Vectors>> {
     let Some(val) = nlp_sec.get("vectors") else {
-        return Ok(());
+        return Ok(None);
     };
     match val {
-        ConfigValue::Null => Ok(()),
+        ConfigValue::Null => Ok(None),
         ConfigValue::Section(sec) => {
             if sec.is_empty() {
-                return Ok(());
+                return Ok(None);
             }
-            let is_default_empty = sec.len() == 1
-                && matches!(
-                    sec.get("@vectors"),
-                    Some(ConfigValue::String(name)) if name == DEFAULT_VECTORS_FACTORY
-                );
-            if is_default_empty {
-                Ok(())
-            } else {
-                Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            let Some(ConfigValue::String(factory_name)) = sec.get("@vectors") else {
+                return Err(SpacyError::Config(String::from(
+                    "[nlp.vectors] section must declare a string '@vectors' key",
+                )));
+            };
+
+            if factory_name == DEFAULT_VECTORS_FACTORY {
+                if let Some(hub) = registry_hub
+                    && hub.contains("vectors", DEFAULT_VECTORS_FACTORY)
+                {
+                    let factory = resolve_section_object::<VectorsFactory>(sec, hub, "vectors")?;
+                    return Ok(Some(factory.call(vocab)?));
+                }
+                return Ok(Some(build_builtin_vectors(sec)?));
+            }
+
+            let Some(hub) = registry_hub else {
+                return Err(SpacyError::Registry(format!(
+                    "cannot resolve @vectors = '{factory_name}' without a RegistryHub"
+                )));
+            };
+            let factory = resolve_section_object::<VectorsFactory>(sec, hub, "vectors")?;
+            Ok(Some(factory.call(vocab)?))
+        }
+        other => Err(SpacyError::Config(format!(
+            "expected [nlp.vectors] to be a section or null, found {other:?}"
+        ))),
+    }
+}
+
+fn build_builtin_vectors(sec: &ConfigSection) -> Result<Vectors> {
+    let name = match sec.get("name") {
+        None | Some(ConfigValue::Null) => None,
+        Some(ConfigValue::String(s)) => Some(s.clone()),
+        Some(other) => {
+            return Err(SpacyError::Config(format!(
+                "expected string or null for [nlp.vectors] name, found {other:?}"
+            )));
+        }
+    };
+
+    let mode = match sec.get("mode") {
+        None | Some(ConfigValue::Null) => VectorsMode::Default,
+        Some(ConfigValue::String(s)) => VectorsMode::parse(s)?,
+        Some(other) => {
+            return Err(SpacyError::Config(format!(
+                "expected string for [nlp.vectors] mode, found {other:?}"
+            )));
+        }
+    };
+
+    let (rows, width) = parse_vectors_shape(sec)?;
+
+    let attr = match sec.get("attr") {
+        None | Some(ConfigValue::Null) => AttrId::Orth,
+        Some(ConfigValue::String(s)) => AttrId::from_name(s).ok_or_else(|| {
+            SpacyError::Config(format!(
+                "unknown attribute name '{s}' in [nlp.vectors] attr"
+            ))
+        })?,
+        Some(other) => {
+            return Err(SpacyError::Config(format!(
+                "expected string for [nlp.vectors] attr, found {other:?}"
+            )));
+        }
+    };
+
+    match mode {
+        VectorsMode::Default => {
+            let mut vecs = Vectors::with_shape(rows, width)?;
+            vecs.set_name(name);
+            vecs.set_attr(attr);
+            Ok(vecs)
+        }
+        VectorsMode::Floret => {
+            let defaults = FloretConfig::default();
+            let floret = FloretConfig {
+                minn: parse_optional_u32(sec, "minn", defaults.minn)?,
+                maxn: parse_optional_u32(sec, "maxn", defaults.maxn)?,
+                hash_count: parse_optional_u32(sec, "hash_count", defaults.hash_count)?,
+                hash_seed: parse_optional_u32(sec, "hash_seed", defaults.hash_seed)?,
+                bow: parse_optional_string(sec, "bow", &defaults.bow)?,
+                eow: parse_optional_string(sec, "eow", &defaults.eow)?,
+            };
+            Vectors::new_floret_zeros(rows, width, floret, name, attr)
+        }
+    }
+}
+
+fn parse_vectors_shape(sec: &ConfigSection) -> Result<(usize, usize)> {
+    if let Some(val) = sec.get("shape") {
+        match val {
+            ConfigValue::Null => {}
+            ConfigValue::Array(items) if items.len() == 2 => {
+                let r = parse_nonneg_usize(&items[0], "nlp.vectors.shape[0]")?;
+                let w = parse_nonneg_usize(&items[1], "nlp.vectors.shape[1]")?;
+                return Ok((r, w));
+            }
+            other => {
+                return Err(SpacyError::Config(format!(
+                    "expected 2-element integer array for [nlp.vectors] shape, found {other:?}"
+                )));
             }
         }
-        _ => Err(SpacyError::Unimplemented { deferred_id: "O-4" }),
+    }
+    let rows = match sec.get("rows") {
+        None | Some(ConfigValue::Null) => 0,
+        Some(v) => parse_nonneg_usize(v, "nlp.vectors.rows")?,
+    };
+    let width = match sec.get("width") {
+        None | Some(ConfigValue::Null) => 0,
+        Some(v) => parse_nonneg_usize(v, "nlp.vectors.width")?,
+    };
+    Ok((rows, width))
+}
+
+fn parse_nonneg_usize(val: &ConfigValue, path: &str) -> Result<usize> {
+    match val {
+        ConfigValue::Int(n) if *n >= 0 => usize::try_from(*n)
+            .map_err(|_| SpacyError::Config(format!("{path} value {n} exceeds platform usize"))),
+        other => Err(SpacyError::Config(format!(
+            "expected non-negative integer for {path}, found {other:?}"
+        ))),
+    }
+}
+
+fn parse_optional_u32(sec: &ConfigSection, key: &str, default: u32) -> Result<u32> {
+    match sec.get(key) {
+        None | Some(ConfigValue::Null) => Ok(default),
+        Some(ConfigValue::Int(n)) if *n >= 0 => u32::try_from(*n)
+            .map_err(|_| SpacyError::Config(format!("[nlp.vectors] {key} value {n} exceeds u32"))),
+        Some(other) => Err(SpacyError::Config(format!(
+            "expected non-negative integer for [nlp.vectors] {key}, found {other:?}"
+        ))),
+    }
+}
+
+fn parse_optional_string(sec: &ConfigSection, key: &str, default: &str) -> Result<String> {
+    match sec.get(key) {
+        None | Some(ConfigValue::Null) => Ok(default.to_string()),
+        Some(ConfigValue::String(s)) => Ok(s.clone()),
+        Some(other) => Err(SpacyError::Config(format!(
+            "expected string for [nlp.vectors] {key}, found {other:?}"
+        ))),
     }
 }
 

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 spacy-infra = { workspace = true }
+spacy-tensor = { workspace = true }
 spacy-core = { workspace = true }
 spacy-language = { workspace = true }
 serde = { workspace = true }

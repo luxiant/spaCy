@@ -3,15 +3,17 @@
 //! This crate implements Layer 1 foundational domain symbols, attributes,
 //! universal part-of-speech tags, lexeme/token records, and low-level serialization
 //! helpers; Layer 2 string interning, lexical attribute getters, morphology, lookup
-//! tables, placeholder word vectors, and the shared `Vocab`; and Layer 3 document
+//! tables, word vectors, and the shared `Vocab`; and Layer 3 document
 //! and token containers (`Doc`, `Token`, `Span`, `MorphAnalysis`, `SpanGroup`,
 //! `Retokenizer`, `Underscore`, `AttrArray`, `DocBin`).
 
 #![deny(unsafe_code)]
 
 // DD:DQ-28 — Integrate crates/spacy-core with unidirectional dependency on spacy-infra.
+// DD:DQ-112 — Consume spacy-tensor unidirectionally from spacy-core.
 
 pub mod attrs;
+pub(crate) mod diag;
 pub mod lex_attrs;
 pub mod lexeme;
 pub mod lookups;
@@ -40,5 +42,5 @@ pub use tokens::{
     SplitHead, Token, TokenAttrValue, TokenMut, Underscore, UnderscoreMut, UserDataKey,
 };
 pub use typedefs::{AttrT, FlagsT, HashId, SymbolId};
-pub use vectors::Vectors;
+pub use vectors::{FloretConfig, MostSimilarResult, Vectors, VectorsFindResult, VectorsMode};
 pub use vocab::{Vocab, VocabOptions, WritingSystem};

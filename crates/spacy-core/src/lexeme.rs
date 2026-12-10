@@ -1,32 +1,53 @@
 //! Snapshot vocabulary entry (`Lexeme`) pairing a copied [`LexemeData`] with [`Arc<StringStore>`].
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-use spacy_infra::error::Result;
+use spacy_infra::error::{Result, SpacyError};
 
 use crate::attrs::AttrId;
+use crate::diag::emit_warning;
 use crate::strings::StringStore;
 use crate::structs::{LexemeData, OOV_RANK};
 use crate::typedefs::{FlagsT, HashId};
+use crate::vectors::{Vectors, VectorsMode};
 
 // DD:DQ-35 — Model Lexeme as a lock-free snapshot pairing LexemeData with Arc<StringStore>.
+// DD:DQ-120 — Implement Lexeme vector, has_vector, vector_norm, and similarity with E010/E073/[W008].
 
 /// A word-type entry in a [`crate::vocab::Vocab`], independent of document context.
 ///
-/// `Lexeme` holds a copy of [`LexemeData`] alongside a shared [`Arc<StringStore>`],
-/// allowing lock-free concurrent inspection across threads. Mutations to vocabulary
-/// state go through explicit update methods on [`crate::vocab::Vocab`].
+/// `Lexeme` holds a copy of [`LexemeData`] alongside a shared [`Arc<StringStore>`] and an
+/// optional shared [`Vectors`] handle, allowing concurrent inspection across threads.
 #[derive(Debug, Clone)]
 pub struct Lexeme {
     data: LexemeData,
     strings: Arc<StringStore>,
+    vectors: Option<Arc<RwLock<Vectors>>>,
 }
 
 impl Lexeme {
     /// Construct a `Lexeme` snapshot from raw [`LexemeData`] and a shared [`StringStore`].
     #[must_use]
     pub fn new(data: LexemeData, strings: Arc<StringStore>) -> Self {
-        Self { data, strings }
+        Self {
+            data,
+            strings,
+            vectors: None,
+        }
+    }
+
+    /// Construct a `Lexeme` snapshot bound to a shared [`Vectors`] lock domain.
+    #[must_use]
+    pub(crate) fn with_vectors(
+        data: LexemeData,
+        strings: Arc<StringStore>,
+        vectors: Arc<RwLock<Vectors>>,
+    ) -> Self {
+        Self {
+            data,
+            strings,
+            vectors: Some(vectors),
+        }
     }
 
     /// Return a reference to the underlying [`LexemeData`] snapshot.
@@ -271,6 +292,146 @@ impl Lexeme {
     #[must_use]
     pub const fn is_stop(&self) -> bool {
         self.check_flag(AttrId::IsStop)
+    }
+
+    /// Return `true` if this lexeme has an associated word vector in the attached vocabulary.
+    pub fn has_vector(&self) -> Result<bool> {
+        let Some(ref lock) = self.vectors else {
+            return Ok(false);
+        };
+        let guard = lock
+            .read()
+            .map_err(|_| SpacyError::Internal(String::from("Lexeme vectors read lock poisoned")))?;
+        if guard.mode() == VectorsMode::Floret {
+            return Ok(true);
+        }
+        let key = self.attr_hash(guard.attr());
+        Ok(guard.contains_key(key))
+    }
+
+    /// Return this lexeme's word vector (`E010` when vocabulary vector width is `0`).
+    pub fn vector(&self) -> Result<Vec<f32>> {
+        let Some(ref lock) = self.vectors else {
+            return Err(SpacyError::domain(
+                "E010",
+                "Word vectors set to length 0. This may be because you don't have a model installed or loaded, or because your model doesn't include word vectors.",
+            ));
+        };
+        let guard = lock
+            .read()
+            .map_err(|_| SpacyError::Internal(String::from("Lexeme vectors read lock poisoned")))?;
+        let width = guard.width();
+        if width == 0 {
+            return Err(SpacyError::domain(
+                "E010",
+                "Word vectors set to length 0. This may be because you don't have a model installed or loaded, or because your model doesn't include word vectors.",
+            ));
+        }
+        let key = self.attr_hash(guard.attr());
+        match guard.mode() {
+            VectorsMode::Default => match guard.get(key) {
+                Ok(slice) => Ok(slice.to_vec()),
+                Err(_) => Ok(vec![0.0_f32; width]),
+            },
+            VectorsMode::Floret => {
+                if key == 0 {
+                    return Ok(vec![0.0_f32; width]);
+                }
+                match self.strings.get(key) {
+                    Ok(text) => guard.get_floret_str(&text),
+                    Err(_) => Ok(vec![0.0_f32; width]),
+                }
+            }
+        }
+    }
+
+    /// Assign a word vector for this lexeme (`E073` if `vector.len()` differs from existing width).
+    pub fn set_vector(&self, vector: &[f32]) -> Result<()> {
+        let Some(ref lock) = self.vectors else {
+            return Err(SpacyError::domain(
+                "E073",
+                format!(
+                    "Cannot assign vector of length {}. Existing vectors have length 0.",
+                    vector.len()
+                ),
+            ));
+        };
+        let mut guard = lock.write().map_err(|_| {
+            SpacyError::Internal(String::from("Lexeme vectors write lock poisoned"))
+        })?;
+        let width = guard.width();
+        if vector.len() != width {
+            return Err(SpacyError::domain(
+                "E073",
+                format!(
+                    "Cannot assign vector of length {}. Existing vectors have length {width}.",
+                    vector.len()
+                ),
+            ));
+        }
+        let key = self.attr_hash(guard.attr());
+        if guard.mode() == VectorsMode::Default && guard.is_full() && !guard.contains_key(key) {
+            let grown = ((guard.len() as f64) * 1.3) as usize;
+            let new_rows = grown.max(100);
+            guard.resize(new_rows, width)?;
+        }
+        let _row = guard.add(key, vector)?;
+        Ok(())
+    }
+
+    /// Return the L2 norm of this lexeme's word vector (`E010` when vector width is `0`).
+    pub fn vector_norm(&self) -> Result<f32> {
+        let vec = self.vector()?;
+        let sum_sq: f64 = vec.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
+        Ok(if sum_sq == 0.0 {
+            0.0
+        } else {
+            sum_sq.sqrt() as f32
+        })
+    }
+
+    /// Compute semantic cosine similarity with `other`, returning `1.0` for identical `orth`
+    /// and emitting `[W008]` + returning `0.0` when either vector has zero L2 norm.
+    pub fn similarity(&self, other: &Lexeme) -> Result<f64> {
+        if self.data.orth == other.data.orth {
+            return Ok(1.0);
+        }
+        let norm_a = self.vector_norm()?;
+        let norm_b = other.vector_norm()?;
+        if norm_a == 0.0 || norm_b == 0.0 {
+            emit_warning(
+                "W008",
+                "Evaluating Lexeme.similarity based on empty vectors.",
+            );
+            return Ok(0.0);
+        }
+        let vec_a = self.vector()?;
+        let vec_b = other.vector()?;
+        if vec_a.len() != vec_b.len() {
+            return Err(SpacyError::Tensor(format!(
+                "Lexeme vector length mismatch: {} vs {}",
+                vec_a.len(),
+                vec_b.len()
+            )));
+        }
+        let dot: f64 = vec_a
+            .iter()
+            .zip(vec_b.iter())
+            .map(|(&a, &b)| f64::from(a) * f64::from(b))
+            .sum();
+        Ok(dot / (f64::from(norm_a) * f64::from(norm_b)))
+    }
+
+    fn attr_hash(&self, attr: AttrId) -> HashId {
+        match attr {
+            AttrId::Lower => self.data.lower,
+            AttrId::Norm => self.data.norm,
+            AttrId::Shape => self.data.shape,
+            AttrId::Prefix => self.data.prefix,
+            AttrId::Suffix => self.data.suffix,
+            AttrId::Lang => self.data.lang,
+            _ => self.data.orth,
+        }
     }
 }
 

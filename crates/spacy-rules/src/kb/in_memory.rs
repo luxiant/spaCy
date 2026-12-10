@@ -1,4 +1,4 @@
-//! Deterministic in-memory lookup Knowledge Base (`InMemoryLookupKB`) (`DQ-93`, `DQ-94`, `DQ-95`).
+//! Deterministic in-memory lookup Knowledge Base (`InMemoryLookupKB`) (`DQ-93`, `DQ-95`, `DQ-123`).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -13,14 +13,15 @@ use spacy_core::util::{BytesGetter, to_bytes_map};
 use spacy_core::vocab::Vocab;
 use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::serde::{msgpack_dumps, msgpack_loads};
+use spacy_tensor::array::Floats2d;
+use spacy_tensor::msgpack_numpy::{dumps_floats2d, loads_floats2d};
 
 use crate::diag::emit_warning;
 use crate::kb::{Candidate, KnowledgeBase};
 
 // DD:DQ-93 — Store entities and aliases deterministically in BTreeMap with strict domain validation.
-// DD:DQ-94 — Enforce O-4 unimplemented boundary on non-zero vector dimensions and vector operations.
 // DD:DQ-95 — Serialize via 4-key MessagePack bundle and exclude-aware directory layout (contents + strings.json).
-// DD:O-4 — Entity vectors remain deferred until the ML/tensor arc.
+// DD:DQ-123 — Back InMemoryLookupKB entity vectors with Floats2d, E141 validation, and msgpack_numpy serialization.
 
 /// Floating-point rounding tolerance matching Python spaCy's `1.00001` cumulative prior probability cap.
 pub const PRIOR_PROB_SUM_TOLERANCE: f64 = 1e-5;
@@ -30,6 +31,7 @@ const MAX_PRIOR_PROB_SUM: f64 = 1.0 + PRIOR_PROB_SUM_TOLERANCE;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 struct EntityRecord {
     freq: f32,
+    vector_row: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -45,29 +47,33 @@ struct KbHeader {
     entity_vector_length: usize,
 }
 
-/// Deterministic in-memory [`KnowledgeBase`] implementation (`DQ-93`, `DQ-94`, `DQ-95`).
+/// Deterministic in-memory [`KnowledgeBase`] implementation (`DQ-93`, `DQ-95`, `DQ-123`).
 #[derive(Debug, Clone)]
 pub struct InMemoryLookupKB {
     vocab: Arc<Vocab>,
     entity_vector_length: usize,
+    entity_vectors: Floats2d,
     entities: BTreeMap<HashId, EntityRecord>,
     aliases: BTreeMap<HashId, Vec<AliasCandidate>>,
 }
 
 impl InMemoryLookupKB {
-    /// Create an empty [`InMemoryLookupKB`] bound to `vocab`.
-    ///
-    /// Passing `entity_vector_length > 0` returns `SpacyError::Unimplemented { deferred_id: "O-4" }` (`DQ-94`).
+    /// Create an empty [`InMemoryLookupKB`] bound to `vocab` with entity vector dimensionality `entity_vector_length`.
     pub fn new(vocab: Arc<Vocab>, entity_vector_length: usize) -> Result<Self> {
-        if entity_vector_length > 0 {
-            return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
-        }
+        let entity_vectors = Floats2d::zeros(0, entity_vector_length)?;
         Ok(Self {
             vocab,
-            entity_vector_length: 0,
+            entity_vector_length,
+            entity_vectors,
             entities: BTreeMap::new(),
             aliases: BTreeMap::new(),
         })
+    }
+
+    /// Borrow the compact `(nr_entities, entity_vector_length)` entity vector matrix.
+    #[must_use]
+    pub const fn entity_vectors_matrix(&self) -> &Floats2d {
+        &self.entity_vectors
     }
 
     /// Return the number of entities stored in this KB (equivalent to [`Self::get_size_entities`]).
@@ -128,30 +134,50 @@ impl InMemoryLookupKB {
 
     /// Add a single entity to the KB, returning its interned [`HashId`].
     ///
-    /// - Non-empty `entity_vector` returns `SpacyError::Unimplemented { deferred_id: "O-4" }` (`DQ-94`).
-    /// - Duplicate entities emit `[W018]` and are ignored without overwriting prior frequency.
+    /// - Duplicate entities emit `[W018]` and are ignored without overwriting prior frequency or vector.
+    /// - Vector length mismatch against `entity_vector_length` returns `SpacyError::Domain` (`E141`).
     pub fn add_entity(&mut self, entity: &str, freq: f32, entity_vector: &[f32]) -> Result<HashId> {
-        if !entity_vector.is_empty() {
-            return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
-        }
-        let entity_hash = self.vocab.strings().add(entity)?;
-        if self.entities.contains_key(&entity_hash) {
+        let existing_hash = self.vocab.strings().as_int(entity);
+        if self.entities.contains_key(&existing_hash) {
             emit_warning(
                 "W018",
                 &format!(
                     "Entity '{entity}' already exists in the Knowledge Base - ignoring the duplicate entry."
                 ),
             );
-            return Ok(entity_hash);
+            return Ok(existing_hash);
         }
-        self.entities.insert(entity_hash, EntityRecord { freq });
+        if entity_vector.len() != self.entity_vector_length {
+            return Err(SpacyError::domain(
+                "E141",
+                format!(
+                    "Entity vectors in the Knowledge Base should be of length {}, but found a vector of length {}.",
+                    self.entity_vector_length,
+                    entity_vector.len()
+                ),
+            ));
+        }
+
+        let entity_hash = self.vocab.strings().add(entity)?;
+        let vector_row = self.entity_vectors.nrows();
+        let mut flat = Vec::with_capacity(
+            self.entity_vectors
+                .as_slice()
+                .len()
+                .saturating_add(entity_vector.len()),
+        );
+        flat.extend_from_slice(self.entity_vectors.as_slice());
+        flat.extend_from_slice(entity_vector);
+        self.entity_vectors = Floats2d::from_vec(vector_row + 1, self.entity_vector_length, flat)?;
+        self.entities
+            .insert(entity_hash, EntityRecord { freq, vector_row });
         Ok(entity_hash)
     }
 
     /// Replace all entities (and reset existing aliases) from parallel slices.
     ///
-    /// - Mismatched slice lengths return `SpacyError::Domain` (`E140`) prior to `O-4` checks.
-    /// - Any non-empty vector returns `SpacyError::Unimplemented { deferred_id: "O-4" }` atomically.
+    /// - Mismatched slice lengths return `SpacyError::Domain` (`E140`).
+    /// - Any entity vector whose length differs from `entity_vector_length` returns `E141` atomically.
     /// - Duplicate entries emit `[W018]` and keep the first occurrence.
     pub fn set_entities(
         &mut self,
@@ -166,18 +192,34 @@ impl InMemoryLookupKB {
             ));
         }
         for vec in entity_vectors {
-            if !vec.is_empty() {
-                return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
+            if vec.len() != self.entity_vector_length {
+                return Err(SpacyError::domain(
+                    "E141",
+                    format!(
+                        "Entity vectors in the Knowledge Base should be of length {}, but found a vector of length {}.",
+                        self.entity_vector_length,
+                        vec.len()
+                    ),
+                ));
             }
         }
 
         let mut new_entities = BTreeMap::new();
-        for (&entity, &freq) in entities.iter().zip(freqs.iter()) {
+        let mut new_flat =
+            Vec::with_capacity(entities.len().saturating_mul(self.entity_vector_length));
+        let mut next_row = 0usize;
+        for ((&entity, &freq), &vec) in entities.iter().zip(freqs.iter()).zip(entity_vectors.iter())
+        {
             let entity_hash = self.vocab.strings().add(entity)?;
             if let std::collections::btree_map::Entry::Vacant(slot) =
                 new_entities.entry(entity_hash)
             {
-                slot.insert(EntityRecord { freq });
+                slot.insert(EntityRecord {
+                    freq,
+                    vector_row: next_row,
+                });
+                new_flat.extend_from_slice(vec);
+                next_row += 1;
             } else {
                 emit_warning(
                     "W018",
@@ -188,22 +230,44 @@ impl InMemoryLookupKB {
             }
         }
 
+        self.entity_vectors =
+            Floats2d::from_vec(new_entities.len(), self.entity_vector_length, new_flat)?;
         self.entities = new_entities;
         self.aliases.clear();
         Ok(())
     }
 
-    /// Remove `entity` from the KB (`E134` if unregistered) and strip it from all alias candidate lists.
+    /// Remove `entity` from the KB (`E134` if unregistered), compact entity vectors deterministically,
+    /// and strip it from all alias candidate lists.
     ///
     /// Any alias whose remaining candidate list becomes empty is also removed.
     pub fn remove_entity(&mut self, entity: &str) -> Result<()> {
         let entity_hash = self.vocab.strings().as_int(entity);
-        if self.entities.remove(&entity_hash).is_none() {
+        let Some(removed) = self.entities.remove(&entity_hash) else {
             return Err(SpacyError::domain(
                 "E134",
                 format!("Entity '{entity}' is not defined in the Knowledge Base."),
             ));
+        };
+
+        let width = self.entity_vector_length;
+        let remaining_rows = self.entities.len();
+        let mut new_flat = Vec::with_capacity(remaining_rows.saturating_mul(width));
+        let old_slice = self.entity_vectors.as_slice();
+        for row_idx in 0..self.entity_vectors.nrows() {
+            if row_idx == removed.vector_row {
+                continue;
+            }
+            let start = row_idx * width;
+            new_flat.extend_from_slice(&old_slice[start..start + width]);
         }
+        self.entity_vectors = Floats2d::from_vec(remaining_rows, width, new_flat)?;
+        for rec in self.entities.values_mut() {
+            if rec.vector_row > removed.vector_row {
+                rec.vector_row -= 1;
+            }
+        }
+
         for cands in self.aliases.values_mut() {
             cands.retain(|c| c.entity != entity_hash);
         }
@@ -392,10 +456,15 @@ impl InMemoryLookupKB {
         let mut out = Vec::with_capacity(cands.len());
         for cand in cands {
             if let Some(rec) = self.entities.get(&cand.entity) {
-                out.push(Candidate::new(
+                let entity_vec = match self.entity_vectors.row(rec.vector_row) {
+                    Some(row) => row.to_vec(),
+                    None => vec![0.0_f32; self.entity_vector_length],
+                };
+                out.push(Candidate::with_vector(
                     Arc::clone(&self.vocab),
                     cand.entity,
                     rec.freq,
+                    entity_vec,
                     alias_hash,
                     cand.prior_prob,
                 ));
@@ -418,8 +487,21 @@ impl KnowledgeBase for InMemoryLookupKB {
         Ok(self.get_alias_candidates(mention.text()))
     }
 
-    fn get_vector(&self, _entity: &str) -> Result<Vec<f32>> {
-        Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+    fn get_vector(&self, entity: &str) -> Result<Vec<f32>> {
+        let entity_hash = self.vocab.strings().as_int(entity);
+        match self.entities.get(&entity_hash) {
+            Some(rec) => {
+                let row = self.entity_vectors.row(rec.vector_row).ok_or_else(|| {
+                    SpacyError::Internal(format!(
+                        "InMemoryLookupKB vector_row {} out of bounds ({})",
+                        rec.vector_row,
+                        self.entity_vectors.nrows()
+                    ))
+                })?;
+                Ok(row.to_vec())
+            }
+            None => Ok(vec![0.0_f32; self.entity_vector_length]),
+        }
     }
 
     fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -428,12 +510,26 @@ impl KnowledgeBase for InMemoryLookupKB {
             nr_aliases: self.aliases.len(),
             entity_vector_length: self.entity_vector_length,
         };
-        let entity_vectors: Vec<Vec<f32>> = Vec::new();
-        let entries: Vec<(HashId, f32)> = self
-            .entities
-            .iter()
-            .map(|(&id, rec)| (id, rec.freq))
-            .collect();
+        let mut entries: Vec<(HashId, f32)> = Vec::with_capacity(self.entities.len());
+        let mut ordered_flat: Vec<f32> = Vec::with_capacity(
+            self.entities
+                .len()
+                .saturating_mul(self.entity_vector_length),
+        );
+        for (&id, rec) in &self.entities {
+            entries.push((id, rec.freq));
+            let row = self.entity_vectors.row(rec.vector_row).ok_or_else(|| {
+                SpacyError::Internal(format!(
+                    "InMemoryLookupKB vector_row {} out of bounds ({})",
+                    rec.vector_row,
+                    self.entity_vectors.nrows()
+                ))
+            })?;
+            ordered_flat.extend_from_slice(row);
+        }
+        let ordered_vectors =
+            Floats2d::from_vec(self.entities.len(), self.entity_vector_length, ordered_flat)?;
+
         let aliases: Vec<(HashId, Vec<(HashId, f32)>)> = self
             .aliases
             .iter()
@@ -449,7 +545,7 @@ impl KnowledgeBase for InMemoryLookupKB {
         getters.insert("header", Box::new(|| msgpack_dumps(&header)));
         getters.insert(
             "entity_vectors",
-            Box::new(|| msgpack_dumps(&entity_vectors)),
+            Box::new(|| dumps_floats2d(&ordered_vectors)),
         );
         getters.insert("entries", Box::new(|| msgpack_dumps(&entries)));
         getters.insert("aliases", Box::new(|| msgpack_dumps(&aliases)));
@@ -489,15 +585,7 @@ impl KnowledgeBase for InMemoryLookupKB {
             })?;
 
         let header: KbHeader = msgpack_loads(header_raw)?;
-        if header.entity_vector_length > 0 {
-            return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
-        }
-
-        let entity_vectors: Vec<Vec<f32>> = msgpack_loads(vectors_raw)?;
-        if entity_vectors.iter().any(|v| !v.is_empty()) {
-            return Err(SpacyError::Unimplemented { deferred_id: "O-4" });
-        }
-
+        let entity_vectors = loads_floats2d(vectors_raw)?;
         let entries_list: Vec<(HashId, f32)> = msgpack_loads(entries_raw)?;
         let aliases_list: Vec<(HashId, Vec<(HashId, f32)>)> = msgpack_loads(aliases_raw)?;
 
@@ -513,10 +601,33 @@ impl KnowledgeBase for InMemoryLookupKB {
                 ),
             });
         }
+        if entity_vectors.nrows() != header.nr_entities
+            || entity_vectors.ncols() != header.entity_vector_length
+        {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: format!(
+                    "InMemoryLookupKB entity_vectors shape {:?} does not match header ({}, {})",
+                    entity_vectors.shape(),
+                    header.nr_entities,
+                    header.entity_vector_length
+                ),
+            });
+        }
 
         let mut new_entities = BTreeMap::new();
-        for (entity_hash, freq) in entries_list {
-            new_entities.insert(entity_hash, EntityRecord { freq });
+        for (vector_row, (entity_hash, freq)) in entries_list.into_iter().enumerate() {
+            if new_entities
+                .insert(entity_hash, EntityRecord { freq, vector_row })
+                .is_some()
+            {
+                return Err(SpacyError::Serialization {
+                    format: "msgpack",
+                    message: format!(
+                        "InMemoryLookupKB payload contains duplicate entity hash {entity_hash}"
+                    ),
+                });
+            }
         }
 
         let mut new_aliases = BTreeMap::new();
@@ -546,7 +657,8 @@ impl KnowledgeBase for InMemoryLookupKB {
             new_aliases.insert(alias_hash, parsed_cands);
         }
 
-        self.entity_vector_length = 0;
+        self.entity_vector_length = header.entity_vector_length;
+        self.entity_vectors = entity_vectors;
         self.entities = new_entities;
         self.aliases = new_aliases;
         Ok(())
@@ -657,30 +769,31 @@ mod tests {
     }
 
     #[test]
-    fn kb_crud_probability_bounds_remove_cleanup_and_o4_boundaries() {
+    fn kb_crud_probability_bounds_remove_cleanup_and_entity_vectors() {
         let vocab = Arc::new(Vocab::new());
 
-        // O-4 boundary on entity_vector_length > 0
-        assert!(matches!(
-            InMemoryLookupKB::new(Arc::clone(&vocab), 64),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-
-        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 0).unwrap();
+        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 3).unwrap();
         assert!(kb.is_empty());
+        assert_eq!(kb.entity_vector_length(), 3);
+        assert_eq!(kb.entity_vectors_matrix().shape(), [0, 3]);
 
-        // Non-empty entity vector triggers O-4
-        assert!(matches!(
-            kb.add_entity("Q1", 10.5, &[0.1, 0.2]),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        // Wrong vector length triggers E141
+        assert_eq!(
+            kb.add_entity("Q1", 10.5, &[0.1, 0.2]).unwrap_err().code(),
+            Some("E141")
+        );
 
         // Add entities (including duplicate W018 ignore)
-        kb.add_entity("Q53", 33.5, &[]).unwrap();
-        kb.add_entity("Q17", 2.0, &[]).unwrap();
-        kb.add_entity("Q53", 999.0, &[]).unwrap(); // duplicate ignored -> freq remains 33.5
+        kb.add_entity("Q53", 33.5, &[1.0, 2.0, 3.0]).unwrap();
+        kb.add_entity("Q17", 2.0, &[4.0, 5.0, 6.0]).unwrap();
+        kb.add_entity("Q53", 999.0, &[9.0, 9.0, 9.0]).unwrap(); // duplicate ignored -> freq & vec unchanged
         assert_eq!(kb.get_size_entities(), 2);
+        assert_eq!(kb.entity_vectors_matrix().shape(), [2, 3]);
         assert!(kb.contains_entity("Q53"));
+        assert_eq!(kb.get_vector("Q53").unwrap(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(kb.get_vector("Q17").unwrap(), vec![4.0, 5.0, 6.0]);
+        // Unregistered entity returns zero vector of entity_vector_length
+        assert_eq!(kb.get_vector("UNKNOWN").unwrap(), vec![0.0, 0.0, 0.0]);
 
         // Alias validation errors
         assert_eq!(
@@ -733,7 +846,7 @@ mod tests {
             Some("E133")
         );
 
-        kb.add_entity("Q007", 7.25, &[]).unwrap();
+        kb.add_entity("Q007", 7.25, &[7.0, 8.0, 9.0]).unwrap();
         kb.add_alias("spy", &["Q53"], &[0.4]).unwrap();
         kb.append_alias("spy", "Q007", 0.6).unwrap();
         // Duplicate entity-alias with 0.0 prob emits W024 and ignores
@@ -750,27 +863,30 @@ mod tests {
         assert_eq!(cands.len(), 2);
         assert_eq!(cands[0].entity_().unwrap().as_ref(), "Q53");
         assert!((cands[0].entity_freq() - 33.5).abs() < 1e-6);
-        assert!(matches!(
-            cands[0].entity_vector(),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-        assert!(matches!(
-            kb_dyn.get_vector("Q53"),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
-        assert!(matches!(
-            kb_dyn.get_vectors(&["Q53"]),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        assert_eq!(cands[0].entity_vector().unwrap(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(cands[1].entity_vector().unwrap(), vec![7.0, 8.0, 9.0]);
+        assert_eq!(kb_dyn.get_vector("Q53").unwrap(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(
+            kb_dyn.get_vectors(&["Q53", "MISSING"]).unwrap(),
+            vec![vec![1.0, 2.0, 3.0], vec![0.0, 0.0, 0.0]]
+        );
         let batch = get_candidates_batch(kb_dyn, &[sp0, sp1]).unwrap();
         assert_eq!(batch.len(), 2);
 
-        // remove_entity cleans alias references and removes aliases with 0 remaining candidates
+        // Candidate::new 5-arg backwards compatibility
+        let legacy_cand = Candidate::new(Arc::clone(&vocab), 1, 1.0, 2, 0.5);
+        assert!(legacy_cand.entity_vector().unwrap().is_empty());
+
+        // remove_entity cleans alias references, compacts vectors deterministically, and preserves remaining entity vectors
         kb.add_alias("only_q17", &["Q17"], &[0.8]).unwrap();
         assert!(kb.contains_alias("only_q17"));
         kb.remove_entity("Q17").unwrap();
         assert!(!kb.contains_entity("Q17"));
         assert!(!kb.contains_alias("only_q17"));
+        assert_eq!(kb.entity_vectors_matrix().shape(), [2, 3]);
+        assert_eq!(kb.get_vector("Q53").unwrap(), vec![1.0, 2.0, 3.0]);
+        assert_eq!(kb.get_vector("Q007").unwrap(), vec![7.0, 8.0, 9.0]);
+        assert_eq!(kb.get_vector("Q17").unwrap(), vec![0.0, 0.0, 0.0]);
         assert_eq!(kb.get_alias_candidates("bond").len(), 1);
         assert_eq!(kb.remove_entity("Q17").unwrap_err().code(), Some("E134"));
 
@@ -779,66 +895,82 @@ mod tests {
         assert!(!kb.contains_alias("bond"));
         assert_eq!(kb.remove_alias("bond").unwrap_err().code(), Some("E176"));
 
-        // set_entities: E140 checked BEFORE O-4, and clears existing aliases
+        // set_entities: E140 and E141 atomic validation, and clears existing aliases
         assert_eq!(
-            kb.set_entities(&["A", "B"], &[1.0], &[&[], &[]])
+            kb.set_entities(&["A", "B"], &[1.0], &[&[1.0, 2.0, 3.0], &[4.0, 5.0, 6.0]])
                 .unwrap_err()
                 .code(),
             Some("E140")
         );
-        assert!(matches!(
-            kb.set_entities(&["A"], &[1.0], &[&[1.0]]),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
-        ));
+        assert_eq!(
+            kb.set_entities(&["A"], &[1.0], &[&[1.0]])
+                .unwrap_err()
+                .code(),
+            Some("E141")
+        );
         // Atomic: previous state preserved after failed set_entities
         assert!(kb.contains_alias("spy"));
-        kb.set_entities(&["E1", "E2"], &[1.5, 2.5], &[&[], &[]])
-            .unwrap();
+        kb.set_entities(
+            &["E1", "E2"],
+            &[1.5, 2.5],
+            &[&[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0]],
+        )
+        .unwrap();
         assert_eq!(kb.get_size_entities(), 2);
         assert_eq!(kb.get_size_aliases(), 0);
+        assert_eq!(kb.get_vector("E1").unwrap(), vec![1.0, 0.0, 0.0]);
+        assert_eq!(kb.get_vector("E2").unwrap(), vec![0.0, 1.0, 0.0]);
     }
 
     #[test]
-    fn kb_serialization_bytes_disk_o4_payload_and_multithreaded_trait_queries() {
+    fn kb_serialization_bytes_disk_vectors_and_multithreaded_trait_queries() {
         let vocab = Arc::new(Vocab::new());
-        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 0).unwrap();
-        kb.add_entity("Q1", 12.5, &[]).unwrap();
-        kb.add_entity("Q2", 4.0, &[]).unwrap();
+        let mut kb = InMemoryLookupKB::new(Arc::clone(&vocab), 2).unwrap();
+        kb.add_entity("Q1", 12.5, &[0.25, -0.5]).unwrap();
+        kb.add_entity("Q2", 4.0, &[1.5, 2.5]).unwrap();
         kb.add_alias("apple", &["Q1", "Q2"], &[0.7, 0.3]).unwrap();
 
-        // to_bytes -> from_bytes replaces state atomically
+        // to_bytes -> from_bytes replaces state atomically and deterministically
         let bytes = kb.to_bytes().unwrap();
+        let bytes_again = kb.to_bytes().unwrap();
+        assert_eq!(bytes, bytes_again);
+
         let mut restored = InMemoryLookupKB::new(Arc::clone(&vocab), 0).unwrap();
         restored.add_entity("OLD", 1.0, &[]).unwrap();
         restored.from_bytes(&bytes).unwrap();
         assert!(!restored.contains_entity("OLD"));
+        assert_eq!(restored.entity_vector_length(), 2);
         assert_eq!(restored.get_size_entities(), 2);
-        assert_eq!(restored.get_alias_candidates("apple").len(), 2);
+        assert_eq!(restored.get_vector("Q1").unwrap(), vec![0.25, -0.5]);
+        assert_eq!(restored.get_vector("Q2").unwrap(), vec![1.5, 2.5]);
+        let cands = restored.get_alias_candidates("apple");
+        assert_eq!(cands.len(), 2);
+        assert_eq!(cands[0].entity_vector().unwrap(), vec![0.25, -0.5]);
 
         // Corrupt bytes rejected
         assert!(restored.from_bytes(b"not-msgpack").is_err());
 
-        // Non-zero vector header payload triggers O-4
+        // Mismatched entity_vectors shape vs header rejected explicitly
         let bad_header = KbHeader {
             nr_entities: 0,
             nr_aliases: 0,
             entity_vector_length: 8,
         };
-        let empty_vecs: Vec<Vec<f32>> = Vec::new();
+        let wrong_mat = Floats2d::zeros(0, 4).unwrap();
         let empty_entries: Vec<(HashId, f32)> = Vec::new();
         let empty_aliases: Vec<(HashId, Vec<(HashId, f32)>)> = Vec::new();
         let mut bad_getters: BTreeMap<&str, BytesGetter<'_>> = BTreeMap::new();
         bad_getters.insert("header", Box::new(|| msgpack_dumps(&bad_header)));
-        bad_getters.insert("entity_vectors", Box::new(|| msgpack_dumps(&empty_vecs)));
+        bad_getters.insert("entity_vectors", Box::new(|| dumps_floats2d(&wrong_mat)));
         bad_getters.insert("entries", Box::new(|| msgpack_dumps(&empty_entries)));
         bad_getters.insert("aliases", Box::new(|| msgpack_dumps(&empty_aliases)));
         let bad_bytes = to_bytes_map(&bad_getters, &[]).unwrap();
         assert!(matches!(
             restored.from_bytes(&bad_bytes),
-            Err(SpacyError::Unimplemented { deferred_id: "O-4" })
+            Err(SpacyError::Serialization { .. })
         ));
 
-        // Directory to_disk -> from_disk into fresh Vocab (restores strings.json too)
+        // Directory to_disk -> from_disk into fresh Vocab (restores strings.json and entity vectors)
         let dir = temp_dir_path("roundtrip");
         if dir.exists() {
             let _ = fs::remove_dir_all(&dir);
@@ -850,8 +982,11 @@ mod tests {
         let fresh_vocab = Arc::new(Vocab::new());
         let mut disk_kb = InMemoryLookupKB::new(Arc::clone(&fresh_vocab), 0).unwrap();
         disk_kb.from_disk(&dir, &[]).unwrap();
+        assert_eq!(disk_kb.entity_vector_length(), 2);
         assert_eq!(disk_kb.get_entity_strings().unwrap().len(), 2);
         assert_eq!(disk_kb.get_alias_strings().unwrap(), vec!["apple"]);
+        assert_eq!(disk_kb.get_vector("Q1").unwrap(), vec![0.25, -0.5]);
+        assert_eq!(disk_kb.get_vector("Q2").unwrap(), vec![1.5, 2.5]);
 
         // E928 when path is a regular file; E929 when path does not exist
         let file_path = dir.join("contents");
@@ -879,11 +1014,14 @@ mod tests {
             let d = Arc::clone(&doc);
             handles.push(thread::spawn(move || {
                 let sp = d.slice(0, 1).unwrap();
-                k.get_candidates(sp).unwrap().len()
+                let c = k.get_candidates(sp).unwrap();
+                (c.len(), k.get_vector("Q1").unwrap())
             }));
         }
         for h in handles {
-            assert_eq!(h.join().unwrap(), 2);
+            let (len, v) = h.join().unwrap();
+            assert_eq!(len, 2);
+            assert_eq!(v, vec![0.25, -0.5]);
         }
     }
 }

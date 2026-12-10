@@ -18,6 +18,7 @@ use super::meta::LanguageMeta;
 
 // DD:DQ-80 — Serialize Language deterministically with exclude filtering, restore vocab before tokenizer/components, and reject missing required entries.
 // DD:DQ-41 — Follow exclude-filtered key matching semantics (exact key or stem before '.').
+// DD:DQ-122 — Propagate meta.json vectors.name onto Vocab::vectors after disk/bytes restoration.
 
 const SERIALIZATION_FORMAT: &str = "msgpack";
 
@@ -99,6 +100,12 @@ pub(crate) fn language_from_bytes(
                 message: String::from("missing required serialized field 'vocab'"),
             })?;
         nlp.vocab.from_bytes(payload, exclude)?;
+    }
+    if !is_excluded("meta.json", exclude)
+        && let Some(meta_vec_name) = nlp.meta.vectors.name.clone()
+    {
+        nlp.vocab
+            .with_vectors_mut(|vecs| vecs.set_name(Some(meta_vec_name)))?;
     }
 
     if !is_excluded("tokenizer", exclude) {
@@ -205,6 +212,12 @@ pub(crate) fn language_from_disk(
             ));
         }
         nlp.vocab.from_disk(&vocab_path, exclude)?;
+    }
+    if !is_excluded("meta.json", exclude)
+        && let Some(meta_vec_name) = nlp.meta.vectors.name.clone()
+    {
+        nlp.vocab
+            .with_vectors_mut(|vecs| vecs.set_name(Some(meta_vec_name)))?;
     }
 
     if !is_excluded("tokenizer", exclude) {

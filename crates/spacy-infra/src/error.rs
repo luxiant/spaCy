@@ -73,6 +73,11 @@ pub enum SpacyError {
         /// Human-readable English diagnostic message without internal ledger markers.
         message: String,
     },
+
+    /// A tensor shape, dimensionality, dtype, device, or linear algebra backend failure.
+    // DD:DQ-113 — Add Tensor domain variant to SpacyError without exposing DD markers in Display.
+    #[error("tensor error: {0}")]
+    Tensor(String),
 }
 
 impl SpacyError {
@@ -122,6 +127,9 @@ mod tests {
             SpacyError::Registry(String::from("unknown factory 'demo.v1'")),
             SpacyError::Config(String::from("invalid section header at line 3")),
             SpacyError::domain("E018", "Can't retrieve string for hash '42'."),
+            SpacyError::Tensor(String::from(
+                "matrix dimensions (2, 3) and (4, 2) do not match",
+            )),
         ];
 
         for err in &samples {
@@ -161,6 +169,7 @@ mod tests {
             SpacyError::Internal(String::from("bug")),
             SpacyError::Registry(String::from("missing")),
             SpacyError::Config(String::from("bad")),
+            SpacyError::Tensor(String::from("shape mismatch")),
         ];
         for e in &non_domain {
             assert_eq!(e.code(), None);
@@ -188,5 +197,13 @@ mod tests {
         let spacy_err: SpacyError = io_err.into();
         assert!(matches!(spacy_err, SpacyError::Io(_)));
         assert!(spacy_err.to_string().contains("denied"));
+    }
+
+    #[test]
+    fn tensor_error_display_prefix_matches_contract() {
+        let err = SpacyError::Tensor(String::from("expected 2D array, got 3D"));
+        assert_eq!(err.code(), None);
+        assert_eq!(err.to_string(), "tensor error: expected 2D array, got 3D");
+        assert!(!err.to_string().contains("DD:"));
     }
 }

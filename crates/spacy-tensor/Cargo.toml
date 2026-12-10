@@ -1,0 +1,11 @@
+[package]
+name = "spacy-tensor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spacy-infra = { workspace = true }
+serde = { workspace = true }
+rmp-serde = { workspace = true }
+faer = { workspace = true }
