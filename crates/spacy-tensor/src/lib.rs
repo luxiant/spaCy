@@ -18,12 +18,16 @@ pub use array::{
     Ints1d, Ints2d, Ints3d, Ints4d, NdArray, Padded, Ragged, Uints2d,
 };
 pub use msgpack_numpy::{
-    dumps_floats1d, dumps_floats2d, dumps_ndarray, loads_floats1d, loads_floats2d, loads_ndarray,
+    MsgpackNdArray, dumps_floats1d, dumps_floats2d, dumps_ndarray, loads_floats1d, loads_floats2d,
+    loads_ndarray,
 };
 pub use npy::{
     read_floats2d_npy, read_floats2d_npy_file, write_floats2d_npy, write_floats2d_npy_file,
 };
-pub use ops::{BackendKind, CpuOps, Ops, default_cpu_ops};
+pub use ops::{
+    BackendKind, CpuOps, LAYERNORM_DEFAULT_EPS, LayerNormGrads, MISH_DEFAULT_THRESHOLD, Ops,
+    SIGMOID_CLIP_BOUND, TopKRows, default_cpu_ops,
+};
 pub use parity::{
     FloatTolerance, ParityReport, allclose_f32, compare_f32_slices, max_abs_diff_f32,
     max_rel_diff_f32,

@@ -18,6 +18,7 @@
 // DD:DQ-96 — Switch spacy::util facade source to spacy_rules::util preserving spacy_language::util and spacy_core::util compatibility.
 // DD:DQ-110 — Unify spacy facade pipeline, lang, lookups, util, and top-level assembly entry points onto spacy-rules while keeping spacy::load omitted.
 // DD:DQ-112 — Re-export spacy_tensor as spacy::tensor and core tensor/vector convenience symbols through the top-level facade.
+// DD:DQ-140 — Unify spacy facade pipeline, util, and top-level assembly entry points onto spacy-ml, re-export spacy::thinc and spacy::ml, and keep spacy::load omitted.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -44,6 +45,17 @@ pub use spacy_language::{
     Tokenizer, TokenizerFactory, VectorsFactory, VectorsMetaInfo, XxLanguage, defaults, language,
     pipe_analysis, tokenizer,
 };
+pub use spacy_ml::models as ml;
+pub use spacy_ml::{
+    Backprop, CustomSuggesterFn, DEFAULT_GRADCHECK_EPS, DEFAULT_GRADCHECK_TOL, DEFAULT_SPANCAT_KEY,
+    EditNode, EditTree, EditTreeLemmatizer, EditTrees, GradCheckReport, Initializer, LayerOp,
+    ListenerCache, ListenerChannel, Model, ModelContext, Morphologizer, NULL_TREE_ID, Rng,
+    SENTER_LABELS, Senter, SpanCategorizer, SpanSuggester, Tagger, TextCategorizer, ThincValue,
+    Tok2Vec, TrainablePipe, TrainablePipeCore, blank, blank_with_options, builtin_factory_registry,
+    builtin_registry_hub, check_model_grads, check_softmax_ce_grads, connect_tok2vec_listeners,
+    from_config, from_config_with_options, load_from_disk, load_from_disk_with_options, pipeline,
+    register_builtin_factories, register_builtin_ml_registries, thinc, util,
+};
 pub use spacy_rules::{
     AttrMatcher, AttributeRuler, AttributeRulerRule, Candidate, CompareOp, CompiledRegex,
     CustomSpanFilterFn, DEFAULT_ENT_ID_SEP, DEFAULT_PUNCT_CHARS, DEFAULT_SPANS_KEY,
@@ -53,13 +65,11 @@ pub use spacy_rules::{
     Lemmatizer, LemmatizerLangRules, LemmatizerMode, Match, MatchCallback, MatchOptions, Matcher,
     MergeEntities, MergeSubtokens, PRIORITIZE_EXISTING_ENTS_FILTER, PRIORITIZE_NEW_ENTS_FILTER,
     PatternOp, PatternScalar, PhraseMatchCallback, PhraseMatcher, RulerPattern, Sentencizer,
-    SpanFilterPolicy, SpanRuler, SpanRulerOptions, SpanRulerPattern, TokenPattern, blank,
-    blank_with_options, builtin_factory_registry, builtin_language_registry, builtin_language_spec,
-    filter_match_spans, filter_spans, from_config, from_config_with_options,
-    get_lang_spec_from_registry, kb, lang, levenshtein, levenshtein_compare, load_from_disk,
-    load_from_disk_with_options, load_lookups_from_dir, load_table_from_file, lookups, matcher,
-    merge_entities, merge_subtokens, pipeline, register_builtin_factories,
-    register_builtin_languages, resolve_lang_alias, util, validate_lemmatizer_lookups,
+    SpanFilterPolicy, SpanRuler, SpanRulerOptions, SpanRulerPattern, TokenPattern,
+    builtin_language_registry, builtin_language_spec, filter_match_spans, filter_spans,
+    get_lang_spec_from_registry, kb, lang, levenshtein, levenshtein_compare, load_lookups_from_dir,
+    load_table_from_file, lookups, matcher, merge_entities, merge_subtokens,
+    register_builtin_languages, resolve_lang_alias,
 };
 pub use spacy_tensor as tensor;
 pub use spacy_tensor::{CpuOps, Floats1d, Floats2d, Ops, Padded, Ragged};
@@ -1438,5 +1448,135 @@ shape = [4, 3]
         kb.remove_entity("Q1").unwrap();
         assert_eq!(kb.entity_vectors_matrix().shape(), [1, 2]);
         assert_eq!(kb.get_vector("Q2").unwrap(), vec![3.0, 4.0]);
+    }
+
+    #[test]
+    fn e2e_ml_2_facade_thinc_ml_16_factories_and_neural_pipeline() {
+        // Verify top-level spacy::pipeline, spacy::thinc, spacy::ml, and 16 built-in factories.
+        let factories = builtin_factory_registry().unwrap();
+        assert_eq!(factories.factory_names().len(), 16);
+        let hub = builtin_registry_hub().unwrap();
+        assert!(hub.contains("architectures", "spacy.HashEmbedCNN.v2"));
+        assert!(hub.contains("architectures", "spacy.Tagger.v2"));
+        assert!(hub.contains("architectures", "spacy.Tok2VecListener.v1"));
+        assert!(hub.contains("layers", "Linear.v1"));
+        assert!(hub.contains("misc", "spacy.ngram_suggester.v1"));
+
+        // Direct thinc & ml usage through facade
+        let ops = CpuOps::deterministic();
+        let mut lin: Model = thinc::linear(Some(2), Some(3));
+        let x = ThincValue::Floats2d(Floats2d::from_vec(1, 3, vec![1.0, -1.0, 0.5]).unwrap());
+        let ctx = ModelContext::new(&ops, &[], false);
+        let mut rng = Rng::seed_from_u64(99);
+        lin.initialize(Some(&x), None, &ctx, &mut rng).unwrap();
+        let y = lin.predict(x, &ctx).unwrap().into_floats2d().unwrap();
+        assert_eq!(y.shape(), [1, 2]);
+
+        // Assemble hybrid rule + neural pipeline from config via spacy::from_config
+        let cfg_str = r#"
+[nlp]
+lang = "en"
+pipeline = ["sentencizer", "tok2vec", "tagger", "textcat_multilabel"]
+
+[components]
+
+[components.sentencizer]
+factory = "sentencizer"
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+width = 8
+depth = 1
+embed_size = 32
+window_size = 1
+maxout_pieces = 2
+subword_features = false
+pretrained_vectors = false
+
+[components.tagger]
+factory = "tagger"
+
+[components.tagger.model]
+@architectures = "spacy.Tagger.v2"
+nO = null
+normalize = false
+
+[components.tagger.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+upstream = "tok2vec"
+
+[components.textcat_multilabel]
+factory = "textcat_multilabel"
+
+[components.textcat_multilabel.model]
+@architectures = "spacy.TextCatBOW.v3"
+exclusive_classes = false
+ngram_size = 2
+no_output_layer = false
+length = 64
+"#;
+        let cfg = Config::from_str(cfg_str).unwrap();
+        let mut nlp = from_config(&cfg).unwrap();
+        assert_eq!(
+            nlp.pipe_names(),
+            vec!["sentencizer", "tok2vec", "tagger", "textcat_multilabel"]
+        );
+
+        nlp.get_pipe_mut("tok2vec")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Tok2Vec>()
+            .unwrap()
+            .initialize(101)
+            .unwrap();
+        {
+            let tagger = nlp
+                .get_pipe_mut("tagger")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<Tagger>()
+                .unwrap();
+            tagger.add_label("NOUN").unwrap();
+            tagger.add_label("VERB").unwrap();
+            tagger.initialize(102).unwrap();
+        }
+        {
+            let tc = nlp
+                .get_pipe_mut("textcat_multilabel")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<TextCategorizer>()
+                .unwrap();
+            tc.add_label("TECH").unwrap();
+            tc.add_label("NEWS").unwrap();
+            tc.initialize(103).unwrap();
+        }
+
+        let doc = nlp.call("Rust builds fast. Safe code wins.").unwrap();
+        assert_eq!(doc.sents().unwrap().len(), 2);
+        assert_eq!(doc.tensor().shape(), [doc.len(), 8]);
+        assert_eq!(doc.cats().len(), 2);
+        for tok in doc.iter() {
+            assert_ne!(tok.tag(), 0);
+        }
+
+        // Disk save & load roundtrip via spacy::util::load_model_from_path
+        let dir = std::env::temp_dir().join(format!("spacy_facade_ml2_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        nlp.to_disk(&dir, &[]).unwrap();
+        let reloaded = util::load_model_from_path(&dir, FromConfigOptions::default()).unwrap();
+        let doc2 = reloaded.call("Rust builds fast. Safe code wins.").unwrap();
+        assert_eq!(doc.tensor(), doc2.tensor());
+        assert_eq!(doc.cats(), doc2.cats());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Verify ml re-export helper works
+        let _ = ml::build_tagger_model;
     }
 }

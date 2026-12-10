@@ -993,6 +993,134 @@
       "basis": "ml-1 STOP-0 단계에서 ../spacy-original/ 6개 영역 원본 파일 및 현행 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 7건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 F-2 최소 의존성·안전성 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "ml-1 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-125",
+      "title": "spacy-ml 크레이트 워크스페이스 편입, 무신규외부의존성·자체 PRNG, 및 통합 에러 재사용 계약",
+      "statement": "워크스페이스 루트 Cargo.toml의 멤버 목록에 crates/spacy-ml을 신설·편입하여 members = [\".\", \"crates/spacy-infra\", \"crates/spacy-tensor\", \"crates/spacy-core\", \"crates/spacy-language\", \"crates/spacy-rules\", \"crates/spacy-ml\", \"crates/xtask\"]로 확장한다. crates/spacy-ml은 spacy -> spacy-ml -> spacy-rules -> spacy-language -> spacy-core -> spacy-tensor -> spacy-infra의 단방향 계층 의존성과 edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 승계한다. ml-2에서는 신규 외부 크레이트를 추가하지 않고 기존 승인 의존성(serde, tracing)만 소비하며, 가중치 초기화와 드롭아웃에 필요한 난수 생성은 시드 기반 순수 안전 Rust PRNG(spacy_ml::thinc::random)로 직접 구현한다. 아울러 SpacyError에 새 변형을 추가하지 않고 기존 Tensor, Domain, Serialization 변형을 일관되게 재사용한다.",
+      "basis": "DQ-1·DQ-3·DQ-112의 단방향 계층 및 시점 중립성 규율을 신경망 계층까지 일관되게 확장하고, 불필요한 외부 크레이트 증가와 에러 변형 분화를 차단하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-126",
+      "title": "spacy_tensor::ops::Ops 신경망 커널군 기본 구현 기반 점진 확장 계약",
+      "statement": "DQ-116의 점진 확장 계약에 따라 spacy_tensor::ops::Ops 트레이트에 ml-2 신경망 레이어가 호출하는 커널군(활성화·미분: relu, mish, sigmoid, softmax, maxout; 정규화·바이어스·드롭아웃: layernorm, add_bias_rows, sum_rows, apply_dropout; 임베딩·윈도우·풀링: gather_add, scatter_add, seq2col, reduce_sum·reduce_mean·reduce_max·reduce_first·reduce_last, pad·unpad 및 각 역전파 커널)을 순수 안전 Rust CPU 기본 구현을 갖춘 메서드로 확장한다. CpuOps::new()와 CpuOps::deterministic() 양쪽 모두 신규 커널의 spacy_tensor::parity 교차 검증을 통과하도록 유지한다.",
+      "basis": "순수 안전 Rust CPU 참조 구현을 기본으로 제공함으로써 후속 ml-4의 선택적 가속 백엔드가 핵심 행렬·활성화 커널부터 점진적으로 구현을 대체할 수 있게 하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-127",
+      "title": "spacy_ml::thinc::model의 ThincValue·ModelContext<'a> 및 무락 추론·역전파 누적 분리 계약",
+      "statement": "spacy_ml::thinc::model에 강타입 텐서 교환 열거형 ThincValue(Floats1d~3d, Ints1d~2d, Uints2d, RaggedF32·RaggedI32·RaggedU64, PaddedF32, Floats2dList·Ints2dList·Uints2dList, Pair)와 불변 문서 입력 문맥 ModelContext<'a> { ops, docs, is_train }를 도입하고, 내부 락 없이 추론과 역전파를 분리한 Model 구조를 확정한다. Model은 name, dims, attrs, params, grads, layers, refs, op: Arc<dyn LayerOp>를 소유하며, predict(&self, input, &ctx) -> Result<ThincValue>는 순수 &self와 Send + Sync를 만족해 무락 멀티스레드 추론을 지원하고, begin_update(&self, input, &ctx) -> Result<(ThincValue, Backprop)>가 반환하는 역전파 콜백은 backprop.apply(d_y, &mut model, ops)를 통해 &mut Model의 grads에 기울기를 누적한다.",
+      "basis": "Doc 전체 복제와 내부 락 오버헤드를 배제하여 멀티스레드 추론 안전성(DQ-14, DQ-74)을 보장하면서도 후속 training 아크의 옵티마이저가 요구하는 파라미터·기울기 역전파 계약을 깔끔하게 양립시키기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-128",
+      "title": "Model 원본 Thinc MessagePack 직렬화, gradcheck 하네스, 및 다중 케이스 골든 수치 검증 계약",
+      "statement": "Model::to_bytes, from_bytes, to_disk, from_disk는 spacy_tensor::msgpack_numpy를 소비하여 원본 Python Thinc의 Model 직렬화 와이어 포맷과 1:1 호환되도록 구현하며 구조·파라미터·형상 불일치는 조용히 초기화하지 않고 명시적 SpacyError로 거부한다. 아울러 중심 유한 차분 기반 spacy_ml::thinc::gradcheck 하네스를 구축하고, 부동소수점 연산 정합성 확보를 위해 신규 Ops 커널·개별 레이어·합성 모델 전반에 대해 원본 Python Thinc 백엔드와 다중 입력 케이스(다양한 형상·경계값·시드)로 순전파·역전파 결과를 반복 대조하는 골든 수치 검증 스위트를 spacy_tensor::parity 기반으로 강제한다.",
+      "basis": "원본 사전학습 가중치 로드 호환성(F-1)을 확보하고, 연산자 의미론 불일치와 역전파 부호·누적 결함을 초기 단계에서 정량 검출하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-129",
+      "title": "spacy_ml::thinc::layers 순수 안전 Rust 핵심 신경망 레이어군 및 순전파·역전파 계약",
+      "statement": "spacy_ml::thinc::layers에 순수 안전 Rust 기반 핵심 레이어군(선형·활성화·정규화·윈도우: Linear, Maxout, Mish, Relu, Softmax, Logistic, LayerNorm, Dropout, ExpandWindow; 임베딩: Embed, HashEmbed, StaticVectors; 어텐션·풀링·컨테이너 변환: ParametricAttention, ReduceSum·ReduceMean·ReduceMax·ReduceFirst·ReduceLast, List2Array·Array2List·List2Ragged·Ragged2List·List2Padded·Padded2List)을 구현한다. 모든 레이어는 무락 순전파(predict)와 역전파(begin_update -> Backprop::apply)를 함께 제공하며, 중심 유한 차분 gradcheck와 원본 Python Thinc 백엔드 다중 케이스 골든 수치 대조를 필수 통과 대상으로 삼는다.",
+      "basis": "ml-2의 비상태전이 파이프라인 6종과 후속 ml-3의 상태 전이 모델이 공용으로 소비하는 신경망 기본 레이어를 외부 대형 프레임워크 결합 없이 안정적으로 제공하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-130",
+      "title": "spacy_ml::thinc::combinators 핵심 조합기 및 Model::refs 논리 이름 참조 계약",
+      "statement": "spacy_ml::thinc::combinators에 핵심 조합기(chain, concatenate, residual, add, clone, with_array, with_list, with_ragged, with_padded, with_flatten, map_list)를 구현하고, Model::refs 기반 논리 이름 참조 접근자(get_ref, get_ref_mut, has_ref)를 제공하여 원본 Thinc·spaCy의 하위 레이어 참조 관례(tok2vec, embed, encode 등)를 유지한다.",
+      "basis": "함수형 모델 합성과 논리 이름 기반 하위 레이어 탐색을 원본 Thinc와 동등하게 제공하여(F-1) 아키텍처 조립과 Tok2VecListener 바인딩의 기반을 확립하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-131",
+      "title": "spacy_ml::models 아키텍처군 및 RegistryHub 기반 @architectures·@layers·@misc 등록 계약",
+      "statement": "spacy_ml::models에 어휘·문맥 인코더 아키텍처(FeatureExtractor, MultiHashEmbed, MaxoutWindowEncoder, MishWindowEncoder, HashEmbedCNN, Tok2Vec)와 비상태전이 파이프라인 6종 전용 아키텍처(Tagger, Morphologizer, Senter, TextCatBOW, TextCatCNN, TextCatEnsemble, SpanCategorizer, MeanMaxReducer, EditTreeLemmatizer 모델)를 구현한다. 전역 가변 싱글턴을 배제하고 spacy_infra::registry::RegistryHub의 \"architectures\", \"layers\", \"misc\" 네임스페이스에 내장 팩토리를 일괄 등록하는 register_builtin_ml_registries(&mut RegistryHub)를 제공하며, 미등록 이름·필수 키 누락·타입 불일치는 SpacyError::Registry 또는 SpacyError::Config로 즉시 거부한다.",
+      "basis": "DQ-21~DQ-26·DQ-84·DQ-122의 전역 상태 배제 및 상향식 설정 해석 규약을 신경망 아키텍처 조립에 일관되게 적용하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-132",
+      "title": "TrainablePipeCore·TrainablePipe: Pipe 공통 경계, 3종 exclude 직렬화, 및 7계층 학습 루프 분리 계약",
+      "statement": "spacy_ml::pipeline::trainable에 공통 상태 컨테이너 TrainablePipeCore(name, vocab: Arc<Vocab>, model: Model, ops: Arc<dyn Ops>, cfg: ConfigSection)와 확장 트레이트 TrainablePipe: Pipe를 정의한다. 모든 신경망 파이프라인 컴포넌트는 is_trainable() == true, is_serializable() == true를 반환하고, 추론 경로(call, pipe_batch)는 &self와 Send + Sync로 무락 공유 실행을 지원하며 모델·설정·백엔드 교체(model_mut, set_ops, add_label, from_bytes, from_disk)는 &mut self 외부 가변성으로 분리한다. to_bytes·from_bytes·to_disk·from_disk는 DQ-41·DQ-72·DQ-80의 exclude 필터링 기반 직렬화 계약을 따라 \"cfg\", \"vocab\", \"model\" 3종 항목을 결정론적으로 저장·복원한다. Example·Scorer에 의존하는 7계층 학습·평가 메서드(initialize, update, rehearse, score)는 후속 training 아크로 분리하되 model/model_mut 및 Model::begin_update 경계를 개방한다.",
+      "basis": "상속이 없는 Rust에서 모든 신경망 파이프라인 컴포넌트의 공통 상태·동시성·직렬화 계약을 중복 없이 일관되게 강제하고 후속 training 아크와 무중단으로 결합하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-133",
+      "title": "Tok2Vec 컴포넌트(\"tok2vec\") 문맥 텐서 산출 및 행 수 엄격 검증 계약",
+      "statement": "spacy_ml::pipeline::tok2vec::Tok2Vec을 팩토리명 \"tok2vec\"(assigns = [\"doc.tensor\"], requires = [], retokenizes = false)으로 구현한다. predict(&self, docs: &[Doc]) -> Result<Vec<Floats2d>>와 set_annotations(&self, docs: &mut [Doc], tokvecs: Vec<Floats2d>) -> Result<()>를 제공하며, set_annotations는 각 문서에 doc.set_tensor(tensor)(DQ-120)를 기록하고 빈 문서는 형상 (0, width)의 빈 텐서로 안전 처리하며 출력 행 수와 doc.len() 불일치는 명시적 SpacyError::Tensor로 거부한다.",
+      "basis": "상류 문맥 인코더의 출력 텐서를 Doc에 안전하게 기록하고 행 수 불일치로 인한 하류 컴포넌트의 지연 오류를 원천 차단하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-134",
+      "title": "Tok2VecListener 추론 무락 경로·학습용 ListenerChannel 분리 및 connect_tok2vec_listeners 바인딩 계약",
+      "statement": "Tok2VecListener(@architectures = \"spacy.Tok2VecListener.v1\", width, upstream)는 순환 Arc 참조와 추론 락 경합을 배제하기 위해 추론 무락 경로와 학습용 공유 채널(ListenerChannel: Arc<RwLock<ListenerCache>>, 락 포이즈닝 시 SpacyError::Internal 전파)을 분리하여 구현한다. 추론 모드(ctx.is_train == false)에서는 락 없이 doc.tensor()를 직접 읽고, 학습 모드(ctx.is_train == true)에서는 ListenerChannel을 통해 배치 출력과 역전파 기울기를 교환한다. 파이프라인 조립 완료 후 및 동적 변경 시 상류 Tok2Vec과 하류 리스너를 바인딩하는 공개 헬퍼 connect_tok2vec_listeners(&mut Language) -> Result<()>를 제공하며, 대상 상류 컴포넌트 부재는 명시적 오류로 거부한다.",
+      "basis": "멀티스레드 추론 경로의 무락 병렬성을 보존하면서도 원본 spaCy의 Tok2Vec-Listener 공유 및 역전파 누적 프로토콜을 순환 참조 없이 안전하게 재현하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-135",
+      "title": "토큰 단위 분류 신경망 컴포넌트 3종(Tagger, Morphologizer, Senter) 계약",
+      "statement": "TrainablePipeCore와 TrainablePipe: Pipe를 공통 기반으로 삼아 토큰 단위 분류 컴포넌트 3종인 Tagger(spacy_ml::pipeline::tagger, 팩토리 \"tagger\", assigns = [\"token.tag\"]), Morphologizer(spacy_ml::pipeline::morphologizer, 팩토리 \"morphologizer\", assigns = [\"token.morph\", \"token.pos\"], Vocab::morphology 연동 및 overwrite·extend 지원), Senter(spacy_ml::pipeline::senter, 팩토리 \"senter\", assigns = [\"token.is_sent_start\"], DQ-57·DQ-111의 Dep 존재 시 E043 규약 일관 적용)를 구현한다.",
+      "basis": "토큰 단위 품사·형태소·문장 경계 신경망 태깅 컴포넌트를 원본 spaCy의 어노테이션 보호 및 에러 규약(F-1)에 맞추어 일관되게 제공하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-136",
+      "title": "문서·스팬 단위 분류 신경망 컴포넌트 2종(TextCategorizer, SpanCategorizer) 및 SpanSuggester 직렬화 경계 계약",
+      "statement": "문서·스팬 단위 분류 컴포넌트 2종인 TextCategorizer(spacy_ml::pipeline::textcat, 팩토리 \"textcat\" 및 \"textcat_multilabel\", assigns = [\"doc.cats\"], exclusive_classes·threshold 지원)와 SpanCategorizer(spacy_ml::pipeline::spancat, 팩토리 \"spancat\" 및 \"spancat_singlelabel\", assigns = [\"doc.spans\"], spans_key·threshold·max_positive 및 SpanSuggester 보유)를 구현한다. SpanSuggester는 DQ-64·DQ-104 선례에 따라 직렬화 가능한 내장 변형(NgramSuggester, NgramRangeSuggester, PresetSpansSuggester)과 비직렬화 Custom 클로저 변형으로 모델링하며, Custom 변형이 설정된 상태의 직렬화는 SpacyError::Serialization을 반환한다.",
+      "basis": "문서 및 임의 스팬 분류 기능을 원본 spaCy와 동등하게 제공하면서(F-1), 직렬화 불가능한 사용자 정의 스팬 생성기가 저장 시 조용히 유실되는 결함을 차단하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-137",
+      "title": "신경망 편집 트리 표제어 추출기(EditTreeLemmatizer) 및 순수 안전 Rust EditTree·EditTrees 직렬화 계약",
+      "statement": "DQ-105에서 비신경망 Lemmatizer와 분리해 둔 신경망 학습형 표제어 추출기 EditTreeLemmatizer(spacy_ml::pipeline::edit_tree_lemmatizer, 팩토리 \"trainable_lemmatizer\", assigns = [\"token.lemma\"])와 순수 안전 Rust EditTree·EditTrees 자료구조(Subst·Match 노드, MessagePack 직렬화)를 구현한다. overwrite, top_k, backoff 설정을 지원하며 to_bytes·from_bytes·to_disk·from_disk에 \"trees\" 직렬화 항목을 포함한다.",
+      "basis": "규칙 표제어 추출기와 신경망 표제어 추출기의 계층 경계를 유지하면서 원본 spaCy의 편집 트리 기반 신경망 표제어 추출 기능을 안전하게 제공하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-138",
+      "title": "비상태전이 신경망 컴포넌트 6종 공통 라벨 관리 및 미초기화·차원 불일치 엄격 검증 계약",
+      "statement": "비상태전이 신경망 컴포넌트 6종 모두 공통 라벨 관리(add_label, labels, cfg[\"labels\"] 자동 동기화)와 엄격 검증(빈 라벨·모델 미초기화·출력 차원 불일치 시 무음 폴백 없이 원본 대응 SpacyError::Domain 또는 SpacyError::Tensor 반환)을 적용한다.",
+      "basis": "신경망 파이프라인 컴포넌트 간 라벨 관리 인터페이스를 통일하고, 미초기화 모델이나 라벨-출력 차원 불일치로 인한 조용한 오분류를 구조적으로 차단하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-139",
+      "title": "단방향 계층과 전역 싱글턴 배제를 보존하는 spacy_ml 통합 팩토리·RegistryHub·상위 진입점 및 리스너 자동 연결 계약",
+      "statement": "DQ-109의 단방향 계층 재노출과 전역 싱글턴 배제 원칙을 계승하여 spacy_ml::pipeline이 spacy_rules::pipeline::*을 재노출하고 규칙 7종 + 신경망 9종(총 16종) 팩토리를 일괄 등록하는 register_builtin_factories·builtin_factory_registry를 제공하며, spacy_ml::models는 내장 \"architectures\"·\"layers\"·\"misc\" 팩토리가 사전 등록된 builtin_registry_hub()를 제공한다. 아울러 spacy_ml 최상위와 spacy_ml::util에 내장 언어·16종 팩토리·builtin_registry_hub()가 기본 주입되고 조립·복원 직후 connect_tok2vec_listeners(&mut nlp)를 자동 호출하는 blank, blank_with_options, from_config, from_config_with_options, load_from_disk, get_lang_class, load_model_from_config, load_model_from_path를 제공하되 호출자가 커스텀 레지스트리·허브를 지정하면 우선 적용한다.",
+      "basis": "하위 크레이트의 역참조와 전역 가변 싱글턴 없이도 사용자가 config.cfg 및 디스크 디렉터리에서 규칙·신경망 혼합 파이프라인과 Tok2Vec 리스너를 단일 호출로 조립·복원할 수 있게 하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-140",
+      "title": "최상위 spacy 파사드(src/lib.rs)의 spacy-ml 출처 일원화 선행 재노출 및 spacy::load 분리 유지 계약",
+      "statement": "최상위 파사드 크레이트 spacy(src/lib.rs)의 pipeline, util, 및 최상위 진입점(blank, blank_with_options, from_config, from_config_with_options, load_from_disk) 출처를 spacy_ml로 일원화하고, 신규 공개 모듈 spacy::thinc·spacy::ml 및 핵심 신경망 타입 편의 기호(Model, TrainablePipe, Tok2Vec, Tagger, Morphologizer, Senter, TextCategorizer, SpanCategorizer, EditTreeLemmatizer)를 선행 재노출한다. 최상위 spacy::load는 DQ-83·DQ-110에 따라 ml-3까지 미노출 상태를 유지한다.",
+      "basis": "DQ-1·DQ-110의 최상위 파사드 단일 경로 원칙을 신경망 계층까지 확장하면서도 상태 전이 파서·NER이 완결되기 전 미완성 spacy::load 시그니처를 조기 고정하는 부담을 피하기 위함이다.",
+      "source": "ml-2 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

@@ -292,4 +292,342 @@ mod tests {
             .unwrap()
         );
     }
+
+    #[test]
+    fn tier1_ops_neural_kernels_python_numpy_golden_and_fast_vs_deterministic() {
+        use crate::array::{Floats1d, Floats3d, Ints2d};
+        use crate::ops::{LAYERNORM_DEFAULT_EPS, MISH_DEFAULT_THRESHOLD};
+
+        let fast = CpuOps::new();
+        let det = CpuOps::deterministic();
+        let strict = FloatTolerance::strict();
+        let norm_tol = FloatTolerance::new(1e-4, 1e-4).unwrap();
+
+        // 1. relu + backprop_relu
+        let relu_x =
+            Floats2d::from_vec(2, 4, vec![-3.5, 0.0, 2.25, -0.001, 4.0, -1.2, 0.5, 0.0]).unwrap();
+        let relu_dy =
+            Floats2d::from_vec(2, 4, vec![1.0, -2.0, 0.5, 3.0, -0.25, 1.5, 2.0, -1.0]).unwrap();
+        let relu_y_g = [0.0_f32, 0.0, 2.25, 0.0, 4.0, 0.0, 0.5, 0.0];
+        let relu_dx_g = [0.0_f32, 0.0, 0.5, 0.0, -0.25, 0.0, 2.0, 0.0];
+        for ops in [&fast as &dyn Ops, &det as &dyn Ops] {
+            let y = ops.relu(&relu_x);
+            let dx = ops.backprop_relu(&relu_dy, &relu_x).unwrap();
+            assert!(allclose_f32(y.as_slice(), &relu_y_g, strict).unwrap());
+            assert!(allclose_f32(dx.as_slice(), &relu_dx_g, strict).unwrap());
+        }
+
+        // 2. mish + backprop_mish (threshold = 20.0, extreme +/- 25.0)
+        let mish_x =
+            Floats2d::from_vec(2, 4, vec![-25.0, -2.0, -0.5, 0.0, 0.5, 2.0, 19.5, 25.0]).unwrap();
+        let mish_dy =
+            Floats2d::from_vec(2, 4, vec![0.3, -0.7, 1.2, 0.5, -0.4, 0.8, 1.1, -0.6]).unwrap();
+        let mish_y_g = [
+            -3.471_986_e-10_f32,
+            -2.525_015_e-1,
+            -2.207_437_8e-1,
+            0.0,
+            3.752_452_e-1,
+            1.943_959,
+            19.5,
+            25.0,
+        ];
+        let mish_dx_g = [
+            -9.999_32e-11_f32,
+            7.584_856_5e-2,
+            3.474_128_2e-1,
+            3e-1,
+            -3.545_697_6e-1,
+            8.554_544e-1,
+            1.1,
+            -0.6,
+        ];
+        let my_f = fast.mish(&mish_x, MISH_DEFAULT_THRESHOLD);
+        let my_d = det.mish(&mish_x, MISH_DEFAULT_THRESHOLD);
+        assert!(allclose_f32(my_f.as_slice(), &mish_y_g, norm_tol).unwrap());
+        assert!(allclose_f32(my_f.as_slice(), my_d.as_slice(), strict).unwrap());
+        let mdx = fast
+            .backprop_mish(&mish_dy, &mish_x, MISH_DEFAULT_THRESHOLD)
+            .unwrap();
+        assert!(allclose_f32(mdx.as_slice(), &mish_dx_g, norm_tol).unwrap());
+
+        // 3. sigmoid + backprop_sigmoid (clip [-20, 20])
+        let sig_x =
+            Floats2d::from_vec(2, 4, vec![-30.0, -2.0, 0.0, 2.0, 30.0, -0.5, 0.75, -1.25]).unwrap();
+        let sig_dy =
+            Floats2d::from_vec(2, 4, vec![1.0, 0.5, -1.0, 0.25, -0.5, 2.0, -0.75, 1.5]).unwrap();
+        let sig_y_g = [
+            2.061_153_5e-9_f32,
+            1.192_029_3e-1,
+            0.5,
+            8.807_97e-1,
+            1.0,
+            3.775_406_8e-1,
+            6.791_787e-1,
+            2.227_001_3e-1,
+        ];
+        let sig_dx_g = [
+            2.061_153_5e-9_f32,
+            5.249_68e-2,
+            -0.25,
+            2.624_840_7e-2,
+            0.0,
+            4.700_074_2e-1,
+            -1.634_212_4e-1,
+            2.596_571_7e-1,
+        ];
+        let sy = fast.sigmoid(&sig_x);
+        let sdx = fast.backprop_sigmoid(&sig_dy, &sy).unwrap();
+        assert!(allclose_f32(sy.as_slice(), &sig_y_g, norm_tol).unwrap());
+        assert!(allclose_f32(sdx.as_slice(), &sig_dx_g, norm_tol).unwrap());
+
+        // 4. softmax + backprop_softmax (T = 1.0 and T = 0.5)
+        let sm_x = Floats2d::from_vec(2, 3, vec![100.0, 101.0, 99.5, -3.0, 0.0, 2.5]).unwrap();
+        let sm_dy = Floats2d::from_vec(2, 3, vec![0.2, -0.5, 0.8, 1.0, 0.0, -0.4]).unwrap();
+        let sm_y_t1_g = [
+            2.312_239e-1_f32,
+            6.285_317_5e-1,
+            1.402_443_8e-1,
+            3.762_546_2e-3,
+            7.557_277e-2,
+            9.206_647e-1,
+        ];
+        let sm_dx_t1_g = [
+            8.227_538e-2_f32,
+            -2.163_245_2e-1,
+            1.340_491_8e-1,
+            5.134_007e-3,
+            2.754_652_7e-2,
+            -3.268_051_5e-2,
+        ];
+        let sm_y_t05_g = [
+            1.141_952e-1_f32,
+            8.437_947e-1,
+            4.201_006_5e-2,
+            1.658_964_5e-5,
+            6.692_739_7e-3,
+            9.932_906_6e-1,
+        ];
+        let sm_dx_t05_g = [
+            1.291_434e-1_f32,
+            -2.270_647_1e-1,
+            9.792_129e-2,
+            4.636_141_2e-5,
+            5.318_046_5e-3,
+            -5.364_422_7e-3,
+        ];
+        let sy1 = fast.softmax(&sm_x, 1.0).unwrap();
+        let sdx1 = fast.backprop_softmax(&sy1, &sm_dy, 1.0).unwrap();
+        assert!(allclose_f32(sy1.as_slice(), &sm_y_t1_g, norm_tol).unwrap());
+        assert!(allclose_f32(sdx1.as_slice(), &sm_dx_t1_g, norm_tol).unwrap());
+        let sy05 = fast.softmax(&sm_x, 0.5).unwrap();
+        let sdx05 = fast.backprop_softmax(&sy05, &sm_dy, 0.5).unwrap();
+        assert!(allclose_f32(sy05.as_slice(), &sm_y_t05_g, norm_tol).unwrap());
+        assert!(allclose_f32(sdx05.as_slice(), &sm_dx_t05_g, norm_tol).unwrap());
+
+        // 5. maxout + backprop_maxout (B=2, O=3, P=3)
+        let mo_x = Floats3d::from_vec(
+            2,
+            3,
+            3,
+            vec![
+                1.0, 3.0, 2.0, -1.0, -0.5, -2.0, 0.0, 0.0, 0.0, 5.0, 4.0, 5.0, 0.2, 0.9, 0.8, -3.0,
+                -4.0, -1.0,
+            ],
+        )
+        .unwrap();
+        let mo_dy = Floats2d::from_vec(2, 3, vec![1.5, -2.0, 0.7, -0.4, 3.0, 1.1]).unwrap();
+        let (mo_y, mo_which) = fast.maxout(&mo_x).unwrap();
+        assert!(allclose_f32(mo_y.as_slice(), &[3.0, -0.5, 0.0, 5.0, 0.9, -1.0], strict).unwrap());
+        assert_eq!(mo_which.as_slice(), &[1, 1, 0, 0, 1, 2]);
+        let mo_dx = fast.backprop_maxout(&mo_dy, &mo_which, 3).unwrap();
+        let mo_dx_g = [
+            0.0_f32, 1.5, 0.0, 0.0, -2.0, 0.0, 0.7, 0.0, 0.0, -0.4, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0,
+            0.0, 1.1,
+        ];
+        assert!(allclose_f32(mo_dx.as_slice(), &mo_dx_g, strict).unwrap());
+
+        // 6. layernorm + backprop_layernorm (eps = 1e-8, including constant row)
+        let ln_x = Floats2d::from_vec(
+            3,
+            4,
+            vec![1.0, 2.0, 3.0, 4.0, -2.0, 0.5, 1.5, 4.0, 3.0, 3.0, 3.0, 3.0],
+        )
+        .unwrap();
+        let ln_g = Floats1d::from_vec(vec![1.2, 0.8, 1.5, 0.5]);
+        let ln_b = Floats1d::from_vec(vec![0.1, -0.2, 0.3, -0.4]);
+        let ln_dy = Floats2d::from_vec(
+            3,
+            4,
+            vec![
+                0.5, -1.0, 2.0, 0.25, 1.0, 0.5, -0.5, -1.5, 0.1, 0.2, 0.3, 0.4,
+            ],
+        )
+        .unwrap();
+        let ln_y_g = [
+            -1.509_969_f32,
+            -5.577_709e-1,
+            9.708_204e-1,
+            2.708_203_8e-1,
+            -1.573_966,
+            -3.859_962_2e-1,
+            6.487_429e-1,
+            2.974_858_3e-1,
+            0.1,
+            -0.2,
+            0.3,
+            -0.4,
+        ];
+        let ln_dx_g = [
+            2.012_461_3e-1_f32,
+            -1.263_378_4,
+            1.923_018_5,
+            -8.608_861_6e-1,
+            6.189_402e-2,
+            9.362_647e-2,
+            -2.796_227e-1,
+            1.241_022_1e-1,
+            -1125.0,
+            -725.000_06,
+            2175.0,
+            -325.000_06,
+        ];
+        let ln_dg_g = [-2.065_792_f32, 3.309_659_7e-1, 7.781_795e-1, -1.757_047_3];
+        let ln_db_g = [1.6_f32, -0.3, 1.8, -0.85];
+        let ln_y = fast
+            .layernorm(&ln_x, &ln_g, &ln_b, LAYERNORM_DEFAULT_EPS)
+            .unwrap();
+        let (ln_dx, ln_dg, ln_db) = fast
+            .backprop_layernorm(&ln_dy, &ln_x, &ln_g, LAYERNORM_DEFAULT_EPS)
+            .unwrap();
+        assert!(allclose_f32(ln_y.as_slice(), &ln_y_g, norm_tol).unwrap());
+        assert!(
+            allclose_f32(
+                ln_dx.as_slice(),
+                &ln_dx_g,
+                FloatTolerance::new(1e-2, 1e-4).unwrap()
+            )
+            .unwrap()
+        );
+        assert!(allclose_f32(ln_dg.as_slice(), &ln_dg_g, norm_tol).unwrap());
+        assert!(allclose_f32(ln_db.as_slice(), &ln_db_g, norm_tol).unwrap());
+
+        // 7. seq2col + backprop_seq2col (T=4, W=2, nW=1)
+        let s2c_x = Floats2d::from_vec(4, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).unwrap();
+        let s2c_dy = Floats2d::from_vec(4, 6, (1..=24).map(|i| i as f32 * 0.1).collect()).unwrap();
+        let s2c_y_g = [
+            0.0_f32, 0.0, 1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 3.0, 4.0, 5.0, 6.0,
+            7.0, 8.0, 5.0, 6.0, 7.0, 8.0, 0.0, 0.0,
+        ];
+        let s2c_dx_g = [1.0_f32, 1.2, 2.7, 3.0, 4.5, 4.8, 3.8, 4.0];
+        let s2c_y = fast.seq2col(&s2c_x, 1, None).unwrap();
+        let s2c_dx = fast.backprop_seq2col(&s2c_dy, 1, None).unwrap();
+        assert!(allclose_f32(s2c_y.as_slice(), &s2c_y_g, strict).unwrap());
+        assert!(allclose_f32(s2c_dx.as_slice(), &s2c_dx_g, norm_tol).unwrap());
+
+        // 8. Ragged reductions (lengths = [2, 0, 3, 1], width = 2)
+        let red_data = Floats2d::from_vec(
+            6,
+            2,
+            vec![
+                1.0, -2.0, 3.0, 4.0, -1.0, 5.0, 2.0, -3.0, 0.5, 5.0, 7.0, -1.0,
+            ],
+        )
+        .unwrap();
+        let red_lens = [2_i32, 0, 3, 1];
+        assert!(
+            allclose_f32(
+                fast.reduce_sum(&red_data, &red_lens).unwrap().as_slice(),
+                &[4.0, 2.0, 0.0, 0.0, 1.5, 7.0, 7.0, -1.0],
+                strict
+            )
+            .unwrap()
+        );
+        assert!(
+            allclose_f32(
+                fast.reduce_mean(&red_data, &red_lens).unwrap().as_slice(),
+                &[2.0, 1.0, 0.0, 0.0, 0.5, 7.0 / 3.0, 7.0, -1.0],
+                norm_tol
+            )
+            .unwrap()
+        );
+        let (rmax, rmax_which) = fast.reduce_max(&red_data, &red_lens).unwrap();
+        assert!(
+            allclose_f32(
+                rmax.as_slice(),
+                &[3.0, 4.0, 0.0, 0.0, 2.0, 5.0, 7.0, -1.0],
+                strict
+            )
+            .unwrap()
+        );
+        let (rfirst, rfirst_idx) = fast.reduce_first(&red_data, &red_lens).unwrap();
+        assert!(
+            allclose_f32(
+                rfirst.as_slice(),
+                &[1.0, -2.0, 0.0, 0.0, -1.0, 5.0, 7.0, -1.0],
+                strict
+            )
+            .unwrap()
+        );
+        let (rlast, rlast_idx) = fast.reduce_last(&red_data, &red_lens).unwrap();
+        assert!(
+            allclose_f32(
+                rlast.as_slice(),
+                &[3.0, 4.0, 0.0, 0.0, 0.5, 5.0, 7.0, -1.0],
+                strict
+            )
+            .unwrap()
+        );
+        // Backprop shapes & zero-length safety
+        let rdy =
+            Floats2d::from_vec(4, 2, vec![1.0, 2.0, 9.0, 9.0, -0.5, 1.5, 0.25, -0.75]).unwrap();
+        assert_eq!(
+            fast.backprop_reduce_sum(&rdy, &red_lens).unwrap().shape(),
+            [6, 2]
+        );
+        assert_eq!(
+            fast.backprop_reduce_mean(&rdy, &red_lens).unwrap().shape(),
+            [6, 2]
+        );
+        assert_eq!(
+            fast.backprop_reduce_max(&rdy, &rmax_which, &red_lens)
+                .unwrap()
+                .shape(),
+            [6, 2]
+        );
+        assert_eq!(
+            fast.backprop_reduce_first(&rdy, rfirst_idx.as_slice())
+                .unwrap()
+                .shape(),
+            [6, 2]
+        );
+        assert_eq!(
+            fast.backprop_reduce_last(&rdy, rlast_idx.as_slice())
+                .unwrap()
+                .shape(),
+            [6, 2]
+        );
+
+        // 9. pad/unpad (list2padded / padded2list) + gather_add / scatter_add
+        let seqs = vec![
+            Floats2d::from_vec(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
+            Floats2d::from_vec(1, 2, vec![5.0, 6.0]).unwrap(),
+            Floats2d::from_vec(3, 2, vec![7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).unwrap(),
+        ];
+        let padded = fast.list2padded(&seqs).unwrap();
+        let unpadded = fast.padded2list(&padded).unwrap();
+        assert_eq!(unpadded, seqs);
+
+        let table = Floats2d::from_vec(4, 2, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).unwrap();
+        let keys = Ints2d::from_vec(2, 2, vec![0, 2, 1, 3]).unwrap();
+        let gathered = fast.gather_add(&table, &keys).unwrap();
+        assert_eq!(gathered.as_slice(), &[6.0, 8.0, 10.0, 12.0]);
+        let mut grad_table = Floats2d::zeros(4, 2).unwrap();
+        fast.scatter_add(&mut grad_table, &[0, 2], &gathered)
+            .unwrap();
+        assert_eq!(
+            grad_table.as_slice(),
+            &[6.0, 8.0, 0.0, 0.0, 10.0, 12.0, 0.0, 0.0]
+        );
+    }
 }

@@ -235,13 +235,14 @@ pub(crate) fn assemble_from_config(
             };
             let mut pipe_cfg = pipe_sec.clone();
             pipe_cfg.remove("factory");
-            nlp.add_pipe(
+            nlp.add_pipe_with_hub(
                 &factory_name,
                 AddPipeOptions {
                     name: Some(pipe_name.clone()),
                     position: PipePosition::Last,
                     config: pipe_cfg,
                 },
+                options.registry_hub,
             )?;
         } else {
             let source_str = match pipe_sec.get("source") {

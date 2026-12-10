@@ -184,6 +184,79 @@ impl<'de> Deserialize<'de> for WireNdArrayDec {
     }
 }
 
+impl WireNdArrayDec {
+    fn into_ndarray(self) -> Result<NdArray> {
+        if let Some(kind) = &self.kind
+            && !kind.is_empty()
+        {
+            return Err(SpacyError::Tensor(format!(
+                "structured or non-plain msgpack_numpy kind {:?} is not supported",
+                String::from_utf8_lossy(kind)
+            )));
+        }
+
+        let dtype_str = match self.type_field {
+            RawTypeField::Str(s) => s,
+            RawTypeField::Structured => {
+                return Err(SpacyError::Tensor(String::from(
+                    "structured msgpack_numpy dtype descriptors are not supported",
+                )));
+            }
+        };
+
+        let (dtype, is_big_endian) = DType::parse_numpy_str(&dtype_str)?;
+
+        let shape = if self.nd {
+            let raw_shape = self.shape.ok_or_else(|| SpacyError::Serialization {
+                format: FORMAT_NAME,
+                message: String::from(
+                    "msgpack_numpy ndarray payload missing required b'shape' field",
+                ),
+            })?;
+            let mut parsed_shape = Vec::with_capacity(raw_shape.len());
+            for dim in raw_shape {
+                let u = usize::try_from(dim).map_err(|_| {
+                    SpacyError::Tensor(format!(
+                        "negative or overflowing dimension {dim} in msgpack_numpy shape"
+                    ))
+                })?;
+                parsed_shape.push(u);
+            }
+            parsed_shape
+        } else {
+            // NumPy scalar (`b"nd": False`) maps to a 0-dimensional 1-element NdArray.
+            Vec::new()
+        };
+
+        NdArray::from_raw_bytes(dtype, is_big_endian, shape, &self.data)
+    }
+}
+
+/// Serde wrapper embedding an [`NdArray`] inline as a `srsly._msgpack_numpy` map inside
+/// larger MessagePack payloads such as Thinc's `Model.to_bytes()` (`DQ-115`, `DQ-128`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MsgpackNdArray(pub NdArray);
+
+impl Serialize for MsgpackNdArray {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let enc = WireNdArrayEnc {
+            dtype_str: self.0.dtype().as_numpy_le_str(),
+            shape: self.0.shape(),
+            data: self.0.to_le_bytes(),
+        };
+        enc.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for MsgpackNdArray {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let dec = WireNdArrayDec::deserialize(deserializer)?;
+        dec.into_ndarray()
+            .map(MsgpackNdArray)
+            .map_err(de::Error::custom)
+    }
+}
+
 /// Serialize a dynamic [`NdArray`] into `srsly._msgpack_numpy` wire bytes.
 pub fn dumps_ndarray(array: &NdArray) -> Result<Vec<u8>> {
     let enc = WireNdArrayEnc {
@@ -209,48 +282,7 @@ pub fn loads_ndarray(bytes: &[u8]) -> Result<NdArray> {
             format: FORMAT_NAME,
             message: err.to_string(),
         })?;
-
-    if let Some(kind) = &dec.kind
-        && !kind.is_empty()
-    {
-        return Err(SpacyError::Tensor(format!(
-            "structured or non-plain msgpack_numpy kind {:?} is not supported",
-            String::from_utf8_lossy(kind)
-        )));
-    }
-
-    let dtype_str = match dec.type_field {
-        RawTypeField::Str(s) => s,
-        RawTypeField::Structured => {
-            return Err(SpacyError::Tensor(String::from(
-                "structured msgpack_numpy dtype descriptors are not supported",
-            )));
-        }
-    };
-
-    let (dtype, is_big_endian) = DType::parse_numpy_str(&dtype_str)?;
-
-    let shape = if dec.nd {
-        let raw_shape = dec.shape.ok_or_else(|| SpacyError::Serialization {
-            format: FORMAT_NAME,
-            message: String::from("msgpack_numpy ndarray payload missing required b'shape' field"),
-        })?;
-        let mut parsed_shape = Vec::with_capacity(raw_shape.len());
-        for dim in raw_shape {
-            let u = usize::try_from(dim).map_err(|_| {
-                SpacyError::Tensor(format!(
-                    "negative or overflowing dimension {dim} in msgpack_numpy shape"
-                ))
-            })?;
-            parsed_shape.push(u);
-        }
-        parsed_shape
-    } else {
-        // NumPy scalar (`b"nd": False`) maps to a 0-dimensional 1-element NdArray.
-        Vec::new()
-    };
-
-    NdArray::from_raw_bytes(dtype, is_big_endian, shape, &dec.data)
+    dec.into_ndarray()
 }
 
 /// Serialize a [`Floats2d`] matrix into `srsly._msgpack_numpy` wire bytes.

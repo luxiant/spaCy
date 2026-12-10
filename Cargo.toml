@@ -7,6 +7,7 @@ members = [
     "crates/spacy-core",
     "crates/spacy-language",
     "crates/spacy-rules",
+    "crates/spacy-ml",
     "crates/xtask",
 ]
 
@@ -30,6 +31,7 @@ spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-core = { path = "crates/spacy-core" }
 spacy-language = { path = "crates/spacy-language" }
 spacy-rules = { path = "crates/spacy-rules" }
+spacy-ml = { path = "crates/spacy-ml" }
 
 [package]
 name = "spacy"
@@ -43,3 +45,4 @@ spacy-tensor = { workspace = true }
 spacy-core = { workspace = true }
 spacy-language = { workspace = true }
 spacy-rules = { workspace = true }
+spacy-ml = { workspace = true }

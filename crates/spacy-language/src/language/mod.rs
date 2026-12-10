@@ -16,6 +16,7 @@ use spacy_core::vectors::Vectors;
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue};
 use spacy_infra::error::{Result, SpacyError};
+use spacy_infra::registry::RegistryHub;
 
 use crate::defaults::LanguageDefaults;
 use crate::diag::{emit_debug, emit_warning};
@@ -922,10 +923,17 @@ impl Language {
     /// Rejects duplicate names (`E007`), unknown factories (`E002`), missing `Before`/`After`
     /// targets (`E001`), and out-of-range indices (`E959`). Emits `[W119]` and ignores any
     /// `"name"` key placed inside `options.config`.
-    pub fn add_pipe(
+    pub fn add_pipe(&mut self, factory_name: &str, options: AddPipeOptions) -> Result<&dyn Pipe> {
+        self.add_pipe_with_hub(factory_name, options, None)
+    }
+
+    /// Instantiate a component from `factory_name` while forwarding an optional [`RegistryHub`]
+    /// into [`crate::pipeline::FactoryContext`] for `@architectures`/`@layers`/`@misc` resolution.
+    pub fn add_pipe_with_hub(
         &mut self,
         factory_name: &str,
         mut options: AddPipeOptions,
+        registry_hub: Option<&RegistryHub>,
     ) -> Result<&dyn Pipe> {
         let name = options.name.unwrap_or_else(|| factory_name.to_string());
         if self.has_component(&name) {
@@ -942,13 +950,14 @@ impl Language {
         }
 
         let insert_idx = self.resolve_insert_index(&options.position)?;
-        let (pipe, meta, merged_cfg) = self.factories.create_pipe(
+        let (pipe, meta, merged_cfg) = self.factories.create_pipe_with_hub(
             factory_name,
             &name,
             &self.vocab,
             &self.lang,
             &options.config,
             &self.config,
+            registry_hub,
         )?;
 
         self.components.insert(

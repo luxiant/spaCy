@@ -956,6 +956,15 @@ impl NdArray {
         }
     }
 
+    /// Mutably borrow elements as `&mut [f32]` if `dtype() == DType::F32`.
+    #[must_use]
+    pub fn as_f32_slice_mut(&mut self) -> Option<&mut [f32]> {
+        match &mut self.data {
+            NdData::F32(s) => Some(s.as_mut_slice()),
+            _ => None,
+        }
+    }
+
     /// Borrow elements as `&[f64]` if `dtype() == DType::F64`.
     #[must_use]
     pub fn as_f64_slice(&self) -> Option<&[f64]> {

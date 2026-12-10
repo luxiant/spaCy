@@ -14,6 +14,7 @@ use spacy_core::util::{BytesGetter, ensure_path, to_bytes_map};
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue};
 use spacy_infra::error::{Result, SpacyError};
+use spacy_infra::registry::RegistryHub;
 use spacy_infra::serde::{msgpack_dumps, msgpack_loads};
 
 use crate::pipe_analysis::validate_attrs;
@@ -272,10 +273,11 @@ pub struct FactoryContext<'a> {
     name: &'a str,
     pipe_cfg: &'a ConfigSection,
     nlp_config: &'a Config,
+    registry_hub: Option<&'a RegistryHub>,
 }
 
 impl<'a> FactoryContext<'a> {
-    /// Construct a new read-only [`FactoryContext`].
+    /// Construct a new read-only [`FactoryContext`] with no explicit [`RegistryHub`].
     #[must_use]
     pub const fn new(
         vocab: &'a Arc<Vocab>,
@@ -290,7 +292,16 @@ impl<'a> FactoryContext<'a> {
             name,
             pipe_cfg,
             nlp_config,
+            registry_hub: None,
         }
+    }
+
+    /// Attach an optional [`RegistryHub`] for resolving `@architectures`, `@layers`, and `@misc`
+    /// sub-blocks inside component configurations (`DQ-131`, `DQ-139`).
+    #[must_use]
+    pub const fn with_registry_hub(mut self, registry_hub: Option<&'a RegistryHub>) -> Self {
+        self.registry_hub = registry_hub;
+        self
     }
 
     /// Shared vocabulary for the target pipeline.
@@ -321,6 +332,12 @@ impl<'a> FactoryContext<'a> {
     #[must_use]
     pub const fn nlp_config(&self) -> &'a Config {
         self.nlp_config
+    }
+
+    /// Optional [`RegistryHub`] supplied by the caller or `from_config` assembly.
+    #[must_use]
+    pub const fn registry_hub(&self) -> Option<&'a RegistryHub> {
+        self.registry_hub
     }
 }
 
@@ -569,6 +586,22 @@ impl FactoryRegistry {
         pipe_cfg: &ConfigSection,
         nlp_config: &Config,
     ) -> Result<(Box<dyn Pipe>, FactoryMeta, ConfigSection)> {
+        self.create_pipe_with_hub(factory_name, name, vocab, lang, pipe_cfg, nlp_config, None)
+    }
+
+    /// Instantiate a [`Pipe`] from `factory_name` while forwarding an optional [`RegistryHub`]
+    /// inside [`FactoryContext`] (`DQ-131`, `DQ-139`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_pipe_with_hub(
+        &self,
+        factory_name: &str,
+        name: &str,
+        vocab: &Arc<Vocab>,
+        lang: &str,
+        pipe_cfg: &ConfigSection,
+        nlp_config: &Config,
+        registry_hub: Option<&RegistryHub>,
+    ) -> Result<(Box<dyn Pipe>, FactoryMeta, ConfigSection)> {
         let Some(entry) = self.entries.get(factory_name) else {
             let opts = self.factory_names().join(", ");
             return Err(SpacyError::domain(
@@ -585,7 +618,8 @@ impl FactoryRegistry {
             merge_config_sections(&entry.meta.default_config, pipe_cfg)?
         };
 
-        let ctx = FactoryContext::new(vocab, lang, name, &merged_cfg, nlp_config);
+        let ctx = FactoryContext::new(vocab, lang, name, &merged_cfg, nlp_config)
+            .with_registry_hub(registry_hub);
         let pipe = (entry.factory)(&ctx)?;
         Ok((pipe, entry.meta.clone(), merged_cfg))
     }
