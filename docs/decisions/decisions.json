@@ -769,6 +769,14 @@
       "basis": "단방향 계층 의존성(DQ-85)과 기존 spacy::util::* 호출의 하위 호환을 유지하면서 원본 Python spaCy의 spacy.util.filter_spans 단일 경로 경험(F-1)을 제공하고 후속 rules-2의 LANG_ALIASES 통합 거처를 확보하기 위함이다.",
       "source": "rules-1 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-97",
+      "title": "spacy-rules 5계층(levenshtein·매처·filter_spans·KB)의 원본 spaCy 실측 기반 호환 세칙",
+      "statement": "spacy-rules 5계층은 ../spacy-original/spaCy/spacy/ 5개 영역 원본 실측 대조와 rules-1 STOP-0 사후 판정에 따라 다음 일곱 가지 세부 호환 규약을 적용한다. 첫째, levenshtein_compare는 max_dist < 0일 때 두 번째 인자 pattern_text의 유니코드 스칼라 길이 n을 기준으로 max(2, (0.3 * n as f64).round_ties_even() as usize)를 산출하여 Python round()의 은행가 반올림 경계와 일치시키고 대소문자 구분 비교를 수행한다. 둘째, TokenPattern은 validate = false에서 schemas.py 35종에 PREFIX·SUFFIX를 더한 37종과 \"OP\": \"1\" 및 대소문자 비구분 정규화를 수용하고 validate = true에서는 원본 schemas.py 엄격 규칙(PREFIX·SUFFIX 제외, 전소문자 또는 전대문자 키만 허용, ENT_IOB 연산자 딕셔너리 불허)을 적용하며, REGEX·FUZZY* 내부 IN·NOT_IN 중첩 구문과 다중 연산자 AND 결합(All), REGEX 부분 일치(search), FUZZY(-1)·FUZZY1..9(1..=9), MORPH 다중값 전개 집합 비교, 및 패턴 오류 코드 6종(E152·E153·E011·E126·E012·E154)을 통일한다. 셋째, Matcher와 PhraseMatcher의 greedy는 MatchOptions::greedy가 Some이면 호출 전체에 오버라이드하고 None이면 규칙별 설정을 적용하며(FIRST는 (start, -end) 오름차순, LONGEST는 (end - start, -start) 내림차순 비겹침 필터링, 0-길이 매치 제외 및 (match_id, start, end) 중복 제거, 수량자 \"!\"는 불일치 토큰 1개 소비), MatchOptions::allow_missing(기본 false, 필수 어노테이션 누락 시 E155)을 지원하고, 빈 매처 호출 경고 [W036]은 원본과 동일하게 Matcher만 발행하며 미등록 키 삭제는 모든 매처에서 E175로 통일한다. 넷째, filter_spans와 filter_match_spans는 빈 스팬(start == end)을 제외하고 비어 있지 않은 스팬은 전체 토큰 범위 start..end로 겹침을 검사하며 (길이 내림차순, start 오름차순) 안정 정렬로 동일 (start, end) 중복 시 입력의 첫 항목만 보존한 뒤 start 오름차순으로 정렬해 반환한다. 다섯째, Matcher·PhraseMatcher·DependencyMatcher의 call_span은 모두 문서 절대 인덱스(span.start()..span.end())를 반환하도록 통일하며, DependencyMatcher는 RIGHT_ATTRS의 OP로 PatternOp::One(생략·\"1\"·Exact(1))과 PatternOp::Not(\"!\")만 허용하고 그 외 수량자는 등록 시 E1016으로 거부하며 미파싱 문서는 별도 선차단하지 않되 RIGHT_ATTRS에 DEP가 포함되고 allow_missing == false이면 E155를 반환한다. 여섯째, InMemoryLookupKB의 remove_entity는 미등록 엔티티에 E134를 반환하고 성공 시 해당 엔티티를 참조하는 별칭에서 그 후보만 제거하되 남은 후보가 0개인 별칭 엔트리도 함께 정리하며, remove_alias는 미등록 별칭에 E176을 반환하고, set_entities는 슬라이스 길이 불일치(E140)를 먼저 검사한 뒤 기존 엔티티·별칭 테이블을 초기화하여 새 목록을 적재하며, 중복 등록은 원본과 동일하게 add_entity [W018]·add_alias [W017]·append_alias [W024] 경고 발행 후 무시하고, 사전 확률은 누적 합 > 1.00001(1.0 + 1e-5) 및 개별 확률 < 0.0·> 1.0·!is_finite()를 모두 E133으로 거부하며 entity_vector_length > 0 또는 비어 있지 않은 벡터 입력은 O-4를 우선 반환한다. 일곱째, InMemoryLookupKB의 to_disk·from_disk는 디렉터리 경로 외 파일 전달에 E928, 미존재 경로에 E929를 반환하며 디렉터리 아래 결정론적 MessagePack contents와 Vocab::strings 연동 strings.json(exclude \"strings\"·\"strings.json\" 지원)을 저장·복원한다.",
+      "basis": "rules-1 STOP-0 단계에서 ../spacy-original/spaCy/spacy/ 5개 영역 원본 파일을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 8건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 조용한 실패 차단 및 직렬화 기준을 명확히 유지하기 위함이다.",
+      "source": "rules-1 (2026-12-10)",
+      "status": "active"
     }
   ]
 }
