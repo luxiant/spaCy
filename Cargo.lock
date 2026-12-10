@@ -861,6 +861,7 @@ dependencies = [
  "spacy-ml",
  "spacy-rules",
  "spacy-tensor",
+ "spacy-training",
 ]
 
 [[package]]
@@ -931,6 +932,20 @@ dependencies = [
  "rmp-serde",
  "serde",
  "spacy-infra",
+]
+
+[[package]]
+name = "spacy-training"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "spacy-core",
+ "spacy-infra",
+ "spacy-language",
+ "spacy-ml",
+ "spacy-rules",
+ "spacy-tensor",
+ "tracing",
 ]
 
 [[package]]

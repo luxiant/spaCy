@@ -1,0 +1,20 @@
+[package]
+name = "spacy-training"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+cuda = ["spacy-ml/cuda"]
+apple-accelerate = ["spacy-ml/apple-accelerate"]
+
+[dependencies]
+serde = { workspace = true }
+tracing = { workspace = true }
+spacy-infra = { workspace = true }
+spacy-tensor = { workspace = true }
+spacy-core = { workspace = true }
+spacy-language = { workspace = true }
+spacy-rules = { workspace = true }
+spacy-ml = { workspace = true }

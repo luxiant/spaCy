@@ -8,6 +8,7 @@ members = [
     "crates/spacy-language",
     "crates/spacy-rules",
     "crates/spacy-ml",
+    "crates/spacy-training",
     "crates/xtask",
 ]
 
@@ -33,6 +34,7 @@ spacy-core = { path = "crates/spacy-core" }
 spacy-language = { path = "crates/spacy-language" }
 spacy-rules = { path = "crates/spacy-rules" }
 spacy-ml = { path = "crates/spacy-ml" }
+spacy-training = { path = "crates/spacy-training" }
 
 [package]
 name = "spacy"
@@ -42,8 +44,8 @@ license.workspace = true
 
 [features]
 default = []
-cuda = ["spacy-tensor/cuda", "spacy-ml/cuda"]
-apple-accelerate = ["spacy-tensor/apple-accelerate", "spacy-ml/apple-accelerate"]
+cuda = ["spacy-tensor/cuda", "spacy-ml/cuda", "spacy-training/cuda"]
+apple-accelerate = ["spacy-tensor/apple-accelerate", "spacy-ml/apple-accelerate", "spacy-training/apple-accelerate"]
 
 [dependencies]
 spacy-infra = { workspace = true }
@@ -52,3 +54,4 @@ spacy-core = { workspace = true }
 spacy-language = { workspace = true }
 spacy-rules = { workspace = true }
 spacy-ml = { workspace = true }
+spacy-training = { workspace = true }

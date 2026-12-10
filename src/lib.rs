@@ -22,6 +22,7 @@
 // DD:DQ-156 — Expose top-level spacy::load, spacy::load_with_options, and LoadOptions.
 // DD:DQ-157 — Re-export transition parser, NER, EntityLinker, parser_internals, and 21-factory surface without introducing spacy::prelude.
 // DD:DQ-172 — Re-export prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops, and unified spacy::tensor accelerator surface.
+// DD:DQ-186 — Re-export spacy::training, spacy::scorer, and core Layer 7 convenience symbols through the top-level facade without introducing spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -84,6 +85,13 @@ pub use spacy_tensor as tensor;
 pub use spacy_tensor::{
     CpuOps, Floats1d, Floats2d, Ops, Padded, Ragged, is_gpu_available, prefer_gpu, require_cpu,
     require_gpu,
+};
+pub use spacy_training as training;
+pub use spacy_training::scorer;
+pub use spacy_training::{
+    Alignment, Corpus, Example, ExampleDict, LanguageTrainingExt, Optimizer, PRFScore, Schedule,
+    ScorablePipe, ScoreMap, ScoreValue, Scorer, TokenizerScoringExt, TrainableComponent,
+    TransitionOracle,
 };
 
 #[cfg(test)]
@@ -1786,5 +1794,59 @@ width = 8
         assert_eq!(set_pipeline_ops(&mut nlp, require_cpu()), 0);
         nlp.add_pipe("tok2vec", AddPipeOptions::default()).unwrap();
         assert_eq!(set_pipeline_ops(&mut nlp, prefer_gpu(0)), 1);
+    }
+
+    #[test]
+    fn facade_end_to_end_training1_surface() {
+        // DD:DQ-186 — Verify spacy::training, spacy::scorer, and all Layer 7 convenience symbols.
+        let nlp = blank("en").unwrap();
+        let pred = nlp.make_doc("Apple grew fast.").unwrap();
+        let dict = ExampleDict::from_json_str(
+            r#"{
+                "words": ["Apple", "grew", "fast", "."],
+                "spaces": [true, true, false, false],
+                "entities": [[0, 5, "ORG"]]
+            }"#,
+        )
+        .unwrap();
+        let ex: Example = Example::from_dict(pred, &dict).unwrap();
+        let align: &Alignment = ex.alignment();
+        assert_eq!(align.len_x(), 4);
+
+        let tok_scores: ScoreMap = nlp.tokenizer().score(std::slice::from_ref(&ex)).unwrap();
+        assert_eq!(
+            tok_scores.get("token_acc").and_then(ScoreValue::as_f64),
+            Some(1.0)
+        );
+
+        let scorer_engine = Scorer::new();
+        let scores = scorer_engine.score(std::slice::from_ref(&ex)).unwrap();
+        assert_eq!(scores.get("token_f"), Some(&ScoreValue::Scalar(1.0)));
+
+        let mut prf = PRFScore::new();
+        prf.tp = 3.0;
+        prf.fp = 1.0;
+        assert!((prf.precision() - 0.75).abs() < 1e-12);
+        assert!(scorer::combine_score_weights(&scores, &std::collections::BTreeMap::new()) == 0.0);
+
+        let mut opt: Optimizer = Optimizer::adam(training::AdamConfig::default()).unwrap();
+        let mut sched = training::ConstantSchedule::new(0.001).unwrap();
+        let sched_ref: &mut dyn Schedule = &mut sched;
+        assert!((sched_ref.step() - 0.001).abs() < 1e-12);
+        opt.step_schedules();
+
+        let _corpus_ty: fn(training::CorpusConfig) -> Corpus = Corpus::new;
+        let _hub = training::builtin_training_registry_hub().unwrap();
+        let _disp = training::TrainingDispatchRegistry::new();
+
+        // Confirm extension trait symbols are exported at crate root.
+        fn _assert_traits<
+            A: ScorablePipe,
+            B: TrainableComponent,
+            C: TransitionOracle,
+            D: TokenizerScoringExt,
+            E: LanguageTrainingExt,
+        >() {
+        }
     }
 }
