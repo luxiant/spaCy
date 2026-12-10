@@ -59,7 +59,7 @@ pub fn write_floats2d_npy(array: &Floats2d) -> Result<Vec<u8>> {
     out.resize(out.len() + padding, b' ');
     out.push(b'\n');
 
-    for &val in array.as_slice() {
+    for &val in array.as_slice()? {
         out.extend_from_slice(&val.to_le_bytes());
     }
     Ok(out)
@@ -383,14 +383,14 @@ mod tests {
     fn npy_reader_handles_le_empty_be_and_rejects_invalid_inputs() {
         let a = read_floats2d_npy(GOLDEN_NPY_F32_2D).unwrap();
         assert_eq!(a.shape(), [2, 3]);
-        assert_eq!(a.as_slice(), &[1.0, -2.5, 0.5, 3.25, 0.0, -1.0]);
+        assert_eq!(a.as_slice().unwrap(), &[1.0, -2.5, 0.5, 3.25, 0.0, -1.0]);
 
         let e = read_floats2d_npy(GOLDEN_NPY_EMPTY_2D).unwrap();
         assert_eq!(e.shape(), [0, 4]);
 
         let be = read_floats2d_npy(GOLDEN_NPY_BE_2D).unwrap();
         assert_eq!(be.shape(), [2, 2]);
-        assert_eq!(be.as_slice(), &[1.0, -2.5, 3.25, 0.0]);
+        assert_eq!(be.as_slice().unwrap(), &[1.0, -2.5, 3.25, 0.0]);
 
         // Reject Fortran order, corrupt magic, unsupported version, truncated payload.
         assert!(matches!(

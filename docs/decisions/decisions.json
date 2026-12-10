@@ -1273,6 +1273,118 @@
       "basis": "ml-3 STOP-0 단계에서 ../spacy-original/ 6개 영역 원본 파일 및 현행 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 8건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 F-2 무신규외부의존성·안전성 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "ml-3 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-160",
+      "title": "선택적 하드웨어 가속 피처(cuda, apple-accelerate)의 spacy-tensor 배치 및 단방향 전달 계약",
+      "statement": "별도의 가속 크레이트를 신설하지 않고 crates/spacy-tensor에 기본 비활성화(default = []) 선택적 Cargo 피처 cuda와 apple-accelerate를 도입하며, crates/spacy-ml과 최상위 파사드 spacy는 동일한 피처명을 단방향으로 전달(spacy-tensor/cuda, spacy-tensor/apple-accelerate)한다. 기본 빌드 경로에서는 어떠한 가속 피처도 활성화되지 않으므로 외부 C/C++ 컴파일러나 네이티브 FFI 없는 순수 안전 Rust 빌드가 유지된다.",
+      "basis": "기존 7개 크레이트 단방향 계층(DQ-1, DQ-112, DQ-125)과 TensorStorage 비공개 캡슐화(DQ-114)를 보존하면서도 기본 사용자가 네이티브 빌드 도구 없이 순수 Rust로 빌드할 수 있게 하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-161",
+      "title": "가속 피처 하의 #![deny(unsafe_code)] 유지, 국소 FFI 격리, 및 비실기 컴파일 호환 계약",
+      "statement": "crates/spacy-tensor/src/lib.rs 최상단의 #![deny(unsafe_code)]는 가속 피처 활성화 여부와 무관하게 유지하되, 오직 피처 게이트(#[cfg(feature = \"cuda\")], #[cfg(all(feature = \"apple-accelerate\", target_os = \"macos\"))]) 내부의 최소 FFI 호출 함수에만 국소적으로 #[allow(unsafe_code)]와 포인터 유효성·길이·정렬·앨리어싱 조건을 명시하는 SAFETY 주석을 허용한다. 기본 빌드에서는 unsafe 블록이 단 한 줄도 컴파일 대상에 포함되지 않으며, 외부 래퍼와 FFI의 타입·에러는 공개 API 시그니처에 노출하지 않고 SpacyError::Tensor로 완전 격리하고, 비실기 CPU 전용 환경에서도 두 피처 모두 경고 없이 컴파일되도록 동적 로딩과 플랫폼 조건부 컴파일 경계를 유지한다.",
+      "basis": "F-2와 DQ-3의 외부 타입 격리 및 안전성 규율을 훼손하지 않으면서 불가피한 GPU·BLAS FFI 경계를 최소 범위로 통제하고, 하드웨어가 없는 CI 환경에서도 피처 코드의 컴파일 건전성을 상시 검증하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-162",
+      "title": "DeviceId·TensorStorage 디바이스 버퍼 확장 및 입력 상주 위치 보존(Residency-Preserving) 규약",
+      "statement": "spacy_tensor의 DeviceId는 Cpu와 Cuda(usize)를 표현하고, TensorStorage<T>는 기본 Host(Vec<T>) 변형과 #[cfg(feature = \"cuda\")] 게이트 아래의 불투명 Send + Sync 디바이스 버퍼 변형으로 확장한다. Array1d~Array4d의 as_slice와 as_mut_slice는 디바이스 상주 텐서에 대한 암묵적 숨은 복사를 금지하고 SpacyError::Tensor를 반환하며, Ops 연산은 호스트 입력에 대해 호스트 결과를, CUDA 상주 입력에 대해 동일 CUDA 디바이스 상주 결과를 반환하고 이종 디바이스 혼합 입력은 즉시 SpacyError::Tensor로 거부하는 입력 상주 위치 보존(Residency-Preserving) 규약을 따른다. AppleOps는 통합 메모리 위의 DeviceId::Cpu 텐서를 복사 없이 직접 가속하고 DeviceId::Cuda(_) 입력은 거부한다.",
+      "basis": "DQ-114의 불투명 저장소 경계를 공개 API 파괴 없이 디바이스 메모리까지 확장하고, 숨은 호스트-디바이스 복사나 이종 디바이스 혼용으로 인한 성능 저하와 사일런트 오류를 차단하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-163",
+      "title": "NVIDIA CUDA 안정 래퍼 cudarc 최소 피처·동적 로딩 단일 선언 및 내부 완전 격리 계약",
+      "statement": "NVIDIA CUDA 백엔드의 안정 래퍼 의존성으로 cudarc(MIT/Apache-2.0)를 워크스페이스 루트 [workspace.dependencies]에 단일 선언하고 crates/spacy-tensor/Cargo.toml에서만 optional = true(cuda = [\"dep:cudarc\"])로 연결한다. default-features = false 아래 드라이버·cuBLAS·동적 로딩 및 nvcc 미설치 폴백에 필요한 최소 피처만 활성화하여 CUDA 툴킷이 없는 CPU 전용 환경에서도 경고 없이 컴파일되도록 유지하며, cudarc의 모든 타입과 에러는 crates/spacy-tensor/src/cuda.rs 내부로 완전 격리하고 공개 API에는 SpacyError::Tensor만 노출한다.",
+      "basis": "F-2와 DQ-3에 따라 nightly 전용 컴파일러나 실험적 GPU 백엔드를 배제하고, 빌드 시점의 네이티브 CUDA 툴킷 결합 없이 안정적인 동적 로딩 CUDA 백엔드를 제공하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-164",
+      "title": "CudaOps의 Mutex 기반 Send + Sync 소유 구조 및 피처 독립적 3종 CUDA 탐지·생성 함수 계약",
+      "statement": "#[cfg(feature = \"cuda\")] pub struct CudaOps는 장치 번호(device_id: usize), CUDA 컨텍스트·기본 스트림, 그리고 내부 std::sync::Mutex로 보호된 CudaBlas 핸들을 소유하여 멀티스레드 추론에서 Send + Sync를 안전하게 만족하며(락 포이즈닝 시 패닉 없이 SpacyError::Internal 전파), BackendKind::Cuda와 DeviceId::Cuda(device_id)를 보고한다. spacy_tensor::ops에는 피처 활성화 여부와 무관하게 항상 컴파일되는 3종 함수 is_cuda_available() -> bool, cuda_device_count() -> usize, create_cuda_ops(device_id: usize) -> Result<Arc<dyn Ops>>를 제공하며, 피처 미활성화·드라이버 부재·유효하지 않은 장치 번호·초기화 실패 시 패닉 없이 SpacyError::Tensor를 반환한다.",
+      "basis": "cuBLAS 핸들의 호스트 스레드 동시 접근을 안전하게 동기화하여 Arc<Language> 병렬 추론 계약(DQ-32, DQ-39, DQ-66, DQ-74)을 지키고, 호출자가 매번 #[cfg(feature = \"cuda\")] 조건부 컴파일을 중복 작성하지 않게 하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-165",
+      "title": "CudaOps의 cuBLAS 중심 네이티브 가속, 미검증 NVRTC 커널 배제, 및 CpuOps 위임 계약",
+      "statement": "CudaOps는 명시적 호스트-디바이스 메모리 전송(to_device_f32·to_host_f32 및 배열 변환)과 검증된 벤더 라이브러리인 cuBLAS 기반 선형대수 연산(gemm·gemm_into의 열 우선 전치 항등식 직접 호출, axpy·scal·dot 및 가능한 행렬 기반 벡터 연산)을 CUDA 네이티브로 가속한다. 실기 검증이 부재한 상태에서 수작업 NVRTC CUDA C 커널을 작성하지 않고 나머지 신경망·상태 전이 커널은 CpuOps 참조 구현에 위임하되, DQ-162의 입력 상주 위치 보존과 이종 디바이스 혼합 거부 규약을 모든 연산에서 엄격히 준수한다.",
+      "basis": "핵심 행렬 연산을 검증된 cuBLAS로 가속하면서 미검증 수작업 커널에 따른 잠복 결함 위험을 차단하고, 향후 실기 환경 확보 시 CudaOps 내부 메서드 재정의만으로 공개 API 변경 없이 커널을 점진 확장할 수 있게 하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-166",
+      "title": "Apple Silicon Accelerate 무외부크레이트 macOS 직접 링크 및 비-macOS 조건부 격리 계약",
+      "statement": "Apple Silicon Accelerate 백엔드는 신규 외부 크레이트(accelerate-src, blas-sys, libc 등)를 추가하지 않고 crates/spacy-tensor/src/apple.rs 내부의 #[cfg(all(feature = \"apple-accelerate\", target_os = \"macos\"))] 게이트 안에 #[link(name = \"Accelerate\", kind = \"framework\")]과 core::ffi::c_int 기반 표준 CBLAS 5종(cblas_sgemm, cblas_saxpy, cblas_sscal, cblas_sdot, cblas_snrm2)만 직접 선언해 격리한다. 비-macOS 환경(not(target_os = \"macos\"))에서는 프레임워크 링크를 제외하고 생성 시 SpacyError::Tensor를 반환하는 경량 경로를 제공하여 Linux amd64에서도 경고 없이 컴파일과 오류 경로 검증이 가능하도록 유지한다.",
+      "basis": "외부 바인딩 크레이트의 유지보수 위험과 간접 의존성 유입을 피하면서(F-2, DQ-3) macOS AMX 가속을 가장 얇고 안정적인 FFI 경계로 제공하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-167",
+      "title": "AppleOps 무락 Send + Sync 소유 구조 및 피처 독립적 2종 탐지·생성 함수 계약",
+      "statement": "#[cfg(feature = \"apple-accelerate\")] pub struct AppleOps는 내부 락이나 가변 핸들이 없는 경량 불변 구조체로 정의하여 멀티스레드 추론에서 완전한 무락 Send + Sync를 지원하며, BackendKind::AppleAccelerate와 Apple Silicon 통합 메모리(UMA) 기준 DeviceId::Cpu를 보고한다. spacy_tensor::ops에는 피처 활성화 여부 및 OS와 무관하게 항상 컴파일되는 2종 함수 is_apple_accelerate_available() -> bool과 create_apple_ops() -> Result<Arc<dyn Ops>>를 제공하며, 피처 미활성화 또는 비-macOS 환경에서는 SpacyError::Tensor를 반환한다.",
+      "basis": "macOS Accelerate CBLAS의 스레드 안전성을 살려 불필요한 락 오버헤드를 제거하고, CudaOps 탐지·생성 API와 대칭적인 피처 독립적 인터페이스를 제공하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-168",
+      "title": "AppleOps CBLAS 5종 네이티브 가속, 4단계 FFI 안전 가드, 및 통합 메모리 제로카피 위임 계약",
+      "statement": "AppleOps는 CblasRowMajor 기반 cblas_sgemm·cblas_saxpy·cblas_sscal·cblas_sdot·cblas_snrm2로 gemm, gemm_into, axpy, scal, dot, row_norms_l2, cosine_similarity(0-노름 시 NaN 대신 0.0 반환 규약 유지)를 가속하고 나머지 Ops 커널은 통합 메모리 위의 CpuOps 참조 구현에 제로카피 위임한다. 모든 국소 #[allow(unsafe_code)] FFI 진입 직전에 DeviceId::Cpu 검증(DeviceId::Cuda(_) 거부), 행렬·스트라이드 길이 일치 검증, i32::try_from 오버플로 거부, 및 영길이(0) 입력 안전 Rust 빠른 경로 우회의 4단계 안전 가드를 강제한다.",
+      "basis": "통합 메모리 위에서 복사 비용 없이 AMX 행렬 가속을 활용하면서 CBLAS FFI 호출의 포인터·정수 오버플로·영길이 UB 위험을 구조적으로 차단하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-169",
+      "title": "전역 가변 상태 배제 기반 prefer_gpu·require_gpu·require_cpu 명시적 백엔드 팩토리 및 Ops::is_accelerated 계약",
+      "statement": "전역 가변 싱글턴 백엔드 상태를 도입하지 않고 DQ-21·DQ-116 원칙을 그대로 유지한다. prefer_gpu(gpu_id: usize) -> Arc<dyn Ops>, require_gpu(gpu_id: usize) -> Result<Arc<dyn Ops>>, require_cpu() -> Arc<dyn Ops>를 명시적 백엔드 핸들 산출 팩토리로 확정하고, spacy_tensor::ops::Ops 트레이트에 기본 메서드 is_accelerated(&self) -> bool { self.backend_kind() != BackendKind::Cpu }를 추가하여 호출자가 가속 활성화 여부와 백엔드 종류를 즉시 판별할 수 있게 한다.",
+      "basis": "전 아크의 전역 가변 싱글턴 배제 원칙(DQ-21, DQ-51, DQ-62, DQ-73, DQ-116)과 멀티스레드·병렬 테스트 격리를 유지하면서도 Python spaCy의 디바이스 선택 경험(F-1)과 LoadOptions::ops 주입(DQ-156)을 일관되게 연결하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-170",
+      "title": "is_gpu_available·prefer_gpu·require_gpu·require_cpu 백엔드 선택 우선순위 및 무음 폴백 차단 계약",
+      "statement": "spacy_tensor::ops에 is_gpu_available() -> bool(is_cuda_available() || is_apple_accelerate_available()), prefer_gpu(gpu_id), require_gpu(gpu_id), require_cpu()를 배치한다. prefer_gpu(gpu_id)는 CUDA 가용 시 create_cuda_ops(gpu_id)를 시도하고(실패 시 다른 GPU로 임의 대체하지 않고 CPU로 폴백), 그렇지 않고 gpu_id == 0 && is_apple_accelerate_available()이면 create_apple_ops()를 시도하며, 최종 폴백으로 default_cpu_ops()를 패닉 없이 반환한다. require_gpu(gpu_id)는 CUDA 가용 시 create_cuda_ops(gpu_id) 결과를 전파하고, Apple Accelerate만 가용할 때 gpu_id == 0은 create_apple_ops()를·gpu_id != 0은 SpacyError::Tensor를 반환하며, 가속기 미가용 시 피처 미활성화와 장치 부재를 구분 안내하는 SpacyError::Tensor를 반환하고 절대로 CPU로 조용히 폴백하지 않는다.",
+      "basis": "복수 가속 백엔드 간 결정론적 선택 우선순위를 고정하고, require_gpu 호출 시 가속기 미가용 상태에서 조용히 CPU로 실행되는 오류를 원천 차단하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-171",
+      "title": "set_pipeline_ops 기반 Language 파이프라인 백엔드 일괄 전환 및 LoadOptions::ops 단일화 계약",
+      "statement": "spacy_ml::pipeline과 spacy_ml 최상위에 기존 Language 인스턴스의 모든 내장 TrainablePipe 컴포넌트에 연산 백엔드를 일괄 교체하고 갱신된 컴포넌트 수를 반환하는 set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize를 제공한다. DQ-159의 load_with_options 내부 LoadOptions::ops 주입 루틴도 set_pipeline_ops 단일 함수로 통합하며, 신경망 컴포넌트가 0개인 규칙 파이프라인에 대해서는 오류 없이 0을 반환한다.",
+      "basis": "spacy::blank 또는 사전 조립된 Language 인스턴스의 연산 백엔드를 사후에도 단일 호출로 전환할 수 있게 하고, 모델 로드 시점과 사후 전환 시점의 백엔드 주입 경로 중복을 제거하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-172",
+      "title": "최상위 spacy 파사드(src/lib.rs)의 가속 진입점 및 spacy::tensor 통합 재노출 계약",
+      "statement": "최상위 spacy 파사드(src/lib.rs)에 prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops를 최상위 진입점으로 재노출하고, spacy::tensor 경로를 통해 백엔드 탐지·생성 함수군과 피처 게이트 CudaOps·AppleOps를 단일 의존성으로 접근 가능하게 통합한다. 기존 spacy::thinc·spacy::ml·spacy::pipeline·spacy::util·spacy::load 경로의 하위 호환과 spacy::prelude 미신설 원칙(DQ-110, DQ-157)을 유지한다.",
+      "basis": "DQ-1·DQ-110·DQ-140·DQ-157의 최상위 파사드 단일 경로 원칙을 하드웨어 가속 계층까지 완결하여 사용자가 단일 spacy 크레이트 의존성만으로 CPU와 가속 백엔드를 일관되게 사용할 수 있게 하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-173",
+      "title": "ml-4 3층 하드웨어 가속 검증 체계 및 커뮤니티 실기 교차 검증 스위트 계약",
+      "statement": "ml-4의 하드웨어 가속 및 아크 품질 검증을 3층 구조로 강제한다. 첫째, 1층(기본 순수 Rust 상시 CI)은 default = [] 기준 cargo xtask ci 5단계 경고·오류 0건, 기본 빌드 프로덕션 unsafe 0건, 그리고 미활성화 상태의 탐지·폴백·오류·set_pipeline_ops 검증을 통과한다. 둘째, 2층(비실기 CPU 환경 피처 검증)은 --features cuda, --features apple-accelerate, --features \"cuda,apple-accelerate\" 3종 조합에 대해 clippy --workspace --all-targets -- -D warnings, test --workspace, doc --workspace --no-deps 경고·오류 0건 통과와 드라이버 부재·비-macOS 오류·폴백을 실측 검증한다. 셋째, 3층(커뮤니티 실기 테스터용 #[ignore] 교차 검증 스위트)은 crates/spacy-tensor/tests/parity_cuda.rs, crates/spacy-tensor/tests/parity_apple.rs, crates/spacy-ml/tests/parity_accel_pipeline.rs를 작성하여 피처 빌드 시 상시 컴파일을 보장하고, 실기 환경에서 CpuOps::deterministic() 대비 spacy_tensor::parity 오차 리포트와 합성 6단·실모델 어노테이션 일치를 단일 명령으로 검증할 수 있게 한다.",
+      "basis": "CPU 전용 개발 환경에서도 선택적 가속 백엔드의 빌드 건전성과 오류 경로를 철저히 검증하고, 향후 커뮤니티 실기 테스터가 즉시 신뢰성 있는 수치 교차 검증을 수행할 수 있는 재현 가능한 하네스를 제공하기 위함이다.",
+      "source": "ml-4 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

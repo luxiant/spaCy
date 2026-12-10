@@ -33,7 +33,7 @@ pub(crate) fn add_thinc_values(
                     y.shape()
                 )));
             }
-            let sum = ops.add_f32(x.as_slice(), y.as_slice())?;
+            let sum = ops.add_f32(x.as_slice()?, y.as_slice()?)?;
             Ok(ThincValue::Floats2d(Floats2d::from_vec(
                 x.nrows(),
                 x.ncols(),
@@ -46,7 +46,7 @@ pub(crate) fn add_thinc_values(
                     "cannot add RaggedF32 values with differing shapes or lengths",
                 )));
             }
-            let sum = ops.add_f32(x.data.as_slice(), y.data.as_slice())?;
+            let sum = ops.add_f32(x.data.as_slice()?, y.data.as_slice()?)?;
             let data = Floats2d::from_vec(x.data.nrows(), x.data.ncols(), sum)?;
             Ok(ThincValue::RaggedF32(Ragged::new(data, x.lengths.clone())?))
         }
@@ -67,7 +67,7 @@ pub(crate) fn add_thinc_values(
                         y.shape()
                     )));
                 }
-                let sum = ops.add_f32(x.as_slice(), y.as_slice())?;
+                let sum = ops.add_f32(x.as_slice()?, y.as_slice()?)?;
                 out.push(Floats2d::from_vec(x.nrows(), x.ncols(), sum)?);
             }
             Ok(ThincValue::Floats2dList(out))
@@ -116,12 +116,12 @@ pub(crate) fn flatten_f32_list(xs: &[Floats2d], pad: usize) -> Result<(Floats2d,
                 continue;
             }
             data.extend(std::iter::repeat_n(0.0_f32, pad * width));
-            data.extend_from_slice(x.as_slice());
+            data.extend_from_slice(x.as_slice()?);
         }
         data.extend(std::iter::repeat_n(0.0_f32, pad * width));
     } else {
         for x in xs {
-            data.extend_from_slice(x.as_slice());
+            data.extend_from_slice(x.as_slice()?);
         }
     }
     Ok((Floats2d::from_vec(total_rows, width, data)?, lengths))
@@ -133,7 +133,7 @@ pub(crate) fn unflatten_f32_list(
     pad: usize,
 ) -> Result<Vec<Floats2d>> {
     let width = flat.ncols();
-    let src = flat.as_slice();
+    let src = flat.as_slice()?;
     let mut out = Vec::with_capacity(lengths.len());
     let mut offset = 0usize;
     for &len in lengths {
@@ -174,14 +174,14 @@ pub(crate) fn flatten_u64_list(xs: &[Uints2d]) -> Result<(Uints2d, Vec<usize>)> 
                 x.ncols()
             )));
         }
-        data.extend_from_slice(x.as_slice());
+        data.extend_from_slice(x.as_slice()?);
     }
     Ok((Uints2d::from_vec(total_rows, width, data)?, lengths))
 }
 
 pub(crate) fn unflatten_u64_list(flat: &Uints2d, lengths: &[usize]) -> Result<Vec<Uints2d>> {
     let width = flat.ncols();
-    let src = flat.as_slice();
+    let src = flat.as_slice()?;
     let mut out = Vec::with_capacity(lengths.len());
     let mut offset = 0usize;
     for &len in lengths {
@@ -844,7 +844,7 @@ impl LayerOp for WithArrayOp {
                     Ok((ThincValue::RaggedF32(out), bp))
                 } else {
                     let list_lens: Vec<usize> =
-                        r.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                        r.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                     let xs = unflatten_f32_list(&r.data, &list_lens, 0)?;
                     let (flat, lengths) = flatten_f32_list(&xs, pad)?;
                     let (flat_y_val, inner_bp) =
@@ -857,7 +857,7 @@ impl LayerOp for WithArrayOp {
                         let dy_r = d_y.into_ragged_f32()?;
                         let dy_lens: Vec<usize> = dy_r
                             .lengths
-                            .as_slice()
+                            .as_slice()?
                             .iter()
                             .map(|&l| l as usize)
                             .collect();
@@ -909,17 +909,17 @@ impl LayerOp for WithArrayOp {
             }
             ThincValue::PaddedF32(p) => {
                 let [steps, batch, width] = p.data.shape();
-                let flat = Floats2d::from_vec(steps * batch, width, p.data.into_vec())?;
+                let flat = Floats2d::from_vec(steps * batch, width, p.data.into_vec()?)?;
                 let (y_val, inner_bp) = layer.begin_update(ThincValue::Floats2d(flat), ctx)?;
                 let y_flat = y_val.into_floats2d()?;
                 let out_w = y_flat.ncols();
                 let out_3d =
-                    spacy_tensor::Floats3d::from_vec(steps, batch, out_w, y_flat.into_vec())?;
+                    spacy_tensor::Floats3d::from_vec(steps, batch, out_w, y_flat.into_vec()?)?;
                 let out = spacy_tensor::Padded::new(out_3d, p.size_at_t, p.lengths, p.indices)?;
                 let bp = Backprop::new(move |d_y, model, ops| {
                     let dy_p = d_y.into_padded_f32()?;
                     let [ds, db, dw] = dy_p.data.shape();
-                    let dy_flat = Floats2d::from_vec(ds * db, dw, dy_p.data.into_vec())?;
+                    let dy_flat = Floats2d::from_vec(ds * db, dw, dy_p.data.into_vec()?)?;
                     let child = model.layers.first_mut().ok_or_else(|| {
                         SpacyError::Internal(String::from("with_array missing inner layer"))
                     })?;
@@ -930,7 +930,7 @@ impl LayerOp for WithArrayOp {
                         ds,
                         db,
                         dx_flat.ncols(),
-                        dx_flat.into_vec(),
+                        dx_flat.into_vec()?,
                     )?;
                     Ok(ThincValue::PaddedF32(spacy_tensor::Padded::new(
                         dx_3d,
@@ -973,7 +973,7 @@ impl LayerOp for WithArrayOp {
                 Some(ThincValue::Floats2d(Floats2d::from_vec(
                     s * b,
                     w,
-                    p.data.as_slice().to_vec(),
+                    p.data.as_slice()?.to_vec(),
                 )?))
             }
             Some(other) => Some(other.clone()),
@@ -1039,7 +1039,7 @@ impl LayerOp for WithListOp {
                 Ok((y, bp))
             }
             ThincValue::RaggedF32(r) => {
-                let lens: Vec<usize> = r.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                let lens: Vec<usize> = r.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                 let xs = unflatten_f32_list(&r.data, &lens, 0)?;
                 let (y_val, inner_bp) = layer.begin_update(ThincValue::Floats2dList(xs), ctx)?;
                 let ys = y_val.into_floats2d_list()?;
@@ -1051,7 +1051,7 @@ impl LayerOp for WithListOp {
                     let dy_r = d_y.into_ragged_f32()?;
                     let dy_lens: Vec<usize> = dy_r
                         .lengths
-                        .as_slice()
+                        .as_slice()?
                         .iter()
                         .map(|&l| l as usize)
                         .collect();
@@ -1106,7 +1106,7 @@ impl LayerOp for WithListOp {
             let converted = match x {
                 Some(ThincValue::RaggedF32(r)) => {
                     let lens: Vec<usize> =
-                        r.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                        r.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                     Some(ThincValue::Floats2dList(unflatten_f32_list(
                         &r.data, &lens, 0,
                     )?))
@@ -1164,7 +1164,7 @@ impl LayerOp for WithRaggedOp {
                     layer.begin_update(ThincValue::RaggedF32(Ragged::new(flat, lengths)?), ctx)?;
                 let yr = y_val.into_ragged_f32()?;
                 let y_lens: Vec<usize> =
-                    yr.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                    yr.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                 let ys = unflatten_f32_list(&yr.data, &y_lens, 0)?;
                 let bp = Backprop::new(move |d_y, model, ops| {
                     let dy_list = d_y.into_floats2d_list()?;
@@ -1182,7 +1182,7 @@ impl LayerOp for WithRaggedOp {
                         .into_ragged_f32()?;
                     let dx_lens: Vec<usize> = dx_r
                         .lengths
-                        .as_slice()
+                        .as_slice()?
                         .iter()
                         .map(|&l| l as usize)
                         .collect();
@@ -1200,7 +1200,7 @@ impl LayerOp for WithRaggedOp {
                     layer.begin_update(ThincValue::RaggedF32(Ragged::new(flat, lengths)?), ctx)?;
                 let yr = y_val.into_ragged_f32()?;
                 let y_lens: Vec<usize> =
-                    yr.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                    yr.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                 let ys = unflatten_f32_list(&yr.data, &y_lens, 0)?;
                 let out = ctx.ops.list2padded(&ys)?;
                 let bp = Backprop::new(move |d_y, model, ops| {
@@ -1220,7 +1220,7 @@ impl LayerOp for WithRaggedOp {
                         .into_ragged_f32()?;
                     let dx_lens: Vec<usize> = dx_r
                         .lengths
-                        .as_slice()
+                        .as_slice()?
                         .iter()
                         .map(|&l| l as usize)
                         .collect();
@@ -1306,7 +1306,7 @@ impl LayerOp for WithPaddedOp {
                 Ok((ThincValue::Floats2dList(ys), bp))
             }
             ThincValue::RaggedF32(r) => {
-                let lens: Vec<usize> = r.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                let lens: Vec<usize> = r.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                 let xs = unflatten_f32_list(&r.data, &lens, 0)?;
                 let padded = ctx.ops.list2padded(&xs)?;
                 let (y_val, inner_bp) = layer.begin_update(ThincValue::PaddedF32(padded), ctx)?;
@@ -1318,7 +1318,7 @@ impl LayerOp for WithPaddedOp {
                     let dy_r = d_y.into_ragged_f32()?;
                     let dy_lens: Vec<usize> = dy_r
                         .lengths
-                        .as_slice()
+                        .as_slice()?
                         .iter()
                         .map(|&l| l as usize)
                         .collect();
@@ -1360,7 +1360,7 @@ impl LayerOp for WithPaddedOp {
                 }
                 Some(ThincValue::RaggedF32(r)) => {
                     let lens: Vec<usize> =
-                        r.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                        r.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
                     let xs = unflatten_f32_list(&r.data, &lens, 0)?;
                     Some(ThincValue::PaddedF32(ctx.ops.list2padded(&xs)?))
                 }

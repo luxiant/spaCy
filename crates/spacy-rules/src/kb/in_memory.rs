@@ -160,13 +160,9 @@ impl InMemoryLookupKB {
 
         let entity_hash = self.vocab.strings().add(entity)?;
         let vector_row = self.entity_vectors.nrows();
-        let mut flat = Vec::with_capacity(
-            self.entity_vectors
-                .as_slice()
-                .len()
-                .saturating_add(entity_vector.len()),
-        );
-        flat.extend_from_slice(self.entity_vectors.as_slice());
+        let existing = self.entity_vectors.as_slice()?;
+        let mut flat = Vec::with_capacity(existing.len().saturating_add(entity_vector.len()));
+        flat.extend_from_slice(existing);
         flat.extend_from_slice(entity_vector);
         self.entity_vectors = Floats2d::from_vec(vector_row + 1, self.entity_vector_length, flat)?;
         self.entities
@@ -253,7 +249,7 @@ impl InMemoryLookupKB {
         let width = self.entity_vector_length;
         let remaining_rows = self.entities.len();
         let mut new_flat = Vec::with_capacity(remaining_rows.saturating_mul(width));
-        let old_slice = self.entity_vectors.as_slice();
+        let old_slice = self.entity_vectors.as_slice()?;
         for row_idx in 0..self.entity_vectors.nrows() {
             if row_idx == removed.vector_row {
                 continue;

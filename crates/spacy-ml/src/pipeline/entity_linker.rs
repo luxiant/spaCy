@@ -551,7 +551,7 @@ impl EntityLinker {
                     } else {
                         width = Some(w);
                     }
-                    rows.extend_from_slice(mat.as_slice());
+                    rows.extend_from_slice(mat.as_slice()?);
                 }
             }
             let ncols = width.unwrap_or(self.entity_vector_length);

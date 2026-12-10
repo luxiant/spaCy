@@ -211,8 +211,8 @@ impl LayerOp for ExtractSpansOp {
 
         let width = tokvecs.data.ncols();
         let tok_rows = tokvecs.data.nrows();
-        let src = tokvecs.data.as_slice();
-        let idx_slice = indices.data.as_slice();
+        let src = tokvecs.data.as_slice()?;
+        let idx_slice = indices.data.as_slice()?;
 
         let mut span_records: Vec<(usize, usize)> = Vec::with_capacity(indices.data.nrows());
         let mut span_lengths: Vec<i32> = Vec::with_capacity(indices.data.nrows());
@@ -221,8 +221,8 @@ impl LayerOp for ExtractSpansOp {
         let mut tok_offset = 0usize;
         let mut span_offset = 0usize;
         for d in 0..n_docs {
-            let doc_len = tokvecs.lengths.as_slice()[d] as usize;
-            let n_spans = indices.lengths.as_slice()[d] as usize;
+            let doc_len = tokvecs.lengths.as_slice()?[d] as usize;
+            let n_spans = indices.lengths.as_slice()?[d] as usize;
             for s in 0..n_spans {
                 let base = (span_offset + s) * 2;
                 let start = idx_slice[base];
@@ -258,7 +258,7 @@ impl LayerOp for ExtractSpansOp {
 
         let bp = Backprop::new(move |d_y: ThincValue, _m: &mut Model, _ops: &dyn Ops| {
             let d_ragged = d_y.into_ragged_f32()?;
-            let d_src = d_ragged.data.as_slice();
+            let d_src = d_ragged.data.as_slice()?;
             let mut d_tok_data = vec![0.0_f32; tok_rows * width];
             let mut cur_row = 0usize;
             for &(abs_start, abs_end) in &span_records {

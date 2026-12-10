@@ -363,7 +363,7 @@ mod tests {
             let mut list = Vec::with_capacity(ctx.docs.len());
             let mut offset = 0usize;
             let width = self.vecs.ncols();
-            let slice = self.vecs.as_slice();
+            let slice = self.vecs.as_slice()?;
             for doc in ctx.docs {
                 let n = doc.len();
                 let chunk = slice[offset * width..(offset + n) * width].to_vec();
@@ -461,9 +461,13 @@ mod tests {
             .unwrap();
         let expected = [0.163_f32, 0.396, 0.038, 0.027_999_979, -0.206, 0.232_000_02];
         assert!(
-            compare_f32_slices(pred.as_slice(), &expected, FloatTolerance::default())
-                .unwrap()
-                .passed
+            compare_f32_slices(
+                pred.as_slice().unwrap(),
+                &expected,
+                FloatTolerance::default()
+            )
+            .unwrap()
+            .passed
         );
 
         // Central finite-difference gradcheck on all parameters of EntityLinker.v2

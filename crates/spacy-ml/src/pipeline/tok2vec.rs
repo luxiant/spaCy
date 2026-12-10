@@ -29,6 +29,7 @@ use crate::thinc::model::{Backprop, Model, ModelContext, ThincValue};
 
 // DD:DQ-133 — Implement Tok2Vec neural pipe populating Doc::tensor with empty-doc and row-count validation.
 // DD:DQ-134 — Wire downstream Tok2VecListener channels to upstream Tok2Vec components via connect_tok2vec_listeners.
+// DD:DQ-171 — Provide set_pipeline_ops to replace Ops across all 10 built-in TrainablePipe components.
 
 /// Neural token-to-vector encoder component populating `doc.tensor` (`DQ-133`).
 #[derive(Debug, Clone)]
@@ -184,7 +185,7 @@ impl Tok2Vec {
                                 src.shape()
                             )));
                         }
-                        for (a, &b) in dst.as_mut_slice().iter_mut().zip(src.as_slice().iter()) {
+                        for (a, &b) in dst.as_mut_slice()?.iter_mut().zip(src.as_slice()?.iter()) {
                             *a += b;
                         }
                     }
@@ -355,35 +356,58 @@ fn pipe_model_ref(pipe: &dyn Pipe) -> Option<&Model> {
     None
 }
 
-/// Inject `ops` into any built-in [`TrainablePipe`] inside `nlp` (`DQ-156`).
-pub(crate) fn inject_ops_into_pipeline(nlp: &mut Language, ops: &Arc<dyn Ops>) -> Result<()> {
-    let pipe_names: Vec<String> = nlp.pipe_names().into_iter().map(str::to_string).collect();
-    for comp_name in pipe_names {
-        let pipe = nlp.get_pipe_mut(&comp_name)?;
+/// Replace the [`Ops`] backend on every built-in [`TrainablePipe`] inside `nlp`, returning the
+/// number of updated components (`DQ-171`).
+///
+/// Updates all 10 built-in neural component types (`Tok2Vec`, `Tagger`, `Morphologizer`, `Senter`,
+/// `TextCategorizer`, `SpanCategorizer`, `EditTreeLemmatizer`, `DependencyParser`,
+/// `EntityRecognizer`, `EntityLinker`), including currently disabled components. Returns `0`
+/// without error for rule-only pipelines.
+pub fn set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize {
+    let comp_names: Vec<String> = nlp
+        .component_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let mut updated = 0usize;
+    for comp_name in comp_names {
+        let Ok(pipe) = nlp.get_pipe_mut(&comp_name) else {
+            continue;
+        };
         let any = pipe.as_any_mut();
         if let Some(p) = any.downcast_mut::<Tok2Vec>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<Tagger>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<Morphologizer>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<Senter>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<TextCategorizer>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<SpanCategorizer>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<EditTreeLemmatizer>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<DependencyParser>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<EntityRecognizer>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         } else if let Some(p) = any.downcast_mut::<EntityLinker>() {
-            p.set_ops(Arc::clone(ops));
+            p.set_ops(Arc::clone(&ops));
+            updated += 1;
         }
     }
-    Ok(())
+    updated
 }
 
 /// Connect all downstream `Tok2VecListener` channels inside `nlp` to their matching upstream

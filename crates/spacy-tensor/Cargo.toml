@@ -4,8 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+cuda = ["dep:cudarc"]
+apple-accelerate = []
+
 [dependencies]
 spacy-infra = { workspace = true }
 serde = { workspace = true }
 rmp-serde = { workspace = true }
 faer = { workspace = true }
+cudarc = { workspace = true, optional = true }

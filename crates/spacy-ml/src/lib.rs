@@ -38,6 +38,7 @@ use spacy_tensor::Ops;
 // DD:DQ-139 — Provide global-singleton-free blank, from_config, and load_from_disk injecting built-in languages, factories, ML RegistryHub, and connect_tok2vec_listeners.
 // DD:DQ-156 — Expose top-level load, load_with_options, and LoadOptions with deterministic model directory resolution (E050/E053), ops injection, and listener wiring.
 // DD:DQ-157 — Re-export all 21 built-in factories, parser_internals engine types, and transition/entity-linking pipeline components.
+// DD:DQ-171 — Unify LoadOptions::ops injection onto set_pipeline_ops and re-export set_pipeline_ops at crate root.
 
 pub use models::{
     CandidateGenerator, CustomCandidateBatchFn, CustomCandidateFn, CustomSuggesterFn, EditNode,
@@ -65,7 +66,7 @@ pub use pipeline::{
     EntityLinkerOptions, EntityRecognizer, Morphologizer, SENTER_LABELS, Senter, SpanCategorizer,
     Tagger, TextCategorizer, Tok2Vec, TrainablePipe, TrainablePipeCore, TransitionParserCore,
     TransitionParserOptions, builtin_factory_registry, connect_tok2vec_listeners,
-    register_builtin_factories,
+    register_builtin_factories, set_pipeline_ops,
 };
 pub use thinc::{
     Backprop, DEFAULT_GRADCHECK_EPS, DEFAULT_GRADCHECK_TOL, GradCheckReport, Initializer, LayerOp,
@@ -266,8 +267,8 @@ pub fn load_with_options(
                 registry_hub: options.registry_hub,
             },
         )?;
-        if let Some(ref ops) = options.ops {
-            pipeline::tok2vec::inject_ops_into_pipeline(&mut nlp, ops)?;
+        if let Some(ops) = options.ops {
+            set_pipeline_ops(&mut nlp, ops);
         }
         connect_tok2vec_listeners(&mut nlp)?;
         return Ok(nlp);
@@ -288,8 +289,8 @@ pub fn load_with_options(
     };
 
     let mut nlp = load_resolved_dir_with_options(&resolved_dir, from_cfg_opts)?;
-    if let Some(ref custom_ops) = ops {
-        pipeline::tok2vec::inject_ops_into_pipeline(&mut nlp, custom_ops)?;
+    if let Some(custom_ops) = ops {
+        set_pipeline_ops(&mut nlp, custom_ops);
     }
     connect_tok2vec_listeners(&mut nlp)?;
     Ok(nlp)

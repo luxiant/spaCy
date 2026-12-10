@@ -28,15 +28,15 @@ pub struct GradCheckReport {
 /// Extract flat `f32` slice from a differentiable [`ThincValue`] output and compute inner product with `weights`.
 fn flatten_f32_output(val: &ThincValue) -> Result<Vec<f32>> {
     match val {
-        ThincValue::Floats1d(a) => Ok(a.as_slice().to_vec()),
-        ThincValue::Floats2d(a) => Ok(a.as_slice().to_vec()),
-        ThincValue::Floats3d(a) => Ok(a.as_slice().to_vec()),
-        ThincValue::RaggedF32(r) => Ok(r.data.as_slice().to_vec()),
-        ThincValue::PaddedF32(p) => Ok(p.data.as_slice().to_vec()),
+        ThincValue::Floats1d(a) => Ok(a.as_slice()?.to_vec()),
+        ThincValue::Floats2d(a) => Ok(a.as_slice()?.to_vec()),
+        ThincValue::Floats3d(a) => Ok(a.as_slice()?.to_vec()),
+        ThincValue::RaggedF32(r) => Ok(r.data.as_slice()?.to_vec()),
+        ThincValue::PaddedF32(p) => Ok(p.data.as_slice()?.to_vec()),
         ThincValue::Floats2dList(xs) => {
             let mut out = Vec::new();
             for x in xs {
-                out.extend_from_slice(x.as_slice());
+                out.extend_from_slice(x.as_slice()?);
             }
             Ok(out)
         }
@@ -301,9 +301,9 @@ pub fn check_softmax_ce_grads(
         )));
     }
     let d_y_vec: Vec<f32> = y
-        .as_slice()
+        .as_slice()?
         .iter()
-        .zip(targets.as_slice().iter())
+        .zip(targets.as_slice()?.iter())
         .map(|(&p, &t)| p - t)
         .collect();
     let d_y = Floats2d::from_vec(y.nrows(), y.ncols(), d_y_vec)?;
@@ -315,7 +315,7 @@ pub fn check_softmax_ce_grads(
         let (out_val, _) = m.begin_update(ThincValue::Floats2d(x.clone()), &ctx)?;
         let probs = out_val.into_floats2d()?;
         let mut loss = 0.0_f64;
-        for (&p, &t) in probs.as_slice().iter().zip(targets.as_slice().iter()) {
+        for (&p, &t) in probs.as_slice()?.iter().zip(targets.as_slice()?.iter()) {
             if t > 0.0 {
                 loss -= f64::from(t) * f64::from(p).max(1e-12).ln();
             }
@@ -324,7 +324,7 @@ pub fn check_softmax_ce_grads(
     };
 
     let mut numerical_dx = Vec::with_capacity(input.size());
-    let mut x_buf = input.as_slice().to_vec();
+    let mut x_buf = input.as_slice()?.to_vec();
     for idx in 0..x_buf.len() {
         let orig = x_buf[idx];
         x_buf[idx] = orig + eps;
@@ -340,7 +340,7 @@ pub fn check_softmax_ce_grads(
         x_buf[idx] = orig;
         numerical_dx.push(((lp - lm) / (2.0 * f64::from(eps))) as f32);
     }
-    let in_rep = compare_f32_slices(d_x.as_slice(), &numerical_dx, tol)?;
+    let in_rep = compare_f32_slices(d_x.as_slice()?, &numerical_dx, tol)?;
     if !in_rep.passed {
         return Err(SpacyError::Tensor(format!(
             "check_softmax_ce_grads input mismatch: max_abs={}, first_idx={:?}",

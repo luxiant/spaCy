@@ -177,7 +177,7 @@ impl LayerOp for LinearOp {
 
         let bp = Backprop::new(move |d_y, model, ops| {
             let dy = d_y.into_floats2d()?;
-            let d_b = ops.sum_rows(&dy);
+            let d_b = ops.sum_rows(&dy)?;
             let d_w = ops.gemm(&dy, &x, true, false)?;
             let d_x = ops.gemm(&dy, &w, false, false)?;
             model.inc_grad("b", NdArray::from(d_b))?;
@@ -424,22 +424,22 @@ impl LayerOp for MaxoutOp {
         let w3 = param_3d(model, "W")?;
         let b2 = param_2d(model, "b")?;
 
-        let w2 = Floats2d::from_vec(n_o * n_p, n_i, w3.into_vec())?;
-        let b1 = Floats1d::from_vec(b2.into_vec());
+        let w2 = Floats2d::from_vec(n_o * n_p, n_i, w3.into_vec()?)?;
+        let b1 = Floats1d::from_vec(b2.into_vec()?);
         let y_lin = ctx.ops.gemm(&x, &w2, false, true)?;
         let y_bias = ctx.ops.add_bias_rows(&y_lin, &b1)?;
-        let z = Floats3d::from_vec(x.nrows(), n_o, n_p, y_bias.into_vec())?;
+        let z = Floats3d::from_vec(x.nrows(), n_o, n_p, y_bias.into_vec()?)?;
         let (best, which) = ctx.ops.maxout(&z)?;
 
         let bp = Backprop::new(move |d_y, model, ops| {
             let d_best = d_y.into_floats2d()?;
             let d_z = ops.backprop_maxout(&d_best, &which, n_p)?;
             let batch = d_z.shape()[0];
-            let d_y2 = Floats2d::from_vec(batch, n_o * n_p, d_z.into_vec())?;
-            let d_b1 = ops.sum_rows(&d_y2);
-            let d_b2 = Floats2d::from_vec(n_o, n_p, d_b1.into_vec())?;
+            let d_y2 = Floats2d::from_vec(batch, n_o * n_p, d_z.into_vec()?)?;
+            let d_b1 = ops.sum_rows(&d_y2)?;
+            let d_b2 = Floats2d::from_vec(n_o, n_p, d_b1.into_vec()?)?;
             let d_w2 = ops.gemm(&d_y2, &x, true, false)?;
-            let d_w3 = Floats3d::from_vec(n_o, n_p, n_i, d_w2.into_vec())?;
+            let d_w3 = Floats3d::from_vec(n_o, n_p, n_i, d_w2.into_vec()?)?;
             let d_x = ops.gemm(&d_y2, &w2, false, false)?;
             model.inc_grad("b", NdArray::from(d_b2))?;
             model.inc_grad("W", NdArray::from(d_w3))?;
@@ -528,13 +528,13 @@ impl LayerOp for MishOp {
         let pre = ctx
             .ops
             .add_bias_rows(&ctx.ops.gemm(&x, &w, false, true)?, &b)?;
-        let y = ctx.ops.mish(&pre, MISH_DEFAULT_THRESHOLD);
+        let y = ctx.ops.mish(&pre, MISH_DEFAULT_THRESHOLD)?;
 
         let bp = Backprop::new(move |d_y, model, ops| {
             let dy = d_y.into_floats2d()?;
             let d_pre = ops.backprop_mish(&dy, &pre, MISH_DEFAULT_THRESHOLD)?;
             let d_w = ops.gemm(&d_pre, &x, true, false)?;
-            let d_b = ops.sum_rows(&d_pre);
+            let d_b = ops.sum_rows(&d_pre)?;
             let d_x = ops.gemm(&d_pre, &w, false, false)?;
             model.inc_grad("W", NdArray::from(d_w))?;
             model.inc_grad("b", NdArray::from(d_b))?;
@@ -621,13 +621,13 @@ impl LayerOp for ReluOp {
         let pre = ctx
             .ops
             .add_bias_rows(&ctx.ops.gemm(&x, &w, false, true)?, &b)?;
-        let y = ctx.ops.relu(&pre);
+        let y = ctx.ops.relu(&pre)?;
         let y_saved = y.clone();
 
         let bp = Backprop::new(move |d_y, model, ops| {
             let dy = d_y.into_floats2d()?;
             let d_pre = ops.backprop_relu(&dy, &y_saved)?;
-            let d_b = ops.sum_rows(&d_pre);
+            let d_b = ops.sum_rows(&d_pre)?;
             let d_w = ops.gemm(&d_pre, &x, true, false)?;
             let d_x = ops.gemm(&d_pre, &w, false, false)?;
             model.inc_grad("b", NdArray::from(d_b))?;
@@ -740,10 +740,10 @@ impl LayerOp for SoftmaxOp {
             }
             let mut dy = d_y.into_floats2d()?;
             if (temperature - 1.0).abs() > f32::EPSILON {
-                let scaled = ops.scale_f32(dy.as_slice(), 1.0 / temperature);
+                let scaled = ops.scale_f32(dy.as_slice()?, 1.0 / temperature);
                 dy = Floats2d::from_vec(dy.nrows(), dy.ncols(), scaled)?;
             }
-            let d_b = ops.sum_rows(&dy);
+            let d_b = ops.sum_rows(&dy)?;
             let d_w = ops.gemm(&dy, &x, true, false)?;
             let d_x = ops.gemm(&dy, &w, false, false)?;
             model.inc_grad("b", NdArray::from(d_b))?;
@@ -868,7 +868,7 @@ impl LayerOp for LogisticOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let x = input.into_floats2d()?;
-        let y = ctx.ops.sigmoid(&x);
+        let y = ctx.ops.sigmoid(&x)?;
         let y_saved = y.clone();
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
@@ -920,12 +920,12 @@ impl LayerOp for ExpandWindowOp {
                 Ok((ThincValue::Floats2d(y), bp))
             }
             ThincValue::RaggedF32(r) => {
-                let y_data = ctx.ops.seq2col(&r.data, n_w, Some(r.lengths.as_slice()))?;
+                let y_data = ctx.ops.seq2col(&r.data, n_w, Some(r.lengths.as_slice()?))?;
                 let lengths = r.lengths.clone();
                 let bp = Backprop::new(move |d_y, _model, ops| {
                     let dy_r = d_y.into_ragged_f32()?;
                     let dx_data =
-                        ops.backprop_seq2col(&dy_r.data, n_w, Some(dy_r.lengths.as_slice()))?;
+                        ops.backprop_seq2col(&dy_r.data, n_w, Some(dy_r.lengths.as_slice()?))?;
                     Ok(ThincValue::RaggedF32(Ragged::new(dx_data, dy_r.lengths)?))
                 });
                 Ok((ThincValue::RaggedF32(Ragged::new(y_data, lengths)?), bp))
@@ -964,10 +964,10 @@ impl LayerOp for EmbedOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let ids: Vec<i32> = match input {
-            ThincValue::Ints1d(a) => a.into_vec(),
-            ThincValue::Ints2d(a) => a.into_vec(),
+            ThincValue::Ints1d(a) => a.into_vec()?,
+            ThincValue::Ints2d(a) => a.into_vec()?,
             ThincValue::Uints2d(a) => a
-                .as_slice()
+                .as_slice()?
                 .iter()
                 .map(|&v| {
                     i32::try_from(v).map_err(|_| {
@@ -1095,9 +1095,9 @@ impl LayerOp for HashEmbedOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let ids: Vec<u64> = match input {
-            ThincValue::Uints2d(mat) => mat.into_vec(),
-            ThincValue::Ints1d(arr) => arr.as_slice().iter().map(|&v| v as u64).collect(),
-            ThincValue::Ints2d(mat) => mat.as_slice().iter().map(|&v| v as u64).collect(),
+            ThincValue::Uints2d(mat) => mat.into_vec()?,
+            ThincValue::Ints1d(arr) => arr.as_slice()?.iter().map(|&v| v as u64).collect(),
+            ThincValue::Ints2d(mat) => mat.as_slice()?.iter().map(|&v| v as u64).collect(),
             other => {
                 return Err(SpacyError::Tensor(format!(
                     "HashEmbed expects Uints2d/Ints1d/Ints2d, got {}",
@@ -1125,7 +1125,7 @@ impl LayerOp for HashEmbedOp {
         let n_v_u32 = u32::try_from(n_v)
             .map_err(|_| SpacyError::Tensor(format!("HashEmbed nV={n_v} exceeds u32::MAX")))?;
         let keys_i32: Vec<i32> = hashed
-            .as_slice()
+            .as_slice()?
             .iter()
             .map(|&h| (h % n_v_u32) as i32)
             .collect();
@@ -1155,7 +1155,7 @@ impl LayerOp for HashEmbedOp {
                 dy = ops.apply_dropout(&dy, mask)?;
             }
             let mut d_e = Floats2d::zeros(table_shape[0], table_shape[1])?;
-            let ks = keys.as_slice();
+            let ks = keys.as_slice()?;
             let mut col_idx = vec![0_i32; n_n];
             for col in 0..4 {
                 for r in 0..n_n {
@@ -1267,16 +1267,16 @@ impl LayerOp for SparseLinearOp {
         let v1_indexing = model.get_attr_bool("v1_indexing").unwrap_or(false);
         let batch_size = lengths.len();
         let mut scores = Floats2d::zeros(batch_size, n_o)?;
-        let scores_slice = scores.as_mut_slice();
-        let ws = w.as_slice();
-        let bs = b.as_slice();
-        let vals = values.as_slice();
+        let scores_slice = scores.as_mut_slice()?;
+        let ws = w.as_slice()?;
+        let bs = b.as_slice()?;
+        let vals = values.as_slice()?;
         let len_u32 = u32::try_from(length).map_err(|_| {
             SpacyError::Tensor(format!("SparseLinear length {length} exceeds u32::MAX"))
         })?;
 
         let mut offset = 0usize;
-        for (doc_i, &doc_len_i32) in lengths.as_slice().iter().enumerate() {
+        for (doc_i, &doc_len_i32) in lengths.as_slice()?.iter().enumerate() {
             let doc_len = usize::try_from(doc_len_i32).map_err(|_| {
                 SpacyError::Tensor(format!("SparseLinear negative doc length {doc_len_i32}"))
             })?;
@@ -1314,10 +1314,10 @@ impl LayerOp for SparseLinearOp {
             let dy = d_y.into_floats2d()?;
             let mut d_w = vec![0.0_f32; n_o * length];
             let mut d_b = vec![0.0_f32; n_o];
-            let dy_slice = dy.as_slice();
-            let vals = values.as_slice();
+            let dy_slice = dy.as_slice()?;
+            let vals = values.as_slice()?;
             let mut offset = 0usize;
-            for (doc_i, &doc_len_i32) in lengths.as_slice().iter().enumerate() {
+            for (doc_i, &doc_len_i32) in lengths.as_slice()?.iter().enumerate() {
                 let doc_len = doc_len_i32 as usize;
                 let dy_row = &dy_slice[doc_i * n_o..(doc_i + 1) * n_o];
                 for (db, &g) in d_b.iter_mut().zip(dy_row.iter()) {
@@ -1478,7 +1478,7 @@ impl LayerOp for StaticVectorsOp {
             )
         })?;
         // Convert OOV rows in default mode to exact 0-vectors (matching staticvectors.py line 69).
-        let proj_slice = projected.as_mut_slice();
+        let proj_slice = projected.as_mut_slice()?;
         for (row_idx, &is_oov) in zero_mask.iter().enumerate() {
             if is_oov {
                 proj_slice[row_idx * n_o..(row_idx + 1) * n_o].fill(0.0);
@@ -1603,7 +1603,7 @@ impl LayerOp for ParametricAttentionOp {
         let n_o = q.len();
         let x = xr.data;
         let lengths = xr.lengths;
-        let q_col = Floats2d::from_vec(n_o, 1, q.as_slice().to_vec())?;
+        let q_col = Floats2d::from_vec(n_o, 1, q.as_slice()?.to_vec())?;
 
         let (keys, key_bp) = if self.has_key_transform {
             let kt = model.layers.first().ok_or_else(|| {
@@ -1616,14 +1616,14 @@ impl LayerOp for ParametricAttentionOp {
         };
 
         let raw_attn = ctx.ops.gemm(&keys, &q_col, false, false)?;
-        let attn = ctx.ops.softmax_sequences(&raw_attn, lengths.as_slice())?;
+        let attn = ctx.ops.softmax_sequences(&raw_attn, lengths.as_slice()?)?;
 
         // output = X * attention (broadcast across columns)
         let nrows = x.nrows();
         let ncols = x.ncols();
         let mut out_data = Vec::with_capacity(x.size());
-        let xs = x.as_slice();
-        let attns = attn.as_slice();
+        let xs = x.as_slice()?;
+        let attns = attn.as_slice()?;
         for r in 0..nrows {
             let a = attns[r];
             for c in 0..ncols {
@@ -1636,9 +1636,9 @@ impl LayerOp for ParametricAttentionOp {
         let bp = Backprop::new(move |d_y, model, ops| {
             let dyr = d_y.into_ragged_f32()?;
             let dy = dyr.data;
-            let dys = dy.as_slice();
-            let xs = x.as_slice();
-            let attns = attn.as_slice();
+            let dys = dy.as_slice()?;
+            let xs = x.as_slice()?;
+            let attns = attn.as_slice()?;
 
             let mut d_attn_vec = Vec::with_capacity(nrows);
             let mut d_x_data = Vec::with_capacity(x.size());
@@ -1654,14 +1654,14 @@ impl LayerOp for ParametricAttentionOp {
                 d_attn_vec.push(dot_row as f32);
             }
             let d_attn = Floats2d::from_vec(nrows, 1, d_attn_vec)?;
-            let d_raw = ops.backprop_softmax_sequences(&d_attn, &attn, dyr.lengths.as_slice())?;
+            let d_raw = ops.backprop_softmax_sequences(&d_attn, &attn, dyr.lengths.as_slice()?)?;
             let d_q_mat = ops.gemm(&keys, &d_raw, true, false)?;
-            let d_q = Floats1d::from_vec(d_q_mat.into_vec());
+            let d_q = Floats1d::from_vec(d_q_mat.into_vec()?);
             model.inc_grad("Q", NdArray::from(d_q))?;
 
             // outer(d_raw, Q) -> (nrows, n_o)
-            let qs = q.as_slice();
-            let drs = d_raw.as_slice();
+            let qs = q.as_slice()?;
+            let drs = d_raw.as_slice()?;
             let mut d_keys_data = Vec::with_capacity(nrows * n_o);
             for &dr in drs {
                 for &qv in qs {
@@ -1680,7 +1680,7 @@ impl LayerOp for ParametricAttentionOp {
             } else {
                 d_keys
             };
-            let summed = ops.add_f32(&d_x_data, d_x2.as_slice())?;
+            let summed = ops.add_f32(&d_x_data, d_x2.as_slice()?)?;
             let d_x = Floats2d::from_vec(nrows, ncols, summed)?;
             Ok(ThincValue::RaggedF32(Ragged::new(d_x, dyr.lengths)?))
         });
@@ -1769,11 +1769,11 @@ impl LayerOp for ReduceSumOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let y = ctx.ops.reduce_sum(&xr.data, xr.lengths.as_slice())?;
+        let y = ctx.ops.reduce_sum(&xr.data, xr.lengths.as_slice()?)?;
         let lengths = xr.lengths;
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
-            let dx = ops.backprop_reduce_sum(&dy, lengths.as_slice())?;
+            let dx = ops.backprop_reduce_sum(&dy, lengths.as_slice()?)?;
             Ok(ThincValue::RaggedF32(Ragged::new(dx, lengths)?))
         });
         Ok((ThincValue::Floats2d(y), bp))
@@ -1797,11 +1797,11 @@ impl LayerOp for ReduceMeanOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let y = ctx.ops.reduce_mean(&xr.data, xr.lengths.as_slice())?;
+        let y = ctx.ops.reduce_mean(&xr.data, xr.lengths.as_slice()?)?;
         let lengths = xr.lengths;
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
-            let dx = ops.backprop_reduce_mean(&dy, lengths.as_slice())?;
+            let dx = ops.backprop_reduce_mean(&dy, lengths.as_slice()?)?;
             Ok(ThincValue::RaggedF32(Ragged::new(dx, lengths)?))
         });
         Ok((ThincValue::Floats2d(y), bp))
@@ -1825,11 +1825,11 @@ impl LayerOp for ReduceMaxOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let (y, which) = ctx.ops.reduce_max(&xr.data, xr.lengths.as_slice())?;
+        let (y, which) = ctx.ops.reduce_max(&xr.data, xr.lengths.as_slice()?)?;
         let lengths = xr.lengths;
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
-            let dx = ops.backprop_reduce_max(&dy, &which, lengths.as_slice())?;
+            let dx = ops.backprop_reduce_max(&dy, &which, lengths.as_slice()?)?;
             Ok(ThincValue::RaggedF32(Ragged::new(dx, lengths)?))
         });
         Ok((ThincValue::Floats2d(y), bp))
@@ -1853,11 +1853,11 @@ impl LayerOp for ReduceFirstOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let (y, starts_ends) = ctx.ops.reduce_first(&xr.data, xr.lengths.as_slice())?;
+        let (y, starts_ends) = ctx.ops.reduce_first(&xr.data, xr.lengths.as_slice()?)?;
         let lengths = xr.lengths;
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
-            let dx = ops.backprop_reduce_first(&dy, starts_ends.as_slice())?;
+            let dx = ops.backprop_reduce_first(&dy, starts_ends.as_slice()?)?;
             Ok(ThincValue::RaggedF32(Ragged::new(dx, lengths)?))
         });
         Ok((ThincValue::Floats2d(y), bp))
@@ -1881,11 +1881,11 @@ impl LayerOp for ReduceLastOp {
         ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let (y, lasts) = ctx.ops.reduce_last(&xr.data, xr.lengths.as_slice())?;
+        let (y, lasts) = ctx.ops.reduce_last(&xr.data, xr.lengths.as_slice()?)?;
         let lengths = xr.lengths;
         let bp = Backprop::new(move |d_y, _model, ops| {
             let dy = d_y.into_floats2d()?;
-            let dx = ops.backprop_reduce_last(&dy, lasts.as_slice())?;
+            let dx = ops.backprop_reduce_last(&dy, lasts.as_slice()?)?;
             Ok(ThincValue::RaggedF32(Ragged::new(dx, lengths)?))
         });
         Ok((ThincValue::Floats2d(y), bp))
@@ -1998,8 +1998,12 @@ impl LayerOp for List2RaggedOp {
                 let out = Ragged::new(flat, lengths)?;
                 let bp = Backprop::new(move |d_y, _model, _ops| {
                     let dyr = d_y.into_ragged_f32()?;
-                    let dy_lens: Vec<usize> =
-                        dyr.lengths.as_slice().iter().map(|&l| l as usize).collect();
+                    let dy_lens: Vec<usize> = dyr
+                        .lengths
+                        .as_slice()?
+                        .iter()
+                        .map(|&l| l as usize)
+                        .collect();
                     Ok(ThincValue::Floats2dList(unflatten_f32_list(
                         &dyr.data, &dy_lens, 0,
                     )?))
@@ -2044,7 +2048,7 @@ impl LayerOp for Ragged2ListOp {
         _ctx: &ModelContext<'_>,
     ) -> Result<(ThincValue, Backprop)> {
         let xr = input.into_ragged_f32()?;
-        let lens: Vec<usize> = xr.lengths.as_slice().iter().map(|&l| l as usize).collect();
+        let lens: Vec<usize> = xr.lengths.as_slice()?.iter().map(|&l| l as usize).collect();
         let list = unflatten_f32_list(&xr.data, &lens, 0)?;
         let bp = Backprop::new(move |d_y, _model, _ops| {
             let dy_list = d_y.into_floats2d_list()?;
@@ -2259,12 +2263,12 @@ impl LayerOp for PrecomputableAffineOp {
         }
 
         let n_tokens = x.nrows();
-        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice().to_vec())?;
+        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice()?.to_vec())?;
         let mut out_data = Vec::with_capacity((n_tokens + 1) * flat_out);
-        out_data.extend_from_slice(pad.as_slice());
+        out_data.extend_from_slice(pad.as_slice()?);
         if n_tokens > 0 {
             let proj = ctx.ops.gemm(&x, &w_2d, false, true)?;
-            out_data.extend_from_slice(proj.as_slice());
+            out_data.extend_from_slice(proj.as_slice()?);
         }
         Ok(ThincValue::Floats2d(Floats2d::from_vec(
             n_tokens + 1,
@@ -2305,12 +2309,12 @@ impl LayerOp for PrecomputableAffineOp {
         }
 
         let n_tokens = x.nrows();
-        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice().to_vec())?;
+        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice()?.to_vec())?;
         let mut out_data = Vec::with_capacity((n_tokens + 1) * flat_out);
-        out_data.extend_from_slice(pad.as_slice());
+        out_data.extend_from_slice(pad.as_slice()?);
         if n_tokens > 0 {
             let proj = ctx.ops.gemm(&x, &w_2d, false, true)?;
-            out_data.extend_from_slice(proj.as_slice());
+            out_data.extend_from_slice(proj.as_slice()?);
         }
         let yf = Floats2d::from_vec(n_tokens + 1, flat_out, out_data)?;
 
@@ -2323,7 +2327,7 @@ impl LayerOp for PrecomputableAffineOp {
                     n_tokens + 1
                 )));
             }
-            let dy_slice = dy.as_slice();
+            let dy_slice = dy.as_slice()?;
             let d_pad = Floats4d::from_vec(1, n_f, n_o, n_p, dy_slice[..flat_out].to_vec())?;
             model.inc_grad("pad", NdArray::from(d_pad))?;
 
@@ -2331,7 +2335,7 @@ impl LayerOp for PrecomputableAffineOp {
                 let dy_toks =
                     Floats2d::from_vec(n_tokens, flat_out, dy_slice[flat_out..].to_vec())?;
                 let d_w_2d = ops.gemm(&dy_toks, &x, true, false)?;
-                let d_w = Floats4d::from_vec(n_f, n_o, n_p, n_i, d_w_2d.into_vec())?;
+                let d_w = Floats4d::from_vec(n_f, n_o, n_p, n_i, d_w_2d.into_vec()?)?;
                 model.inc_grad("W", NdArray::from(d_w))?;
                 ops.gemm(&dy_toks, &w_2d, false, false)?
             } else {
@@ -2371,7 +2375,7 @@ impl LayerOp for PrecomputableAffineOp {
                     SpacyError::Tensor(String::from("precomputable_affine dimension overflow"))
                 })?;
             let w_2d = Initializer::GlorotUniform.init_2d(flat_out, n_i, rng)?;
-            let w_4d = Floats4d::from_vec(n_f, n_o, n_p, n_i, w_2d.into_vec())?;
+            let w_4d = Floats4d::from_vec(n_f, n_o, n_p, n_i, w_2d.into_vec()?)?;
             model.set_param("W", Some(NdArray::from(w_4d)));
         }
         if !model.has_param("b") {

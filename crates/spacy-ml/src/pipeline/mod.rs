@@ -56,7 +56,8 @@ pub use textcat::{
     textcat_multilabel_factory_meta,
 };
 pub use tok2vec::{
-    Tok2Vec, connect_tok2vec_listeners, register_tok2vec_factory, tok2vec_factory_meta,
+    Tok2Vec, connect_tok2vec_listeners, register_tok2vec_factory, set_pipeline_ops,
+    tok2vec_factory_meta,
 };
 pub use trainable::{TrainablePipe, TrainablePipeCore};
 pub use transition_parser::{TransitionParserCore, TransitionParserOptions};

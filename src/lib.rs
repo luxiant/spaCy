@@ -21,6 +21,7 @@
 // DD:DQ-140 — Unify spacy facade pipeline, util, and top-level assembly entry points onto spacy-ml and re-export spacy::thinc and spacy::ml.
 // DD:DQ-156 — Expose top-level spacy::load, spacy::load_with_options, and LoadOptions.
 // DD:DQ-157 — Re-export transition parser, NER, EntityLinker, parser_internals, and 21-factory surface without introducing spacy::prelude.
+// DD:DQ-172 — Re-export prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops, and unified spacy::tensor accelerator surface.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -62,7 +63,7 @@ pub use spacy_ml::{
     builtin_registry_hub, check_model_grads, check_softmax_ce_grads, connect_tok2vec_listeners,
     from_config, from_config_with_options, load, load_from_disk, load_from_disk_with_options,
     load_with_options, parser_internals, pipeline, register_builtin_factories,
-    register_builtin_ml_registries, thinc, util,
+    register_builtin_ml_registries, set_pipeline_ops, thinc, util,
 };
 pub use spacy_rules::{
     AttrMatcher, AttributeRuler, AttributeRulerRule, Candidate, CompareOp, CompiledRegex,
@@ -80,7 +81,10 @@ pub use spacy_rules::{
     register_builtin_languages, resolve_lang_alias,
 };
 pub use spacy_tensor as tensor;
-pub use spacy_tensor::{CpuOps, Floats1d, Floats2d, Ops, Padded, Ragged};
+pub use spacy_tensor::{
+    CpuOps, Floats1d, Floats2d, Ops, Padded, Ragged, is_gpu_available, prefer_gpu, require_cpu,
+    require_gpu,
+};
 
 #[cfg(test)]
 mod tests {
@@ -1300,17 +1304,24 @@ factory = "merge_entities"
         let c_det = det.gemm(&a, &b, false, false).unwrap();
         assert!(
             tensor::parity::allclose_f32(
-                c_fast.as_slice(),
-                c_det.as_slice(),
+                c_fast.as_slice().unwrap(),
+                c_det.as_slice().unwrap(),
                 tensor::parity::FloatTolerance::strict(),
             )
             .unwrap()
         );
 
         let v1 = Floats1d::from_vec(vec![3.0, 4.0]);
-        assert!((fast.dot(v1.as_slice(), v1.as_slice()).unwrap() - 25.0).abs() < 1e-6);
+        assert!(
+            (fast
+                .dot(v1.as_slice().unwrap(), v1.as_slice().unwrap())
+                .unwrap()
+                - 25.0)
+                .abs()
+                < 1e-6
+        );
         let ragged = Ragged::new(a.clone(), tensor::Ints1d::from_vec(vec![1, 1])).unwrap();
-        assert_eq!(ragged.lengths.as_slice(), &[1, 1]);
+        assert_eq!(ragged.lengths.as_slice().unwrap(), &[1, 1]);
         let padded = Padded::new(
             tensor::Floats3d::from_vec(2, 1, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap(),
             tensor::Ints1d::from_vec(vec![1, 1]),
@@ -1734,5 +1745,46 @@ width = 8
             Some("E050")
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn facade_ml4_accelerator_selection_and_set_pipeline_ops() {
+        // DD:DQ-172 — Verify top-level spacy::{prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops}
+        // and spacy::tensor accelerator detection/creation helpers.
+        let cpu = require_cpu();
+        assert_eq!(cpu.backend_kind(), tensor::BackendKind::Cpu);
+        assert_eq!(cpu.device(), tensor::DeviceId::Cpu);
+        assert!(!cpu.is_accelerated());
+
+        let preferred = prefer_gpu(0);
+        if is_gpu_available() {
+            assert!(preferred.is_accelerated());
+            assert!(require_gpu(0).is_ok());
+        } else {
+            assert_eq!(preferred.backend_kind(), tensor::BackendKind::Cpu);
+            assert!(!preferred.is_accelerated());
+            assert!(matches!(require_gpu(0), Err(SpacyError::Tensor(_))));
+        }
+
+        if !tensor::is_cuda_available() {
+            assert_eq!(tensor::cuda_device_count(), 0);
+            assert!(matches!(
+                tensor::create_cuda_ops(0),
+                Err(SpacyError::Tensor(_))
+            ));
+        }
+        if !tensor::is_apple_accelerate_available() {
+            assert!(matches!(
+                tensor::create_apple_ops(),
+                Err(SpacyError::Tensor(_))
+            ));
+        }
+
+        let mut nlp = blank("en").unwrap();
+        nlp.add_pipe("sentencizer", AddPipeOptions::default())
+            .unwrap();
+        assert_eq!(set_pipeline_ops(&mut nlp, require_cpu()), 0);
+        nlp.add_pipe("tok2vec", AddPipeOptions::default()).unwrap();
+        assert_eq!(set_pipeline_ops(&mut nlp, prefer_gpu(0)), 1);
     }
 }

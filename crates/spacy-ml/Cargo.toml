@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+cuda = ["spacy-tensor/cuda"]
+apple-accelerate = ["spacy-tensor/apple-accelerate"]
+
 [dependencies]
 serde = { workspace = true }
 tracing = { workspace = true }

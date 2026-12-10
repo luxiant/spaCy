@@ -265,15 +265,15 @@ mod tests {
         let mut rng = Rng::seed_from_u64(7);
         let w = Initializer::GlorotUniform.init_2d(4, 8, &mut rng).unwrap();
         assert_eq!(w.shape(), [4, 8]);
-        assert!(w.as_slice().iter().all(|v| v.is_finite()));
+        assert!(w.as_slice().unwrap().iter().all(|v| v.is_finite()));
 
         let w3 = Initializer::GlorotUniform
             .init_3d(4, 3, 8, &mut rng)
             .unwrap();
         assert_eq!(w3.shape(), [4, 3, 8]);
-        assert!(w3.as_slice().iter().all(|v| v.is_finite()));
+        assert!(w3.as_slice().unwrap().iter().all(|v| v.is_finite()));
 
         let b = Initializer::Zero.init_1d(4, &mut rng).unwrap();
-        assert_eq!(b.as_slice(), &[0.0; 4]);
+        assert_eq!(b.as_slice().unwrap(), &[0.0; 4]);
     }
 }

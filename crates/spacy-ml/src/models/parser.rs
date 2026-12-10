@@ -278,7 +278,7 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
             let n_i = w_mat.ncols();
             let mut new_w = vec![0.0_f32; new_n_o * n_i];
             let copy_rows = old_rows.min(new_n_o);
-            new_w[..copy_rows * n_i].copy_from_slice(&w_mat.as_slice()[..copy_rows * n_i]);
+            new_w[..copy_rows * n_i].copy_from_slice(&w_mat.as_slice()?[..copy_rows * n_i]);
             upper.set_param(
                 "W",
                 Some(NdArray::from(Floats2d::from_vec(new_n_o, n_i, new_w)?)),
@@ -288,7 +288,7 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
             if let Some(Some(old_b)) = upper.params.get("b").cloned() {
                 let b_vec = Floats1d::try_from(old_b)?;
                 let copy_b = b_vec.len().min(new_n_o);
-                new_b[..copy_b].copy_from_slice(&b_vec.as_slice()[..copy_b]);
+                new_b[..copy_b].copy_from_slice(&b_vec.as_slice()?[..copy_b]);
             }
             upper.set_param("b", Some(NdArray::from(Floats1d::from_vec(new_b))));
 
@@ -312,8 +312,8 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
             let copy_rows = old_rows.min(new_n_o);
 
             let mut new_w = Floats4d::zeros(n_f, new_n_o, n_p, n_i)?;
-            let old_w_slice = w_4d.as_slice();
-            let new_w_slice = new_w.as_mut_slice();
+            let old_w_slice = w_4d.as_slice()?;
+            let new_w_slice = new_w.as_mut_slice()?;
             let stride_pi = n_p * n_i;
             for f in 0..n_f {
                 let old_base = f * old_rows * stride_pi;
@@ -328,8 +328,8 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
             if let Some(Some(old_b)) = lower.params.get("b").cloned() {
                 let b_2d = Floats2d::try_from(old_b)?;
                 let copy_b = b_2d.nrows().min(new_n_o);
-                new_b.as_mut_slice()[..copy_b * n_p]
-                    .copy_from_slice(&b_2d.as_slice()[..copy_b * n_p]);
+                new_b.as_mut_slice()?[..copy_b * n_p]
+                    .copy_from_slice(&b_2d.as_slice()?[..copy_b * n_p]);
             }
             lower.set_param("b", Some(NdArray::from(new_b)));
 
@@ -338,8 +338,8 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
                 let pad_4d = Floats4d::try_from(old_pad)?;
                 let old_pad_rows = pad_4d.shape()[2];
                 let copy_pad = old_pad_rows.min(new_n_o);
-                let old_pad_slice = pad_4d.as_slice();
-                let new_pad_slice = new_pad.as_mut_slice();
+                let old_pad_slice = pad_4d.as_slice()?;
+                let new_pad_slice = new_pad.as_mut_slice()?;
                 for f in 0..n_f {
                     let old_base = f * old_pad_rows * n_p;
                     let new_base = f * new_n_o * n_p;
@@ -362,13 +362,13 @@ pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
     Ok(())
 }
 
-fn mask_unseen_scores(scores: &mut Floats2d, unseen: &BTreeSet<usize>) {
+fn mask_unseen_scores(scores: &mut Floats2d, unseen: &BTreeSet<usize>) -> Result<()> {
     if unseen.is_empty() || scores.is_empty() {
-        return;
+        return Ok(());
     }
     let nrows = scores.nrows();
     let ncols = scores.ncols();
-    let slice = scores.as_mut_slice();
+    let slice = scores.as_mut_slice()?;
     let mut min_val = slice[0];
     for &v in &slice[1..] {
         if v < min_val {
@@ -383,6 +383,7 @@ fn mask_unseen_scores(scores: &mut Floats2d, unseen: &BTreeSet<usize>) {
             }
         }
     }
+    Ok(())
 }
 
 /// Lock-free precomputed two-stage step model for transition-based parsing and NER (`DQ-147`, `DQ-149`).
@@ -481,7 +482,7 @@ impl ParserStepModel {
 
         let activation = StepActivation::select(n_p, has_upper);
         let unseen_classes = unseen_classes_set(model);
-        let lower_b_flat = Floats1d::from_vec(lower_b.into_vec());
+        let lower_b_flat = Floats1d::from_vec(lower_b.into_vec()?);
 
         Ok(Self {
             cached,
@@ -549,11 +550,11 @@ impl ParserStepModel {
         let statevecs = match self.activation {
             StepActivation::Maxout => {
                 let pre_3d =
-                    Floats3d::from_vec(n_states, self.n_o_lower, self.n_p, pre_act.into_vec())?;
+                    Floats3d::from_vec(n_states, self.n_o_lower, self.n_p, pre_act.into_vec()?)?;
                 let (best, _which) = ops.maxout(&pre_3d)?;
                 best
             }
-            StepActivation::Relu => ops.relu(&pre_act),
+            StepActivation::Relu => ops.relu(&pre_act)?,
             StepActivation::Identity => pre_act,
         };
 
@@ -565,7 +566,7 @@ impl ParserStepModel {
             None => statevecs,
         };
 
-        mask_unseen_scores(&mut scores, &self.unseen_classes);
+        mask_unseen_scores(&mut scores, &self.unseen_classes)?;
         Ok(scores)
     }
 
@@ -653,7 +654,7 @@ impl ParserStepTrainer {
 
         Ok(Self {
             cached,
-            lower_b_flat: Floats1d::from_vec(lower_b.into_vec()),
+            lower_b_flat: Floats1d::from_vec(lower_b.into_vec()?),
             upper,
             n_tokens,
             n_f,
@@ -677,12 +678,12 @@ impl ParserStepTrainer {
         let (statevecs, saved_act) = match self.activation {
             StepActivation::Maxout => {
                 let pre_3d =
-                    Floats3d::from_vec(n_states, self.n_o_lower, self.n_p, pre_act.into_vec())?;
+                    Floats3d::from_vec(n_states, self.n_o_lower, self.n_p, pre_act.into_vec()?)?;
                 let (best, which) = ops.maxout(&pre_3d)?;
                 (best, SavedActivation::Maxout { which })
             }
             StepActivation::Relu => {
-                let post = ops.relu(&pre_act);
+                let post = ops.relu(&pre_act)?;
                 let saved = post.clone();
                 (post, SavedActivation::Relu { post_relu: saved })
             }
@@ -738,7 +739,7 @@ impl ParserStepTrainer {
                 continue;
             };
             let d_statevecs = if let Some((upper_w, _)) = &self.upper {
-                let d_upper_b = ops.sum_rows(&d_scores);
+                let d_upper_b = ops.sum_rows(&d_scores)?;
                 let d_upper_w = ops.gemm(&d_scores, &step.statevecs, true, false)?;
                 let d_sv = ops.gemm(&d_scores, upper_w, false, false)?;
                 let upper_mut = model.get_ref_mut("upper")?;
@@ -752,7 +753,7 @@ impl ParserStepTrainer {
             let d_pre_act = match step.activation {
                 SavedActivation::Maxout { which } => {
                     let d_3d = ops.backprop_maxout(&d_statevecs, &which, self.n_p)?;
-                    Floats2d::from_vec(d_statevecs.nrows(), out_width, d_3d.into_vec())?
+                    Floats2d::from_vec(d_statevecs.nrows(), out_width, d_3d.into_vec()?)?
                 }
                 SavedActivation::Relu { post_relu } => {
                     ops.backprop_relu(&d_statevecs, &post_relu)?
@@ -760,8 +761,8 @@ impl ParserStepTrainer {
                 SavedActivation::Identity => d_statevecs,
             };
 
-            let step_d_b = ops.sum_rows(&d_pre_act);
-            for (acc, &g) in total_d_lower_b.iter_mut().zip(step_d_b.as_slice().iter()) {
+            let step_d_b = ops.sum_rows(&d_pre_act)?;
+            for (acc, &g) in total_d_lower_b.iter_mut().zip(step_d_b.as_slice()?.iter()) {
                 *acc += g;
             }
 
@@ -773,7 +774,7 @@ impl ParserStepTrainer {
             )?;
             for (acc, &g) in total_d_cached
                 .iter_mut()
-                .zip(step_d_cached.as_slice().iter())
+                .zip(step_d_cached.as_slice()?.iter())
             {
                 *acc += g;
             }
@@ -912,7 +913,7 @@ mod tests {
         ];
         assert!(
             compare_f32_slices(
-                out_det.as_slice(),
+                out_det.as_slice().unwrap(),
                 &expected_maxout,
                 FloatTolerance::default()
             )
@@ -921,8 +922,8 @@ mod tests {
         );
         assert!(
             compare_f32_slices(
-                out_det.as_slice(),
-                out_fast.as_slice(),
+                out_det.as_slice().unwrap(),
+                out_fast.as_slice().unwrap(),
                 FloatTolerance::default()
             )
             .unwrap()
@@ -982,7 +983,7 @@ mod tests {
         ];
         assert!(
             compare_f32_slices(
-                out_relu.as_slice(),
+                out_relu.as_slice().unwrap(),
                 &expected_relu,
                 FloatTolerance::default()
             )
@@ -1012,7 +1013,7 @@ mod tests {
         let expected_ident = [-0.532_5_f32, 0.507_5, -0.627_5, 0.402_5];
         assert!(
             compare_f32_slices(
-                out_ident.as_slice(),
+                out_ident.as_slice().unwrap(),
                 &expected_ident,
                 FloatTolerance::default()
             )
@@ -1053,14 +1054,16 @@ mod tests {
             let s2 = sm.predict_token_ids(&step2_ids, &ops).unwrap();
             let l1: f64 = s1
                 .as_slice()
+                .unwrap()
                 .iter()
-                .zip(up1.as_slice().iter())
+                .zip(up1.as_slice().unwrap().iter())
                 .map(|(&a, &b)| f64::from(a) * f64::from(b))
                 .sum();
             let l2: f64 = s2
                 .as_slice()
+                .unwrap()
                 .iter()
-                .zip(up2.as_slice().iter())
+                .zip(up2.as_slice().unwrap().iter())
                 .map(|(&a, &b)| f64::from(a) * f64::from(b))
                 .sum();
             l1 + l2
@@ -1082,8 +1085,8 @@ mod tests {
         let eps = DEFAULT_GRADCHECK_EPS;
         let mut num_dx = Vec::with_capacity(x.size());
         for i in 0..x.size() {
-            let mut xp = x.as_slice().to_vec();
-            let mut xm = x.as_slice().to_vec();
+            let mut xp = x.as_slice().unwrap().to_vec();
+            let mut xm = x.as_slice().unwrap().to_vec();
             xp[i] += eps;
             xm[i] -= eps;
             let lp = eval_loss(&model, &Floats2d::from_vec(2, 2, xp).unwrap());
@@ -1091,7 +1094,7 @@ mod tests {
             num_dx.push(((lp - lm) / (2.0 * f64::from(eps))) as f32);
         }
         assert!(
-            compare_f32_slices(d_x.as_slice(), &num_dx, DEFAULT_GRADCHECK_TOL)
+            compare_f32_slices(d_x.as_slice().unwrap(), &num_dx, DEFAULT_GRADCHECK_TOL)
                 .unwrap()
                 .passed,
             "d_x mismatch for use_upper={use_upper}, n_p={n_p}"

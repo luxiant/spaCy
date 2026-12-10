@@ -129,8 +129,8 @@ impl ListenerChannel {
                             b.shape()
                         )));
                     }
-                    let a_slice = a.as_mut_slice();
-                    let b_slice = b.as_slice();
+                    let a_slice = a.as_mut_slice()?;
+                    let b_slice = b.as_slice()?;
                     for (dst, &src) in a_slice.iter_mut().zip(b_slice.iter()) {
                         *dst += src;
                     }

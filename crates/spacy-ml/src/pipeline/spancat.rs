@@ -192,12 +192,12 @@ impl SpanCategorizer {
                 indices.lengths.len()
             )));
         }
-        let idx_slice = indices.data.as_slice();
+        let idx_slice = indices.data.as_slice()?;
         let neg_class_idx = self.labels.len();
         let mut offset = 0usize;
 
         for (d, doc) in docs.iter_mut().enumerate() {
-            let n_spans = indices.lengths.as_slice()[d] as usize;
+            let n_spans = indices.lengths.as_slice()?[d] as usize;
             if n_spans == 0 {
                 let mut empty_group = SpanGroup::new(&self.spans_key);
                 empty_group

@@ -4,9 +4,10 @@
 use spacy_infra::error::{Result, SpacyError};
 
 // DD:DQ-114 — Provide fixed-rank arrays, dynamic NdArray, Ragged/Padded containers, and opaque TensorStorage.
+// DD:DQ-162 — Extend TensorStorage with opaque Send+Sync CUDA buffer variant and return SpacyError::Tensor on device host-slice access.
 // DD:DQ-3 — Isolate all backend storage details behind crate-owned types.
 
-/// Compute device identifier prepared for future optional accelerator backends (`DQ-114`).
+/// Compute device identifier prepared for optional accelerator backends (`DQ-114`, `DQ-162`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DeviceId {
     /// Host CPU memory.
@@ -16,39 +17,122 @@ pub enum DeviceId {
     Cuda(usize),
 }
 
-/// Private opaque backing storage isolating host/device buffer layout from public signatures.
-#[derive(Debug, Clone, PartialEq)]
-struct TensorStorage<T> {
-    data: Vec<T>,
-    device: DeviceId,
+/// Private opaque backing storage isolating host/device buffer layout from public signatures (`DQ-114`, `DQ-162`).
+enum TensorStorage<T> {
+    Host(Vec<T>),
+    #[cfg(feature = "cuda")]
+    Cuda(crate::cuda::CudaBuffer<T>),
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for TensorStorage<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Host(data) => f.debug_tuple("Host").field(data).finish(),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => f.debug_tuple("Cuda").field(buf).finish(),
+        }
+    }
+}
+
+impl<T: Clone> Clone for TensorStorage<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Host(data) => Self::Host(data.clone()),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => Self::Cuda(buf.clone()),
+        }
+    }
+}
+
+impl<T: PartialEq> PartialEq for TensorStorage<T> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Host(a), Self::Host(b)) => a == b,
+            #[cfg(feature = "cuda")]
+            (Self::Cuda(a), Self::Cuda(b)) => a == b,
+            #[cfg(feature = "cuda")]
+            _ => false,
+        }
+    }
 }
 
 impl<T> TensorStorage<T> {
     fn from_cpu_vec(data: Vec<T>) -> Self {
-        Self {
-            data,
-            device: DeviceId::Cpu,
+        Self::Host(data)
+    }
+
+    #[cfg(feature = "cuda")]
+    fn from_cuda_buffer(buf: crate::cuda::CudaBuffer<T>) -> Self {
+        Self::Cuda(buf)
+    }
+
+    fn as_slice(&self) -> Result<&[T]> {
+        match self {
+            Self::Host(data) => Ok(data.as_slice()),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => Err(SpacyError::Tensor(format!(
+                "cannot borrow host slice from tensor resident on {:?}; transfer explicitly to host first",
+                buf.device()
+            ))),
         }
     }
 
-    fn as_slice(&self) -> &[T] {
-        &self.data
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [T] {
-        &mut self.data
+    fn as_mut_slice(&mut self) -> Result<&mut [T]> {
+        match self {
+            Self::Host(data) => Ok(data.as_mut_slice()),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => Err(SpacyError::Tensor(format!(
+                "cannot mutably borrow host slice from tensor resident on {:?}; transfer explicitly to host first",
+                buf.device()
+            ))),
+        }
     }
 
     fn len(&self) -> usize {
-        self.data.len()
+        match self {
+            Self::Host(data) => data.len(),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => buf.len(),
+        }
     }
 
     const fn device(&self) -> DeviceId {
-        self.device
+        match self {
+            Self::Host(_) => DeviceId::Cpu,
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => buf.device(),
+        }
     }
 
-    fn into_vec(self) -> Vec<T> {
-        self.data
+    const fn is_host(&self) -> bool {
+        matches!(self, Self::Host(_))
+    }
+
+    fn into_vec(self) -> Result<Vec<T>> {
+        match self {
+            Self::Host(data) => Ok(data),
+            #[cfg(feature = "cuda")]
+            Self::Cuda(buf) => Err(SpacyError::Tensor(format!(
+                "cannot extract host Vec from tensor resident on {:?}; transfer explicitly to host first",
+                buf.device()
+            ))),
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    fn as_cuda_buffer(&self) -> Option<&crate::cuda::CudaBuffer<T>> {
+        match self {
+            Self::Cuda(buf) => Some(buf),
+            Self::Host(_) => None,
+        }
+    }
+
+    #[cfg(feature = "cuda")]
+    fn as_cuda_buffer_mut(&mut self) -> Option<&mut crate::cuda::CudaBuffer<T>> {
+        match self {
+            Self::Cuda(buf) => Some(buf),
+            Self::Host(_) => None,
+        }
     }
 }
 
@@ -205,22 +289,44 @@ impl<T> Array1d<T> {
         self.storage.device()
     }
 
-    /// Borrow the contiguous host slice.
+    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
     #[must_use]
-    pub fn as_slice(&self) -> &[T] {
+    pub const fn is_host(&self) -> bool {
+        self.storage.is_host()
+    }
+
+    /// Borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous host slice.
-    #[must_use]
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
+    /// Mutably borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`.
-    #[must_use]
-    pub fn into_vec(self) -> Vec<T> {
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn from_cuda_buffer(len: usize, buf: crate::cuda::CudaBuffer<T>) -> Result<Self> {
+        if buf.len() != len {
+            return Err(SpacyError::Tensor(format!(
+                "Array1d CUDA buffer length {} does not match shape [{len}]",
+                buf.len()
+            )));
+        }
+        Ok(Self {
+            shape: [len],
+            storage: TensorStorage::from_cuda_buffer(buf),
+        })
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn as_cuda_buffer(&self) -> Option<&crate::cuda::CudaBuffer<T>> {
+        self.storage.as_cuda_buffer()
     }
 }
 
@@ -310,25 +416,71 @@ impl<T> Array2d<T> {
         self.storage.device()
     }
 
-    /// Borrow the contiguous row-major host slice.
+    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
     #[must_use]
-    pub fn as_slice(&self) -> &[T] {
+    pub const fn is_host(&self) -> bool {
+        self.storage.is_host()
+    }
+
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice.
-    #[must_use]
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying row-major host `Vec<T>`.
-    #[must_use]
-    pub fn into_vec(self) -> Vec<T> {
+    /// Consume the array and return its underlying row-major host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
 
-    /// Borrow row `index`, or `None` if `index >= nrows()`.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn from_cuda_buffer(
+        rows: usize,
+        cols: usize,
+        buf: crate::cuda::CudaBuffer<T>,
+    ) -> Result<Self> {
+        let expected = checked_shape_len(&[rows, cols])?;
+        if buf.len() != expected {
+            return Err(SpacyError::Tensor(format!(
+                "Array2d CUDA buffer length {} does not match shape ({rows}, {cols})",
+                buf.len()
+            )));
+        }
+        Ok(Self {
+            shape: [rows, cols],
+            storage: TensorStorage::from_cuda_buffer(buf),
+        })
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn as_cuda_buffer(&self) -> Option<&crate::cuda::CudaBuffer<T>> {
+        self.storage.as_cuda_buffer()
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn as_cuda_buffer_mut(&mut self) -> Option<&mut crate::cuda::CudaBuffer<T>> {
+        self.storage.as_cuda_buffer_mut()
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn replace_cuda_buffer(&mut self, buf: crate::cuda::CudaBuffer<T>) -> Result<()> {
+        let expected = checked_shape_len(&self.shape)?;
+        if buf.len() != expected {
+            return Err(SpacyError::Tensor(format!(
+                "Array2d CUDA buffer length {} does not match shape {:?}",
+                buf.len(),
+                self.shape
+            )));
+        }
+        self.storage = TensorStorage::from_cuda_buffer(buf);
+        Ok(())
+    }
+
+    /// Borrow row `index`, or `None` if `index >= nrows()` or if resident on a non-host device.
     #[must_use]
     pub fn row(&self, index: usize) -> Option<&[T]> {
         if index >= self.shape[0] {
@@ -337,10 +489,10 @@ impl<T> Array2d<T> {
         let cols = self.shape[1];
         let start = index.checked_mul(cols)?;
         let end = start.checked_add(cols)?;
-        self.storage.as_slice().get(start..end)
+        self.storage.as_slice().ok()?.get(start..end)
     }
 
-    /// Mutably borrow row `index`, or `None` if `index >= nrows()`.
+    /// Mutably borrow row `index`, or `None` if `index >= nrows()` or if resident on a non-host device.
     #[must_use]
     pub fn row_mut(&mut self, index: usize) -> Option<&mut [T]> {
         if index >= self.shape[0] {
@@ -349,10 +501,10 @@ impl<T> Array2d<T> {
         let cols = self.shape[1];
         let start = index.checked_mul(cols)?;
         let end = start.checked_add(cols)?;
-        self.storage.as_mut_slice().get_mut(start..end)
+        self.storage.as_mut_slice().ok()?.get_mut(start..end)
     }
 
-    /// Borrow contiguous rows `[start..end)` as a flat slice, or `None` if out of bounds.
+    /// Borrow contiguous rows `[start..end)` as a flat slice, or `None` if out of bounds or non-host.
     #[must_use]
     pub fn rows_slice(&self, start: usize, end: usize) -> Option<&[T]> {
         if start > end || end > self.shape[0] {
@@ -361,7 +513,7 @@ impl<T> Array2d<T> {
         let cols = self.shape[1];
         let byte_start = start.checked_mul(cols)?;
         let byte_end = end.checked_mul(cols)?;
-        self.storage.as_slice().get(byte_start..byte_end)
+        self.storage.as_slice().ok()?.get(byte_start..byte_end)
     }
 
     /// Copy rows `[start..end)` into a new owned `Array2d<T>`.
@@ -369,6 +521,7 @@ impl<T> Array2d<T> {
     where
         T: Clone,
     {
+        self.as_slice()?;
         let slice = self.rows_slice(start, end).ok_or_else(|| {
             SpacyError::Tensor(format!(
                 "row slice {start}..{end} out of bounds for Array2d with {} rows",
@@ -384,6 +537,7 @@ impl<T> Array2d<T> {
     where
         T: Default + Clone,
     {
+        self.as_slice()?;
         let mut out = Self::zeros(new_rows, new_cols)?;
         let copy_rows = self.shape[0].min(new_rows);
         let copy_cols = self.shape[1].min(new_cols);
@@ -400,6 +554,8 @@ impl<T> Array2d<T> {
     where
         T: Clone,
     {
+        self.as_slice()?;
+        other.as_slice()?;
         if self.shape[0] != other.shape[0] {
             return Err(SpacyError::Tensor(format!(
                 "cannot hstack Array2d shapes {:?} and {:?}: row counts differ",
@@ -495,22 +651,50 @@ impl<T> Array3d<T> {
         self.storage.device()
     }
 
-    /// Borrow the contiguous row-major host slice.
+    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
     #[must_use]
-    pub fn as_slice(&self) -> &[T] {
+    pub const fn is_host(&self) -> bool {
+        self.storage.is_host()
+    }
+
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice.
-    #[must_use]
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`.
-    #[must_use]
-    pub fn into_vec(self) -> Vec<T> {
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn from_cuda_buffer(
+        d0: usize,
+        d1: usize,
+        d2: usize,
+        buf: crate::cuda::CudaBuffer<T>,
+    ) -> Result<Self> {
+        let expected = checked_shape_len(&[d0, d1, d2])?;
+        if buf.len() != expected {
+            return Err(SpacyError::Tensor(format!(
+                "Array3d CUDA buffer length {} does not match shape ({d0}, {d1}, {d2})",
+                buf.len()
+            )));
+        }
+        Ok(Self {
+            shape: [d0, d1, d2],
+            storage: TensorStorage::from_cuda_buffer(buf),
+        })
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn as_cuda_buffer(&self) -> Option<&crate::cuda::CudaBuffer<T>> {
+        self.storage.as_cuda_buffer()
     }
 }
 
@@ -579,21 +763,24 @@ impl<T> Array4d<T> {
         self.storage.device()
     }
 
-    /// Borrow the contiguous row-major host slice.
+    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
     #[must_use]
-    pub fn as_slice(&self) -> &[T] {
+    pub const fn is_host(&self) -> bool {
+        self.storage.is_host()
+    }
+
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice.
-    #[must_use]
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`.
-    #[must_use]
-    pub fn into_vec(self) -> Vec<T> {
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
 }
@@ -634,7 +821,7 @@ impl<T> Ragged<T> {
     /// Construct a validated [`Ragged`] batch, ensuring non-negative lengths whose sum matches `data.nrows()`.
     pub fn new(data: Array2d<T>, lengths: Ints1d) -> Result<Self> {
         let mut total = 0usize;
-        for &len in lengths.as_slice() {
+        for &len in lengths.as_slice()? {
             let u = usize::try_from(len).map_err(|_| {
                 SpacyError::Tensor(format!("Ragged length must be non-negative, got {len}"))
             })?;
@@ -673,7 +860,7 @@ impl<T> Ragged<T> {
         let mut out = Vec::with_capacity(self.lengths.len() + 1);
         let mut acc: i32 = 0;
         out.push(0);
-        for &len in self.lengths.as_slice() {
+        for &len in self.lengths.as_slice()? {
             acc = acc.checked_add(len).ok_or_else(|| {
                 SpacyError::Tensor(String::from("Ragged starts_ends prefix sum overflows i32"))
             })?;
@@ -947,132 +1134,137 @@ impl NdArray {
         }
     }
 
-    /// Borrow elements as `&[f32]` if `dtype() == DType::F32`.
+    /// Return `true` when the array's backing buffer resides in host CPU memory (`DQ-162`).
+    #[must_use]
+    pub const fn is_host(&self) -> bool {
+        matches!(self.device(), DeviceId::Cpu)
+    }
+
+    /// Borrow elements as `&[f32]` if `dtype() == DType::F32` and host-resident.
     #[must_use]
     pub fn as_f32_slice(&self) -> Option<&[f32]> {
         match &self.data {
-            NdData::F32(s) => Some(s.as_slice()),
+            NdData::F32(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Mutably borrow elements as `&mut [f32]` if `dtype() == DType::F32`.
+    /// Mutably borrow elements as `&mut [f32]` if `dtype() == DType::F32` and host-resident.
     #[must_use]
     pub fn as_f32_slice_mut(&mut self) -> Option<&mut [f32]> {
         match &mut self.data {
-            NdData::F32(s) => Some(s.as_mut_slice()),
+            NdData::F32(s) => s.as_mut_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[f64]` if `dtype() == DType::F64`.
+    /// Borrow elements as `&[f64]` if `dtype() == DType::F64` and host-resident.
     #[must_use]
     pub fn as_f64_slice(&self) -> Option<&[f64]> {
         match &self.data {
-            NdData::F64(s) => Some(s.as_slice()),
+            NdData::F64(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[i32]` if `dtype() == DType::I32`.
+    /// Borrow elements as `&[i32]` if `dtype() == DType::I32` and host-resident.
     #[must_use]
     pub fn as_i32_slice(&self) -> Option<&[i32]> {
         match &self.data {
-            NdData::I32(s) => Some(s.as_slice()),
+            NdData::I32(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[i64]` if `dtype() == DType::I64`.
+    /// Borrow elements as `&[i64]` if `dtype() == DType::I64` and host-resident.
     #[must_use]
     pub fn as_i64_slice(&self) -> Option<&[i64]> {
         match &self.data {
-            NdData::I64(s) => Some(s.as_slice()),
+            NdData::I64(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[u32]` if `dtype() == DType::U32`.
+    /// Borrow elements as `&[u32]` if `dtype() == DType::U32` and host-resident.
     #[must_use]
     pub fn as_u32_slice(&self) -> Option<&[u32]> {
         match &self.data {
-            NdData::U32(s) => Some(s.as_slice()),
+            NdData::U32(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[u64]` if `dtype() == DType::U64`.
+    /// Borrow elements as `&[u64]` if `dtype() == DType::U64` and host-resident.
     #[must_use]
     pub fn as_u64_slice(&self) -> Option<&[u64]> {
         match &self.data {
-            NdData::U64(s) => Some(s.as_slice()),
+            NdData::U64(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[u8]` if `dtype() == DType::U8`.
+    /// Borrow elements as `&[u8]` if `dtype() == DType::U8` and host-resident.
     #[must_use]
     pub fn as_u8_slice(&self) -> Option<&[u8]> {
         match &self.data {
-            NdData::U8(s) => Some(s.as_slice()),
+            NdData::U8(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Borrow elements as `&[bool]` if `dtype() == DType::Bool`.
+    /// Borrow elements as `&[bool]` if `dtype() == DType::Bool` and host-resident.
     #[must_use]
     pub fn as_bool_slice(&self) -> Option<&[bool]> {
         match &self.data {
-            NdData::Bool(s) => Some(s.as_slice()),
+            NdData::Bool(s) => s.as_slice().ok(),
             _ => None,
         }
     }
 
-    /// Encode raw elements as contiguous little-endian bytes.
-    #[must_use]
-    pub(crate) fn to_le_bytes(&self) -> Vec<u8> {
+    /// Encode raw elements as contiguous little-endian bytes, rejecting device-resident buffers.
+    pub(crate) fn to_le_bytes(&self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(self.size().saturating_mul(self.dtype().item_size()));
         match &self.data {
             NdData::F32(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::F64(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::I32(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::I64(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::U32(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::U64(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             }
             NdData::U8(s) => {
-                out.extend_from_slice(s.as_slice());
+                out.extend_from_slice(s.as_slice()?);
             }
             NdData::Bool(s) => {
-                for &v in s.as_slice() {
+                for &v in s.as_slice()? {
                     out.push(u8::from(v));
                 }
             }
         }
-        out
+        Ok(out)
     }
 
     /// Decode raw contiguous bytes using the given `dtype`, endianness flag, and `shape`.
@@ -1421,6 +1613,7 @@ mod tests {
         assert_eq!(a2.shape(), [2, 3]);
         assert_eq!(a2.row(1), Some(&[4.0, 5.0, 6.0][..]));
         assert_eq!(a2.device(), DeviceId::Cpu);
+        assert!(a2.is_host());
 
         let b2 = Floats2d::from_vec(2, 1, vec![7.0, 8.0]).unwrap();
         let stacked = a2.hstack(&b2).unwrap();
@@ -1446,7 +1639,10 @@ mod tests {
         let lengths = Ints1d::from_vec(vec![2, 0, 3]);
         let ragged = Ragged::new(data, lengths).unwrap();
         assert_eq!(ragged.len(), 3);
-        assert_eq!(ragged.starts_ends().unwrap().as_slice(), &[0, 2, 2, 5]);
+        assert_eq!(
+            ragged.starts_ends().unwrap().as_slice().unwrap(),
+            &[0, 2, 2, 5]
+        );
 
         let bad_ragged = Ragged::new(Floats2d::zeros(4, 2).unwrap(), Ints1d::from_vec(vec![2, 3]));
         assert!(matches!(bad_ragged, Err(SpacyError::Tensor(_))));

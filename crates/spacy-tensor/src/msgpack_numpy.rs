@@ -242,7 +242,7 @@ impl Serialize for MsgpackNdArray {
         let enc = WireNdArrayEnc {
             dtype_str: self.0.dtype().as_numpy_le_str(),
             shape: self.0.shape(),
-            data: self.0.to_le_bytes(),
+            data: self.0.to_le_bytes().map_err(serde::ser::Error::custom)?,
         };
         enc.serialize(serializer)
     }
@@ -262,7 +262,7 @@ pub fn dumps_ndarray(array: &NdArray) -> Result<Vec<u8>> {
     let enc = WireNdArrayEnc {
         dtype_str: array.dtype().as_numpy_le_str(),
         shape: array.shape(),
-        data: array.to_le_bytes(),
+        data: array.to_le_bytes()?,
     };
     rmp_serde::to_vec(&enc).map_err(|err| SpacyError::Serialization {
         format: FORMAT_NAME,
@@ -287,7 +287,7 @@ pub fn loads_ndarray(bytes: &[u8]) -> Result<NdArray> {
 
 /// Serialize a [`Floats2d`] matrix into `srsly._msgpack_numpy` wire bytes.
 pub fn dumps_floats2d(array: &Floats2d) -> Result<Vec<u8>> {
-    let nd = NdArray::from_f32(array.shape().to_vec(), array.as_slice().to_vec())?;
+    let nd = NdArray::from_f32(array.shape().to_vec(), array.as_slice()?.to_vec())?;
     dumps_ndarray(&nd)
 }
 
@@ -299,7 +299,7 @@ pub fn loads_floats2d(bytes: &[u8]) -> Result<Floats2d> {
 
 /// Serialize a [`Floats1d`] vector into `srsly._msgpack_numpy` wire bytes.
 pub fn dumps_floats1d(array: &Floats1d) -> Result<Vec<u8>> {
-    let nd = NdArray::from_f32(array.shape().to_vec(), array.as_slice().to_vec())?;
+    let nd = NdArray::from_f32(array.shape().to_vec(), array.as_slice()?.to_vec())?;
     dumps_ndarray(&nd)
 }
 
@@ -384,7 +384,7 @@ mod tests {
     fn decoder_handles_golden_le_be_empty_0d_scalar_and_legacy_missing_kind() {
         let f2 = loads_floats2d(GOLDEN_F32_2D).unwrap();
         assert_eq!(f2.shape(), [2, 2]);
-        assert_eq!(f2.as_slice(), &[1.0, -2.5, 3.25, 0.0]);
+        assert_eq!(f2.as_slice().unwrap(), &[1.0, -2.5, 3.25, 0.0]);
 
         let empty = loads_floats2d(GOLDEN_F32_EMPTY_2D).unwrap();
         assert_eq!(empty.shape(), [0, 3]);
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(scalar.as_f32_slice(), Some(&[1.5][..]));
 
         let be = loads_floats1d(GOLDEN_F32_BE).unwrap();
-        assert_eq!(be.as_slice(), &[1.0, -2.5]);
+        assert_eq!(be.as_slice().unwrap(), &[1.0, -2.5]);
 
         let i32_arr = loads_ndarray(GOLDEN_I32_1D).unwrap();
         assert_eq!(i32_arr.as_i32_slice(), Some(&[1, -2, 3][..]));

@@ -187,7 +187,7 @@ impl LayerOp for CharEmbedOp {
             let doc_ids = extract_utf8_bytes(doc, n_c)?;
             let nrows = doc.len();
             let mut out_data = vec![0.0_f32; nrows * n_o];
-            let id_slice = doc_ids.as_slice();
+            let id_slice = doc_ids.as_slice()?;
             for i in 0..nrows {
                 for c in 0..n_c {
                     let byte_val = id_slice[i * n_c + c] as usize;
@@ -223,8 +223,8 @@ impl LayerOp for CharEmbedOp {
                         d_doc.shape()
                     )));
                 }
-                let id_slice = doc_ids.as_slice();
-                let d_slice = d_doc.as_slice();
+                let id_slice = doc_ids.as_slice()?;
+                let d_slice = d_doc.as_slice()?;
                 for i in 0..nrows {
                     for c in 0..n_c {
                         let byte_val = id_slice[i * n_c + c] as usize;

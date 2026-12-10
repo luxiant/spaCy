@@ -26,6 +26,7 @@ flate2 = "1.1"
 tracing = "0.1"
 fancy-regex = "0.21"
 faer = { version = "0.24", default-features = false, features = ["std"] }
+cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "cublas", "dynamic-loading", "cuda-version-from-build-system", "fallback-latest"] }
 spacy-infra = { path = "crates/spacy-infra" }
 spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-core = { path = "crates/spacy-core" }
@@ -38,6 +39,11 @@ name = "spacy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[features]
+default = []
+cuda = ["spacy-tensor/cuda", "spacy-ml/cuda"]
+apple-accelerate = ["spacy-tensor/apple-accelerate", "spacy-ml/apple-accelerate"]
 
 [dependencies]
 spacy-infra = { workspace = true }

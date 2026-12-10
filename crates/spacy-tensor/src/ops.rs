@@ -15,6 +15,11 @@ use crate::array::{Array2d, DeviceId, Floats1d, Floats2d, Floats3d, Ints1d, Ints
 // DD:DQ-117 — Isolate faer behind CpuOps::new() and provide fixed-order CpuOps::deterministic().
 // DD:DQ-126 — Extend Ops incrementally with pure safe Rust default CPU neural network kernels.
 // DD:DQ-147 — Extend Ops incrementally with state-transition step kernels (sum_state_features, backprop_sum_state_features, arg_max_if_true).
+// DD:DQ-162 — Enforce host-device residency validation and explicit host-device transfer contracts across Ops.
+// DD:DQ-164 — Expose feature-independent CUDA detection and creation helpers without panicking.
+// DD:DQ-167 — Expose feature-independent Apple Accelerate detection and creation helpers.
+// DD:DQ-169 — Provide explicit global-singleton-free prefer_gpu, require_gpu, require_cpu, and Ops::is_accelerated.
+// DD:DQ-170 — Enforce deterministic accelerator selection priority and forbid silent CPU fallback in require_gpu.
 // DD:DQ-3 — Hide faer types and APIs completely behind crate-owned signatures.
 
 /// Default Mish numerical stability threshold matching Thinc's `Ops.mish` (`20.0`).
@@ -55,13 +60,38 @@ pub trait Ops: Send + Sync {
     /// Return the compute device associated with this backend.
     fn device(&self) -> DeviceId;
 
-    /// Transfer (or clone) a 2D `f32` matrix onto this backend's device.
+    /// Return `true` when this backend uses a hardware accelerator rather than plain CPU (`DQ-169`).
+    fn is_accelerated(&self) -> bool {
+        self.backend_kind() != BackendKind::Cpu
+    }
+
+    /// Transfer (or clone) a 2D `f32` matrix onto this backend's device (`DQ-162`, `DQ-165`).
     fn to_device_f32(&self, x: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("to_device_f32", x.device())?;
+        Ok(x.clone())
+    }
+
+    /// Transfer (or clone) a 2D `f32` matrix back to host CPU memory (`DQ-162`, `DQ-165`).
+    fn to_host_f32(&self, x: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("to_host_f32", x.device())?;
+        Ok(x.clone())
+    }
+
+    /// Transfer (or clone) a 1D `f32` vector onto this backend's device (`DQ-162`, `DQ-165`).
+    fn to_device_f32_1d(&self, x: &Floats1d) -> Result<Floats1d> {
+        ensure_host_device("to_device_f32_1d", x.device())?;
+        Ok(x.clone())
+    }
+
+    /// Transfer (or clone) a 1D `f32` vector back to host CPU memory (`DQ-162`, `DQ-165`).
+    fn to_host_f32_1d(&self, x: &Floats1d) -> Result<Floats1d> {
+        ensure_host_device("to_host_f32_1d", x.device())?;
         Ok(x.clone())
     }
 
     /// Perform General Matrix Multiplication `op(x) @ op(y)` returning a newly allocated [`Floats2d`].
     fn gemm(&self, x: &Floats2d, y: &Floats2d, trans1: bool, trans2: bool) -> Result<Floats2d> {
+        ensure_same_device("gemm", x.device(), y.device())?;
         let (m, k1) = if trans1 {
             (x.ncols(), x.nrows())
         } else {
@@ -132,6 +162,7 @@ pub trait Ops: Send + Sync {
 
     /// Compute the L2 norm of each row of `x`.
     fn row_norms_l2(&self, x: &Floats2d) -> Result<Floats1d> {
+        ensure_host_device("row_norms_l2", x.device())?;
         let nrows = x.nrows();
         let mut norms = Vec::with_capacity(nrows);
         for r in 0..nrows {
@@ -154,11 +185,12 @@ pub trait Ops: Send + Sync {
 
     /// L2-normalize each row of `x`, preserving zero-norm rows as zero vectors without `NaN`.
     fn normalize_rows_l2(&self, x: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("normalize_rows_l2", x.device())?;
         let norms = self.row_norms_l2(x)?;
         let nrows = x.nrows();
         let ncols = x.ncols();
         let mut data = Vec::with_capacity(x.size());
-        for (r, &norm) in norms.as_slice().iter().enumerate().take(nrows) {
+        for (r, &norm) in norms.as_slice()?.iter().enumerate().take(nrows) {
             let row = x
                 .row(r)
                 .ok_or_else(|| SpacyError::Internal(String::from("row index out of bounds")))?;
@@ -200,6 +232,7 @@ pub trait Ops: Send + Sync {
 
     /// Return the column index of the maximum element in each row (`SpacyError::Tensor` if `ncols == 0`).
     fn argmax_rows(&self, x: &Floats2d) -> Result<Vec<usize>> {
+        ensure_host_device("argmax_rows", x.device())?;
         if x.ncols() == 0 && x.nrows() > 0 {
             return Err(SpacyError::Tensor(String::from(
                 "argmax_rows requires at least 1 column",
@@ -225,6 +258,7 @@ pub trait Ops: Send + Sync {
 
     /// Return the top-`k` `(indices, scores)` per row of `x` (descending when `sort == true`).
     fn topk_rows(&self, x: &Floats2d, k: usize, sort: bool) -> Result<TopKRows> {
+        ensure_host_device("topk_rows", x.device())?;
         if k == 0 {
             return Err(SpacyError::Tensor(String::from(
                 "topk_rows requires k >= 1",
@@ -304,32 +338,35 @@ pub trait Ops: Send + Sync {
     // -------------------------------------------------------------------------
 
     /// ReLU activation `max(0, x)` matching Thinc's `Ops.relu`.
-    fn relu(&self, x: &Floats2d) -> Floats2d {
+    fn relu(&self, x: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("relu", x.device())?;
         let data: Vec<f32> = x
-            .as_slice()
+            .as_slice()?
             .iter()
             .map(|&v| if v <= 0.0 { 0.0 } else { v })
             .collect();
-        // INVARIANT: `data.len() == x.as_slice().len() == x.nrows() * x.ncols()`.
-        Floats2d::from_vec(x.nrows(), x.ncols(), data).expect("relu output shape matches input")
+        Floats2d::from_vec(x.nrows(), x.ncols(), data)
     }
 
     /// ReLU backward pass masking `d_y` to `0.0` wherever `y <= 0.0`.
     fn backprop_relu(&self, d_y: &Floats2d, y: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("backprop_relu", d_y.device())?;
+        ensure_host_device("backprop_relu", y.device())?;
         ensure_same_2d_shape("backprop_relu", d_y, y)?;
         let data: Vec<f32> = d_y
-            .as_slice()
+            .as_slice()?
             .iter()
-            .zip(y.as_slice().iter())
+            .zip(y.as_slice()?.iter())
             .map(|(&dy, &yv)| if yv <= 0.0 { 0.0 } else { dy })
             .collect();
         Floats2d::from_vec(d_y.nrows(), d_y.ncols(), data)
     }
 
     /// Mish activation `x * tanh(ln(1 + exp(x)))` for `x < threshold`, else `x`.
-    fn mish(&self, x: &Floats2d, threshold: f32) -> Floats2d {
+    fn mish(&self, x: &Floats2d, threshold: f32) -> Result<Floats2d> {
+        ensure_host_device("mish", x.device())?;
         let data: Vec<f32> = x
-            .as_slice()
+            .as_slice()?
             .iter()
             .map(|&v| {
                 if v >= threshold {
@@ -340,17 +377,18 @@ pub trait Ops: Send + Sync {
                 }
             })
             .collect();
-        // INVARIANT: `data.len() == x.as_slice().len() == x.nrows() * x.ncols()`.
-        Floats2d::from_vec(x.nrows(), x.ncols(), data).expect("mish output shape matches input")
+        Floats2d::from_vec(x.nrows(), x.ncols(), data)
     }
 
     /// Mish backward pass matching Thinc's `cpu_backprop_mish` (`threshold = 20.0`).
     fn backprop_mish(&self, d_y: &Floats2d, x: &Floats2d, threshold: f32) -> Result<Floats2d> {
+        ensure_host_device("backprop_mish", d_y.device())?;
+        ensure_host_device("backprop_mish", x.device())?;
         ensure_same_2d_shape("backprop_mish", d_y, x)?;
         let data: Vec<f32> = d_y
-            .as_slice()
+            .as_slice()?
             .iter()
-            .zip(x.as_slice().iter())
+            .zip(x.as_slice()?.iter())
             .map(|(&dy, &xv)| {
                 if xv >= threshold {
                     dy
@@ -370,26 +408,28 @@ pub trait Ops: Send + Sync {
     }
 
     /// Sigmoid activation clipped to `[-20.0, 20.0]` matching Thinc's `Ops.sigmoid`.
-    fn sigmoid(&self, x: &Floats2d) -> Floats2d {
+    fn sigmoid(&self, x: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("sigmoid", x.device())?;
         let data: Vec<f32> = x
-            .as_slice()
+            .as_slice()?
             .iter()
             .map(|&v| {
                 let clipped = v.clamp(-SIGMOID_CLIP_BOUND, SIGMOID_CLIP_BOUND);
                 (1.0_f64 / (1.0_f64 + (-f64::from(clipped)).exp())) as f32
             })
             .collect();
-        // INVARIANT: `data.len() == x.as_slice().len() == x.nrows() * x.ncols()`.
-        Floats2d::from_vec(x.nrows(), x.ncols(), data).expect("sigmoid output shape matches input")
+        Floats2d::from_vec(x.nrows(), x.ncols(), data)
     }
 
     /// Sigmoid backward pass `d_y * y * (1 - y)` matching Thinc's `Ops.backprop_sigmoid`.
     fn backprop_sigmoid(&self, d_y: &Floats2d, y: &Floats2d) -> Result<Floats2d> {
+        ensure_host_device("backprop_sigmoid", d_y.device())?;
+        ensure_host_device("backprop_sigmoid", y.device())?;
         ensure_same_2d_shape("backprop_sigmoid", d_y, y)?;
         let data: Vec<f32> = d_y
-            .as_slice()
+            .as_slice()?
             .iter()
-            .zip(y.as_slice().iter())
+            .zip(y.as_slice()?.iter())
             .map(|(&dy, &yv)| dy * yv * (1.0 - yv))
             .collect();
         Floats2d::from_vec(d_y.nrows(), d_y.ncols(), data)
@@ -397,6 +437,7 @@ pub trait Ops: Send + Sync {
 
     /// Row-wise numerically stable softmax with positive `temperature` matching Thinc's `Ops.softmax`.
     fn softmax(&self, x: &Floats2d, temperature: f32) -> Result<Floats2d> {
+        ensure_host_device("softmax", x.device())?;
         if !temperature.is_finite() || temperature <= 0.0 {
             return Err(SpacyError::Tensor(format!(
                 "softmax temperature must be finite and > 0.0, got {temperature}"
@@ -436,6 +477,8 @@ pub trait Ops: Send + Sync {
 
     /// Row-wise softmax backward pass matching Thinc's `Ops.backprop_softmax`.
     fn backprop_softmax(&self, y: &Floats2d, d_y: &Floats2d, temperature: f32) -> Result<Floats2d> {
+        ensure_host_device("backprop_softmax", y.device())?;
+        ensure_host_device("backprop_softmax", d_y.device())?;
         ensure_same_2d_shape("backprop_softmax", y, d_y)?;
         if !temperature.is_finite() || temperature <= 0.0 {
             return Err(SpacyError::Tensor(format!(
@@ -471,13 +514,14 @@ pub trait Ops: Send + Sync {
 
     /// Sequence-wise softmax over ragged lengths clipped to `[-20.0, 20.0]`, matching Thinc's `Ops.softmax_sequences`.
     fn softmax_sequences(&self, x: &Floats2d, lengths: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("softmax_sequences", x.device())?;
         let total = validate_ragged_lengths(lengths, x.nrows(), false)?;
         let ncols = x.ncols();
         if total == 0 || ncols == 0 {
             return Floats2d::zeros(x.nrows(), ncols);
         }
         let mut out = vec![0.0_f32; x.size()];
-        let xs = x.as_slice();
+        let xs = x.as_slice()?;
         let mut offset = 0usize;
         for &len_i32 in lengths {
             let len = len_i32 as usize;
@@ -509,6 +553,8 @@ pub trait Ops: Send + Sync {
         y: &Floats2d,
         lengths: &[i32],
     ) -> Result<Floats2d> {
+        ensure_host_device("backprop_softmax_sequences", d_y.device())?;
+        ensure_host_device("backprop_softmax_sequences", y.device())?;
         ensure_same_2d_shape("backprop_softmax_sequences", d_y, y)?;
         let total = validate_ragged_lengths(lengths, y.nrows(), false)?;
         let ncols = y.ncols();
@@ -516,8 +562,8 @@ pub trait Ops: Send + Sync {
             return Floats2d::zeros(y.nrows(), ncols);
         }
         let mut out = vec![0.0_f32; y.size()];
-        let ys = y.as_slice();
-        let dys = d_y.as_slice();
+        let ys = y.as_slice()?;
+        let dys = d_y.as_slice()?;
         let mut offset = 0usize;
         for &len_i32 in lengths {
             let len = len_i32 as usize;
@@ -543,6 +589,7 @@ pub trait Ops: Send + Sync {
 
     /// Maxout over the last axis of a `(B, O, P)` tensor, returning `(best: (B, O), which: (B, O))`.
     fn maxout(&self, x: &Floats3d) -> Result<(Floats2d, Ints2d)> {
+        ensure_host_device("maxout", x.device())?;
         let [b, o, p] = x.shape();
         if p == 0 && b > 0 && o > 0 {
             return Err(SpacyError::Tensor(String::from(
@@ -551,7 +598,7 @@ pub trait Ops: Send + Sync {
         }
         let mut best = Vec::with_capacity(b * o);
         let mut which = Vec::with_capacity(b * o);
-        let xs = x.as_slice();
+        let xs = x.as_slice()?;
         for idx in 0..(b * o) {
             let base = idx * p;
             let mut max_val = xs[base];
@@ -574,6 +621,8 @@ pub trait Ops: Send + Sync {
 
     /// Maxout backward pass scattering `d_y` into `(B, O, P)` using `which`.
     fn backprop_maxout(&self, d_y: &Floats2d, which: &Ints2d, pieces: usize) -> Result<Floats3d> {
+        ensure_host_device("backprop_maxout", d_y.device())?;
+        ensure_host_device("backprop_maxout", which.device())?;
         if d_y.shape() != which.shape() {
             return Err(SpacyError::Tensor(format!(
                 "backprop_maxout shape mismatch: d_y {:?} vs which {:?}",
@@ -583,9 +632,9 @@ pub trait Ops: Send + Sync {
         }
         let [b, o] = d_y.shape();
         let mut out = Floats3d::zeros(b, o, pieces)?;
-        let out_slice = out.as_mut_slice();
-        let dy_slice = d_y.as_slice();
-        let w_slice = which.as_slice();
+        let out_slice = out.as_mut_slice()?;
+        let dy_slice = d_y.as_slice()?;
+        let w_slice = which.as_slice()?;
         for idx in 0..(b * o) {
             let k = usize::try_from(w_slice[idx]).map_err(|_| {
                 SpacyError::Tensor(format!(
@@ -606,6 +655,9 @@ pub trait Ops: Send + Sync {
     /// Layer normalization across columns (axis 1) with population variance + `eps`,
     /// followed by affine scale `g` and bias `b`, matching Thinc's `LayerNorm`.
     fn layernorm(&self, x: &Floats2d, g: &Floats1d, b: &Floats1d, eps: f32) -> Result<Floats2d> {
+        ensure_host_device("layernorm", x.device())?;
+        ensure_host_device("layernorm", g.device())?;
+        ensure_host_device("layernorm", b.device())?;
         let nrows = x.nrows();
         let ncols = x.ncols();
         if g.len() != ncols || b.len() != ncols {
@@ -618,8 +670,8 @@ pub trait Ops: Send + Sync {
         if nrows == 0 || ncols == 0 {
             return Floats2d::zeros(nrows, ncols);
         }
-        let gs = g.as_slice();
-        let bs = b.as_slice();
+        let gs = g.as_slice()?;
+        let bs = b.as_slice()?;
         let n_f64 = ncols as f64;
         let eps_f64 = f64::from(eps);
         let mut out = Vec::with_capacity(x.size());
@@ -654,6 +706,9 @@ pub trait Ops: Send + Sync {
         g: &Floats1d,
         eps: f32,
     ) -> Result<LayerNormGrads> {
+        ensure_host_device("backprop_layernorm", d_y.device())?;
+        ensure_host_device("backprop_layernorm", x.device())?;
+        ensure_host_device("backprop_layernorm", g.device())?;
         ensure_same_2d_shape("backprop_layernorm", d_y, x)?;
         let nrows = x.nrows();
         let ncols = x.ncols();
@@ -670,7 +725,7 @@ pub trait Ops: Send + Sync {
                 Floats1d::zeros(ncols),
             ));
         }
-        let gs = g.as_slice();
+        let gs = g.as_slice()?;
         let n_f64 = ncols as f64;
         let eps_f64 = f64::from(eps);
         let mut d_g_acc = vec![0.0_f64; ncols];
@@ -725,6 +780,8 @@ pub trait Ops: Send + Sync {
 
     /// Add 1D bias `b` to every row of `x`.
     fn add_bias_rows(&self, x: &Floats2d, b: &Floats1d) -> Result<Floats2d> {
+        ensure_host_device("add_bias_rows", x.device())?;
+        ensure_host_device("add_bias_rows", b.device())?;
         let nrows = x.nrows();
         let ncols = x.ncols();
         if b.len() != ncols {
@@ -733,7 +790,7 @@ pub trait Ops: Send + Sync {
                 b.len()
             )));
         }
-        let bs = b.as_slice();
+        let bs = b.as_slice()?;
         let mut out = Vec::with_capacity(x.size());
         for r in 0..nrows {
             let row = x
@@ -747,27 +804,31 @@ pub trait Ops: Send + Sync {
     }
 
     /// Sum rows of `x` along axis 0, returning a length-`ncols` vector.
-    fn sum_rows(&self, x: &Floats2d) -> Floats1d {
+    fn sum_rows(&self, x: &Floats2d) -> Result<Floats1d> {
+        ensure_host_device("sum_rows", x.device())?;
         let nrows = x.nrows();
         let ncols = x.ncols();
         let mut acc = vec![0.0_f64; ncols];
-        let xs = x.as_slice();
+        let xs = x.as_slice()?;
         for r in 0..nrows {
             let row = &xs[r * ncols..(r + 1) * ncols];
             for (dst, &v) in acc.iter_mut().zip(row.iter()) {
                 *dst += f64::from(v);
             }
         }
-        Floats1d::from_vec(acc.into_iter().map(|v| v as f32).collect())
+        Ok(Floats1d::from_vec(
+            acc.into_iter().map(|v| v as f32).collect(),
+        ))
     }
 
     /// Apply a pre-scaled dropout mask (`mask.len() == x.size()` or `mask.len() == x.ncols()`).
     fn apply_dropout(&self, x: &Floats2d, mask: &[f32]) -> Result<Floats2d> {
+        ensure_host_device("apply_dropout", x.device())?;
         let nrows = x.nrows();
         let ncols = x.ncols();
         if mask.len() == x.size() {
             let data: Vec<f32> = x
-                .as_slice()
+                .as_slice()?
                 .iter()
                 .zip(mask.iter())
                 .map(|(&v, &m)| v * m)
@@ -828,14 +889,16 @@ pub trait Ops: Send + Sync {
 
     /// Sum embedding rows from `table` indexed by each row of `indices` (`(B, K)` -> `(B, O)`).
     fn gather_add(&self, table: &Floats2d, indices: &Ints2d) -> Result<Floats2d> {
+        ensure_host_device("gather_add", table.device())?;
+        ensure_host_device("gather_add", indices.device())?;
         let rows = indices.nrows();
         let k_cols = indices.ncols();
         let n_table = table.nrows();
         let dims = table.ncols();
         let mut out = Floats2d::zeros(rows, dims)?;
-        let out_slice = out.as_mut_slice();
-        let table_slice = table.as_slice();
-        let idx_slice = indices.as_slice();
+        let out_slice = out.as_mut_slice()?;
+        let table_slice = table.as_slice()?;
+        let idx_slice = indices.as_slice()?;
 
         for b in 0..rows {
             let dst = &mut out_slice[b * dims..(b + 1) * dims];
@@ -860,6 +923,8 @@ pub trait Ops: Send + Sync {
 
     /// Scatter-add rows of `values` into `table` at non-negative `indices`, matching Thinc's `cpu_scatter_add`.
     fn scatter_add(&self, table: &mut Floats2d, indices: &[i32], values: &Floats2d) -> Result<()> {
+        ensure_host_device("scatter_add", table.device())?;
+        ensure_host_device("scatter_add", values.device())?;
         if indices.len() != values.nrows() {
             return Err(SpacyError::Tensor(format!(
                 "scatter_add indices length {} does not match values.nrows() {}",
@@ -876,8 +941,8 @@ pub trait Ops: Send + Sync {
         }
         let n_table = table.nrows();
         let dims = table.ncols();
-        let table_slice = table.as_mut_slice();
-        let val_slice = values.as_slice();
+        let table_slice = table.as_mut_slice()?;
+        let val_slice = values.as_slice()?;
         for (i, &raw_idx) in indices.iter().enumerate() {
             if raw_idx < 0 {
                 continue;
@@ -900,6 +965,7 @@ pub trait Ops: Send + Sync {
     /// Extract sliding windows of radius `n_w` respecting optional sequence `lengths`,
     /// mapping `(B, I)` -> `(B, (2*n_w + 1) * I)`.
     fn seq2col(&self, seq: &Floats2d, n_w: usize, lengths: Option<&[i32]>) -> Result<Floats2d> {
+        ensure_host_device("seq2col", seq.device())?;
         let b = seq.nrows();
         let width = seq.ncols();
         let n_f = n_w
@@ -928,8 +994,8 @@ pub trait Ops: Send + Sync {
             None => &single_len,
         };
 
-        let src = seq.as_slice();
-        let dst = out.as_mut_slice();
+        let src = seq.as_slice()?;
+        let dst = out.as_mut_slice()?;
         let n_w_isize = isize::try_from(n_w).map_err(|_| {
             SpacyError::Tensor(format!("seq2col window size {n_w} exceeds isize::MAX"))
         })?;
@@ -966,6 +1032,7 @@ pub trait Ops: Send + Sync {
         n_w: usize,
         lengths: Option<&[i32]>,
     ) -> Result<Floats2d> {
+        ensure_host_device("backprop_seq2col", d_y.device())?;
         let b = d_y.nrows();
         let n_f = n_w
             .checked_mul(2)
@@ -1000,8 +1067,8 @@ pub trait Ops: Send + Sync {
             None => &single_len,
         };
 
-        let src = d_y.as_slice();
-        let dst = d_x.as_mut_slice();
+        let src = d_y.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         let n_w_isize = isize::try_from(n_w).map_err(|_| {
             SpacyError::Tensor(format!(
                 "backprop_seq2col window size {n_w} exceeds isize::MAX"
@@ -1039,6 +1106,7 @@ pub trait Ops: Send + Sync {
 
     /// Sum rows within each ragged sequence segment (`length == 0` yields a zero vector).
     fn reduce_sum(&self, x: &Floats2d, lengths: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("reduce_sum", x.device())?;
         validate_ragged_lengths(lengths, x.nrows(), false)?;
         let n_seqs = lengths.len();
         let width = x.ncols();
@@ -1046,8 +1114,8 @@ pub trait Ops: Send + Sync {
         if n_seqs == 0 || width == 0 {
             return Ok(out);
         }
-        let xs = x.as_slice();
-        let dst = out.as_mut_slice();
+        let xs = x.as_slice()?;
+        let dst = out.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1068,6 +1136,7 @@ pub trait Ops: Send + Sync {
 
     /// Backward pass for [`Ops::reduce_sum`].
     fn backprop_reduce_sum(&self, d_sums: &Floats2d, lengths: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("backprop_reduce_sum", d_sums.device())?;
         if d_sums.nrows() != lengths.len() {
             return Err(SpacyError::Tensor(format!(
                 "backprop_reduce_sum rows {} does not match lengths.len() {}",
@@ -1081,8 +1150,8 @@ pub trait Ops: Send + Sync {
         if total == 0 || width == 0 {
             return Ok(d_x);
         }
-        let src = d_sums.as_slice();
-        let dst = d_x.as_mut_slice();
+        let src = d_sums.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1097,6 +1166,7 @@ pub trait Ops: Send + Sync {
 
     /// Average rows within each ragged sequence segment (`length == 0` yields a zero vector).
     fn reduce_mean(&self, x: &Floats2d, lengths: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("reduce_mean", x.device())?;
         validate_ragged_lengths(lengths, x.nrows(), false)?;
         let n_seqs = lengths.len();
         let width = x.ncols();
@@ -1104,8 +1174,8 @@ pub trait Ops: Send + Sync {
         if n_seqs == 0 || width == 0 {
             return Ok(out);
         }
-        let xs = x.as_slice();
-        let dst = out.as_mut_slice();
+        let xs = x.as_slice()?;
+        let dst = out.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1131,6 +1201,7 @@ pub trait Ops: Send + Sync {
 
     /// Backward pass for [`Ops::reduce_mean`].
     fn backprop_reduce_mean(&self, d_means: &Floats2d, lengths: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("backprop_reduce_mean", d_means.device())?;
         if d_means.nrows() != lengths.len() {
             return Err(SpacyError::Tensor(format!(
                 "backprop_reduce_mean rows {} does not match lengths.len() {}",
@@ -1144,8 +1215,8 @@ pub trait Ops: Send + Sync {
         if total == 0 || width == 0 {
             return Ok(d_x);
         }
-        let src = d_means.as_slice();
-        let dst = d_x.as_mut_slice();
+        let src = d_means.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1167,6 +1238,7 @@ pub trait Ops: Send + Sync {
 
     /// Elementwise max across rows of each ragged sequence segment (`len == 0` yields zeros).
     fn reduce_max(&self, x: &Floats2d, lengths: &[i32]) -> Result<(Floats2d, Ints2d)> {
+        ensure_host_device("reduce_max", x.device())?;
         validate_ragged_lengths(lengths, x.nrows(), false)?;
         let n_seqs = lengths.len();
         let width = x.ncols();
@@ -1175,9 +1247,9 @@ pub trait Ops: Send + Sync {
         if n_seqs == 0 || width == 0 {
             return Ok((maxes, which));
         }
-        let xs = x.as_slice();
-        let max_slice = maxes.as_mut_slice();
-        let which_slice = which.as_mut_slice();
+        let xs = x.as_slice()?;
+        let max_slice = maxes.as_mut_slice()?;
+        let which_slice = which.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1208,6 +1280,8 @@ pub trait Ops: Send + Sync {
         which: &Ints2d,
         lengths: &[i32],
     ) -> Result<Floats2d> {
+        ensure_host_device("backprop_reduce_max", d_maxes.device())?;
+        ensure_host_device("backprop_reduce_max", which.device())?;
         if d_maxes.shape() != which.shape() {
             return Err(SpacyError::Tensor(format!(
                 "backprop_reduce_max shape mismatch: d_maxes {:?} vs which {:?}",
@@ -1228,9 +1302,9 @@ pub trait Ops: Send + Sync {
         if total == 0 || width == 0 {
             return Ok(d_x);
         }
-        let dm = d_maxes.as_slice();
-        let ws = which.as_slice();
-        let dst = d_x.as_mut_slice();
+        let dm = d_maxes.as_slice()?;
+        let ws = which.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         let mut start = 0usize;
         for (i, &len_i32) in lengths.iter().enumerate() {
             let len = len_i32 as usize;
@@ -1259,6 +1333,7 @@ pub trait Ops: Send + Sync {
     /// Select the first row of each ragged sequence segment (`len == 0` yields zeros),
     /// returning `(firsts, starts_ends)`.
     fn reduce_first(&self, x: &Floats2d, lengths: &[i32]) -> Result<(Floats2d, Ints1d)> {
+        ensure_host_device("reduce_first", x.device())?;
         if lengths.is_empty() {
             if x.nrows() != 0 {
                 return Err(SpacyError::Tensor(format!(
@@ -1273,8 +1348,8 @@ pub trait Ops: Send + Sync {
         let width = x.ncols();
         let mut starts_ends = Vec::with_capacity(n_seqs + 1);
         let mut out = Floats2d::zeros(n_seqs, width)?;
-        let xs = x.as_slice();
-        let dst = out.as_mut_slice();
+        let xs = x.as_slice()?;
+        let dst = out.as_mut_slice()?;
         let mut acc: i32 = 0;
         starts_ends.push(0);
         for (i, &len_i32) in lengths.iter().enumerate() {
@@ -1293,6 +1368,7 @@ pub trait Ops: Send + Sync {
 
     /// Backward pass for [`Ops::reduce_first`].
     fn backprop_reduce_first(&self, d_firsts: &Floats2d, starts_ends: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("backprop_reduce_first", d_firsts.device())?;
         if starts_ends.is_empty() {
             return Floats2d::zeros(0, d_firsts.ncols());
         }
@@ -1313,8 +1389,8 @@ pub trait Ops: Send + Sync {
         })?;
         let width = d_firsts.ncols();
         let mut d_x = Floats2d::zeros(total, width)?;
-        let src = d_firsts.as_slice();
-        let dst = d_x.as_mut_slice();
+        let src = d_firsts.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         for i in 0..(starts_ends.len() - 1) {
             let start_i32 = starts_ends[i];
             let end_i32 = starts_ends[i + 1];
@@ -1338,6 +1414,7 @@ pub trait Ops: Send + Sync {
     /// Select the last row of each ragged sequence segment (`len == 0` yields zeros),
     /// returning `(lasts_rows, starts_ends)`.
     fn reduce_last(&self, x: &Floats2d, lengths: &[i32]) -> Result<(Floats2d, Ints1d)> {
+        ensure_host_device("reduce_last", x.device())?;
         if lengths.is_empty() {
             if x.nrows() != 0 {
                 return Err(SpacyError::Tensor(format!(
@@ -1352,8 +1429,8 @@ pub trait Ops: Send + Sync {
         let width = x.ncols();
         let mut starts_ends = Vec::with_capacity(n_seqs + 1);
         let mut out = Floats2d::zeros(n_seqs, width)?;
-        let xs = x.as_slice();
-        let dst = out.as_mut_slice();
+        let xs = x.as_slice()?;
+        let dst = out.as_mut_slice()?;
         let mut acc: i32 = 0;
         starts_ends.push(0);
         for (i, &len_i32) in lengths.iter().enumerate() {
@@ -1372,6 +1449,7 @@ pub trait Ops: Send + Sync {
 
     /// Backward pass for [`Ops::reduce_last`].
     fn backprop_reduce_last(&self, d_lasts: &Floats2d, starts_ends: &[i32]) -> Result<Floats2d> {
+        ensure_host_device("backprop_reduce_last", d_lasts.device())?;
         if starts_ends.is_empty() {
             return Floats2d::zeros(0, d_lasts.ncols());
         }
@@ -1392,8 +1470,8 @@ pub trait Ops: Send + Sync {
         })?;
         let width = d_lasts.ncols();
         let mut d_x = Floats2d::zeros(total, width)?;
-        let src = d_lasts.as_slice();
-        let dst = d_x.as_mut_slice();
+        let src = d_lasts.as_slice()?;
+        let dst = d_x.as_mut_slice()?;
         for i in 0..(starts_ends.len() - 1) {
             let start_i32 = starts_ends[i];
             let end_i32 = starts_ends[i + 1];
@@ -1428,6 +1506,9 @@ pub trait Ops: Send + Sync {
                 "cannot pad empty sequence list",
             )));
         }
+        for seq in seqs {
+            ensure_host_device("pad", seq.device())?;
+        }
         let width = seqs[0].ncols();
         let mut max_len = 0usize;
         for seq in seqs {
@@ -1446,17 +1527,18 @@ pub trait Ops: Send + Sync {
             max_len += round_to - rem;
         }
         let mut out = Floats3d::zeros(seqs.len(), max_len, width)?;
-        let dst = out.as_mut_slice();
+        let dst = out.as_mut_slice()?;
         for (i, seq) in seqs.iter().enumerate() {
             let base = i * max_len * width;
             let count = seq.size();
-            dst[base..base + count].copy_from_slice(seq.as_slice());
+            dst[base..base + count].copy_from_slice(seq.as_slice()?);
         }
         Ok(out)
     }
 
     /// Unpad a `(batch, max_len, width)` tensor back into a list of 2D sequences using `lengths`.
     fn unpad(&self, padded: &Floats3d, lengths: &[usize]) -> Result<Vec<Floats2d>> {
+        ensure_host_device("unpad", padded.device())?;
         let [batch, max_len, width] = padded.shape();
         if lengths.len() != batch {
             return Err(SpacyError::Tensor(format!(
@@ -1464,7 +1546,7 @@ pub trait Ops: Send + Sync {
                 lengths.len()
             )));
         }
-        let src = padded.as_slice();
+        let src = padded.as_slice()?;
         let mut out = Vec::with_capacity(batch);
         for (i, &len) in lengths.iter().enumerate() {
             if len > max_len {
@@ -1485,6 +1567,9 @@ pub trait Ops: Send + Sync {
 
     /// Pack a sequence of 2D matrices into a length-sorted [`Padded<f32>`] matching Thinc's `Ops.list2padded`.
     fn list2padded(&self, seqs: &[Floats2d]) -> Result<Padded<f32>> {
+        for seq in seqs {
+            ensure_host_device("list2padded", seq.device())?;
+        }
         if seqs.is_empty() {
             return Padded::new(
                 Floats3d::zeros(0, 0, 0)?,
@@ -1524,10 +1609,10 @@ pub trait Ops: Send + Sync {
             );
         }
         let mut data = Floats3d::zeros(n_s, n_b, width)?;
-        let dst = data.as_mut_slice();
+        let dst = data.as_mut_slice()?;
         for (sorted_b, &(_, orig_i)) in pairs.iter().enumerate() {
             let seq = &seqs[orig_i];
-            let seq_slice = seq.as_slice();
+            let seq_slice = seq.as_slice()?;
             for t in 0..seq.nrows() {
                 let dst_base = (t * n_b + sorted_b) * width;
                 let src_base = t * width;
@@ -1553,13 +1638,16 @@ pub trait Ops: Send + Sync {
 
     /// Unpack a [`Padded<f32>`] back into original batch order matching Thinc's `Ops.padded2list`.
     fn padded2list(&self, padded: &Padded<f32>) -> Result<Vec<Floats2d>> {
+        ensure_host_device("padded2list", padded.data.device())?;
+        ensure_host_device("padded2list", padded.lengths.device())?;
+        ensure_host_device("padded2list", padded.indices.device())?;
         let [n_s, n_b, width] = padded.data.shape();
         if n_b == 0 {
             return Ok(Vec::new());
         }
-        let src = padded.data.as_slice();
-        let lengths = padded.lengths.as_slice();
-        let indices = padded.indices.as_slice();
+        let src = padded.data.as_slice()?;
+        let lengths = padded.lengths.as_slice()?;
+        let indices = padded.indices.as_slice()?;
         let mut out: Vec<Option<Floats2d>> = vec![None; n_b];
         for sorted_b in 0..n_b {
             let orig_i = usize::try_from(indices[sorted_b]).map_err(|_| {
@@ -1608,6 +1696,8 @@ pub trait Ops: Send + Sync {
         n_feats: usize,
         out_width: usize,
     ) -> Result<Floats2d> {
+        ensure_host_device("sum_state_features", cached.device())?;
+        ensure_host_device("sum_state_features", token_ids.device())?;
         if cached.nrows() == 0 {
             return Err(SpacyError::Tensor(String::from(
                 "sum_state_features requires cached to have at least 1 row (padding row 0)",
@@ -1636,9 +1726,9 @@ pub trait Ops: Send + Sync {
             return Ok(out);
         }
 
-        let cached_slice = cached.as_slice();
-        let ids_slice = token_ids.as_slice();
-        let out_slice = out.as_mut_slice();
+        let cached_slice = cached.as_slice()?;
+        let ids_slice = token_ids.as_slice()?;
+        let out_slice = out.as_mut_slice()?;
 
         for b in 0..n_states {
             let id_row = &ids_slice[b * n_feats..(b + 1) * n_feats];
@@ -1674,6 +1764,8 @@ pub trait Ops: Send + Sync {
         n_tokens: usize,
         n_feats: usize,
     ) -> Result<Floats2d> {
+        ensure_host_device("backprop_sum_state_features", d_out.device())?;
+        ensure_host_device("backprop_sum_state_features", token_ids.device())?;
         if d_out.nrows() != token_ids.nrows() {
             return Err(SpacyError::Tensor(format!(
                 "backprop_sum_state_features state count mismatch: d_out rows {} vs token_ids rows {}",
@@ -1705,9 +1797,9 @@ pub trait Ops: Send + Sync {
             return Ok(d_cached);
         }
 
-        let d_out_slice = d_out.as_slice();
-        let ids_slice = token_ids.as_slice();
-        let d_cached_slice = d_cached.as_mut_slice();
+        let d_out_slice = d_out.as_slice()?;
+        let ids_slice = token_ids.as_slice()?;
+        let d_cached_slice = d_cached.as_mut_slice()?;
 
         for b in 0..n_states {
             let id_row = &ids_slice[b * n_feats..(b + 1) * n_feats];
@@ -1741,6 +1833,7 @@ pub trait Ops: Send + Sync {
         scores: &Floats2d,
         is_valid: &[Vec<bool>],
     ) -> Result<Vec<Option<usize>>> {
+        ensure_host_device("arg_max_if_true", scores.device())?;
         let nrows = scores.nrows();
         let ncols = scores.ncols();
         if is_valid.len() != nrows {
@@ -1778,6 +1871,35 @@ pub trait Ops: Send + Sync {
         }
         Ok(out)
     }
+}
+
+pub(crate) fn ensure_host_device(op: &str, device: DeviceId) -> Result<()> {
+    match device {
+        DeviceId::Cpu => Ok(()),
+        DeviceId::Cuda(id) => Err(SpacyError::Tensor(format!(
+            "{op}: tensor resides on Cuda({id}), but this operation requires host CPU memory; transfer explicitly with Ops::to_host_f32"
+        ))),
+    }
+}
+
+pub(crate) fn ensure_same_device(op: &str, a: DeviceId, b: DeviceId) -> Result<DeviceId> {
+    if a != b {
+        return Err(SpacyError::Tensor(format!(
+            "{op}: mixed device inputs are not allowed ({a:?} vs {b:?}); move tensors onto the same device explicitly"
+        )));
+    }
+    Ok(a)
+}
+
+#[cfg(feature = "cuda")]
+pub(crate) fn ensure_all_same_device(op: &str, devices: &[DeviceId]) -> Result<DeviceId> {
+    let Some(&first) = devices.first() else {
+        return Ok(DeviceId::Cpu);
+    };
+    for &dev in &devices[1..] {
+        ensure_same_device(op, first, dev)?;
+    }
+    Ok(first)
 }
 
 fn ensure_same_2d_shape(op: &str, a: &Floats2d, b: &Floats2d) -> Result<()> {
@@ -1869,7 +1991,166 @@ pub fn default_cpu_ops() -> Arc<dyn Ops> {
     Arc::new(CpuOps::new())
 }
 
-fn validate_gemm_shapes(
+// -------------------------------------------------------------------------
+// ml-4 feature-independent accelerator detection, creation, and selection
+// (DQ-164, DQ-167, DQ-169, DQ-170)
+// -------------------------------------------------------------------------
+
+/// Return `true` when the `cuda` feature is enabled, CUDA/cuBLAS dynamic libraries are present,
+/// and at least one NVIDIA CUDA device is available (`DQ-164`).
+///
+/// Never panics when drivers or GPUs are absent.
+#[must_use]
+pub fn is_cuda_available() -> bool {
+    #[cfg(feature = "cuda")]
+    {
+        crate::cuda::is_cuda_available_impl()
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        false
+    }
+}
+
+/// Return the number of available NVIDIA CUDA devices, or `0` when unavailable (`DQ-164`).
+///
+/// Never panics when drivers or GPUs are absent.
+#[must_use]
+pub fn cuda_device_count() -> usize {
+    #[cfg(feature = "cuda")]
+    {
+        crate::cuda::cuda_device_count_impl()
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        0
+    }
+}
+
+/// Construct a CUDA [`Ops`] backend for `device_id` (`DQ-164`).
+///
+/// Returns [`SpacyError::Tensor`] without panicking when the `cuda` feature is disabled,
+/// drivers are missing, `device_id` is out of range, or initialization fails.
+pub fn create_cuda_ops(device_id: usize) -> Result<Arc<dyn Ops>> {
+    #[cfg(feature = "cuda")]
+    {
+        Ok(Arc::new(crate::cuda::CudaOps::new(device_id)?))
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        Err(SpacyError::Tensor(format!(
+            "cannot create CUDA backend for device {device_id}: the 'cuda' Cargo feature is not enabled"
+        )))
+    }
+}
+
+/// Return `true` when the `apple-accelerate` feature is enabled on macOS (`DQ-167`).
+#[must_use]
+pub fn is_apple_accelerate_available() -> bool {
+    #[cfg(feature = "apple-accelerate")]
+    {
+        crate::apple::is_apple_accelerate_available_impl()
+    }
+    #[cfg(not(feature = "apple-accelerate"))]
+    {
+        false
+    }
+}
+
+/// Construct an Apple Accelerate [`Ops`] backend (`DQ-167`).
+///
+/// Returns [`SpacyError::Tensor`] when the `apple-accelerate` feature is disabled or on non-macOS targets.
+pub fn create_apple_ops() -> Result<Arc<dyn Ops>> {
+    #[cfg(feature = "apple-accelerate")]
+    {
+        Ok(Arc::new(crate::apple::AppleOps::new()?))
+    }
+    #[cfg(not(feature = "apple-accelerate"))]
+    {
+        Err(SpacyError::Tensor(String::from(
+            "cannot create Apple Accelerate backend: the 'apple-accelerate' Cargo feature is not enabled",
+        )))
+    }
+}
+
+/// Return `true` when any optional hardware accelerator (CUDA or Apple Accelerate) is available (`DQ-170`).
+#[must_use]
+pub fn is_gpu_available() -> bool {
+    is_cuda_available() || is_apple_accelerate_available()
+}
+
+/// Return an accelerated [`Ops`] backend for `gpu_id` if available, falling back to CPU without panicking (`DQ-169`, `DQ-170`).
+///
+/// Selection priority:
+/// 1. If CUDA is available, attempt `create_cuda_ops(gpu_id)`. If that fails (e.g. invalid `gpu_id`),
+///    fall back directly to [`default_cpu_ops`] without silently substituting another GPU.
+/// 2. Otherwise, if `gpu_id == 0` and Apple Accelerate is available, attempt `create_apple_ops()`.
+/// 3. Otherwise, return [`default_cpu_ops`].
+#[must_use]
+pub fn prefer_gpu(gpu_id: usize) -> Arc<dyn Ops> {
+    if is_cuda_available() {
+        return match create_cuda_ops(gpu_id) {
+            Ok(ops) => ops,
+            Err(_) => default_cpu_ops(),
+        };
+    }
+    if gpu_id == 0
+        && is_apple_accelerate_available()
+        && let Ok(ops) = create_apple_ops()
+    {
+        return ops;
+    }
+    default_cpu_ops()
+}
+
+/// Require an accelerated [`Ops`] backend for `gpu_id`, never silently falling back to CPU (`DQ-169`, `DQ-170`).
+///
+/// Selection priority matches [`prefer_gpu`]:
+/// 1. If CUDA is available, propagate the result of `create_cuda_ops(gpu_id)`.
+/// 2. Otherwise, if Apple Accelerate is available, return `create_apple_ops()` for `gpu_id == 0`
+///    and [`SpacyError::Tensor`] for `gpu_id != 0`.
+/// 3. Otherwise, return [`SpacyError::Tensor`] distinguishing missing Cargo features from missing runtime hardware/platform.
+pub fn require_gpu(gpu_id: usize) -> Result<Arc<dyn Ops>> {
+    if is_cuda_available() {
+        return create_cuda_ops(gpu_id);
+    }
+    if is_apple_accelerate_available() {
+        if gpu_id == 0 {
+            return create_apple_ops();
+        }
+        return Err(SpacyError::Tensor(format!(
+            "Apple Accelerate backend only supports gpu_id 0, got {gpu_id}"
+        )));
+    }
+
+    let cuda_enabled = cfg!(feature = "cuda");
+    let apple_enabled = cfg!(feature = "apple-accelerate");
+    if !cuda_enabled && !apple_enabled {
+        Err(SpacyError::Tensor(format!(
+            "GPU backend requested (gpu_id={gpu_id}), but no accelerator Cargo feature ('cuda' or 'apple-accelerate') is enabled"
+        )))
+    } else if cuda_enabled && apple_enabled {
+        Err(SpacyError::Tensor(format!(
+            "GPU backend requested (gpu_id={gpu_id}), but no CUDA driver/device was detected and Apple Accelerate is unavailable on this platform"
+        )))
+    } else if cuda_enabled {
+        Err(SpacyError::Tensor(format!(
+            "CUDA backend requested (gpu_id={gpu_id}), but no CUDA driver/cuBLAS library or GPU device was detected"
+        )))
+    } else {
+        Err(SpacyError::Tensor(format!(
+            "Apple Accelerate backend requested (gpu_id={gpu_id}), but Apple Accelerate is only supported on macOS"
+        )))
+    }
+}
+
+/// Explicitly construct a CPU [`Ops`] backend (`DQ-169`, `DQ-170`).
+#[must_use]
+pub fn require_cpu() -> Arc<dyn Ops> {
+    default_cpu_ops()
+}
+
+pub(crate) fn validate_gemm_shapes(
     x: &Floats2d,
     y: &Floats2d,
     out: &Floats2d,
@@ -1907,13 +2188,13 @@ fn gemm_deterministic_into(
     trans1: bool,
     trans2: bool,
     dims: (usize, usize, usize),
-) {
+) -> Result<()> {
     let (m, k, n) = dims;
-    let xs = x.as_slice();
-    let ys = y.as_slice();
+    let xs = x.as_slice()?;
+    let ys = y.as_slice()?;
     let x_cols = x.ncols();
     let y_cols = y.ncols();
-    let out_slice = out.as_mut_slice();
+    let out_slice = out.as_mut_slice()?;
 
     for i in 0..m {
         for j in 0..n {
@@ -1934,6 +2215,7 @@ fn gemm_deterministic_into(
             out_slice[i * n + j] = acc;
         }
     }
+    Ok(())
 }
 
 fn gemm_faer_into(
@@ -1943,19 +2225,22 @@ fn gemm_faer_into(
     trans1: bool,
     trans2: bool,
     dims: (usize, usize, usize),
-) {
+) -> Result<()> {
     let (m, k, n) = dims;
+    let xs = x.as_slice()?;
+    let ys = y.as_slice()?;
+    let out_slice = out.as_mut_slice()?;
     if m == 0 || n == 0 {
-        return;
+        return Ok(());
     }
     if k == 0 {
-        out.as_mut_slice().fill(0.0);
-        return;
+        out_slice.fill(0.0);
+        return Ok(());
     }
 
-    let lhs_base = MatRef::from_row_major_slice(x.as_slice(), x.nrows(), x.ncols());
-    let rhs_base = MatRef::from_row_major_slice(y.as_slice(), y.nrows(), y.ncols());
-    let dst = MatMut::from_row_major_slice_mut(out.as_mut_slice(), m, n);
+    let lhs_base = MatRef::from_row_major_slice(xs, x.nrows(), x.ncols());
+    let rhs_base = MatRef::from_row_major_slice(ys, y.nrows(), y.ncols());
+    let dst = MatMut::from_row_major_slice_mut(out_slice, m, n);
 
     match (trans1, trans2) {
         (false, false) => faer_matmul(dst, Accum::Replace, lhs_base, rhs_base, 1.0_f32, Par::Seq),
@@ -1984,6 +2269,7 @@ fn gemm_faer_into(
             Par::Seq,
         ),
     }
+    Ok(())
 }
 
 impl Ops for CpuOps {
@@ -2003,13 +2289,15 @@ impl Ops for CpuOps {
         trans1: bool,
         trans2: bool,
     ) -> Result<()> {
+        ensure_host_device("gemm_into", x.device())?;
+        ensure_host_device("gemm_into", y.device())?;
+        ensure_host_device("gemm_into", out.device())?;
         let dims = validate_gemm_shapes(x, y, out, trans1, trans2)?;
         if self.deterministic {
-            gemm_deterministic_into(x, y, out, trans1, trans2, dims);
+            gemm_deterministic_into(x, y, out, trans1, trans2, dims)
         } else {
-            gemm_faer_into(x, y, out, trans1, trans2, dims);
+            gemm_faer_into(x, y, out, trans1, trans2, dims)
         }
-        Ok(())
     }
 }
 
@@ -2033,6 +2321,7 @@ mod tests {
         let ops: Arc<dyn Ops> = default_cpu_ops();
         assert_eq!(ops.backend_kind(), BackendKind::Cpu);
         assert_eq!(ops.device(), DeviceId::Cpu);
+        assert!(!ops.is_accelerated());
     }
 
     #[test]
@@ -2053,37 +2342,40 @@ mod tests {
 
         let c_fast = fast.gemm(&a, &b, false, false).unwrap();
         let c_det = det.gemm(&a, &b, false, false).unwrap();
-        assert_eq!(c_fast.as_slice(), &[5.5, 0.625, 4.0, 7.0, 2.4375, -3.5625]);
-        assert_eq!(c_det.as_slice(), c_fast.as_slice());
+        assert_eq!(
+            c_fast.as_slice().unwrap(),
+            &[5.5, 0.625, 4.0, 7.0, 2.4375, -3.5625]
+        );
+        assert_eq!(c_det.as_slice().unwrap(), c_fast.as_slice().unwrap());
 
         // trans1 = true: A^T @ A (4x4)
         let ata_fast = fast.gemm(&a, &a, true, false).unwrap();
         let ata_det = det.gemm(&a, &a, true, false).unwrap();
         assert_eq!(ata_fast.shape(), [4, 4]);
-        assert_eq!(ata_fast.as_slice(), ata_det.as_slice());
+        assert_eq!(ata_fast.as_slice().unwrap(), ata_det.as_slice().unwrap());
 
         // trans2 = true: B @ B^T (4x4)
         let bbt_fast = fast.gemm(&b, &b, false, true).unwrap();
         let bbt_det = det.gemm(&b, &b, false, true).unwrap();
         assert_eq!(bbt_fast.shape(), [4, 4]);
-        assert_eq!(bbt_fast.as_slice(), bbt_det.as_slice());
+        assert_eq!(bbt_fast.as_slice().unwrap(), bbt_det.as_slice().unwrap());
 
         // trans1 = true, trans2 = true: B^T @ A^T == (A @ B)^T (2x3)
         let btat_fast = fast.gemm(&b, &a, true, true).unwrap();
         let btat_det = det.gemm(&b, &a, true, true).unwrap();
         assert_eq!(btat_fast.shape(), [2, 3]);
         assert_eq!(
-            btat_fast.as_slice(),
+            btat_fast.as_slice().unwrap(),
             &[5.5, 4.0, 2.4375, 0.625, 7.0, -3.5625]
         );
-        assert_eq!(btat_fast.as_slice(), btat_det.as_slice());
+        assert_eq!(btat_fast.as_slice().unwrap(), btat_det.as_slice().unwrap());
 
         // Zero inner dimension produces zeros; zero outer dimension produces empty matrix.
         let z1 = Floats2d::zeros(2, 0).unwrap();
         let z2 = Floats2d::zeros(0, 3).unwrap();
         let zout = fast.gemm(&z1, &z2, false, false).unwrap();
         assert_eq!(zout.shape(), [2, 3]);
-        assert_eq!(zout.as_slice(), &[0.0; 6]);
+        assert_eq!(zout.as_slice().unwrap(), &[0.0; 6]);
 
         // Shape mismatch rejected with SpacyError::Tensor.
         assert!(matches!(
@@ -2098,7 +2390,7 @@ mod tests {
         let v =
             Floats2d::from_vec(3, 3, vec![3.0, 4.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0, 2.0]).unwrap();
         let norms = ops.row_norms_l2(&v).unwrap();
-        assert_eq!(norms.as_slice(), &[5.0, 0.0, 3.0]);
+        assert_eq!(norms.as_slice().unwrap(), &[5.0, 0.0, 3.0]);
 
         let norm_v = ops.normalize_rows_l2(&v).unwrap();
         assert_eq!(norm_v.row(1), Some(&[0.0, 0.0, 0.0][..]));
@@ -2142,6 +2434,93 @@ mod tests {
 
         for h in handles {
             assert_eq!(h.join().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn tier1_accelerator_selection_defaults_and_host_transfers() {
+        // DD:DQ-173 — Tier 1 unit checks for feature-independent detection, fallback, and transfers.
+        let cpu = require_cpu();
+        assert_eq!(cpu.backend_kind(), BackendKind::Cpu);
+        assert_eq!(cpu.device(), DeviceId::Cpu);
+        assert!(!cpu.is_accelerated());
+
+        let m2 = Floats2d::from_vec(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let v1 = Floats1d::from_vec(vec![5.0, 6.0]);
+        assert!(m2.is_host());
+        assert!(v1.is_host());
+        assert_eq!(cpu.to_device_f32(&m2).unwrap(), m2);
+        assert_eq!(cpu.to_host_f32(&m2).unwrap(), m2);
+        assert_eq!(cpu.to_device_f32_1d(&v1).unwrap(), v1);
+        assert_eq!(cpu.to_host_f32_1d(&v1).unwrap(), v1);
+
+        #[cfg(not(feature = "cuda"))]
+        {
+            assert!(!is_cuda_available());
+            assert_eq!(cuda_device_count(), 0);
+            let err = create_cuda_ops(0).err().unwrap();
+            assert!(matches!(err, SpacyError::Tensor(_)));
+            assert!(err.to_string().contains("cuda"));
+        }
+
+        #[cfg(not(feature = "apple-accelerate"))]
+        {
+            assert!(!is_apple_accelerate_available());
+            let err = create_apple_ops().err().unwrap();
+            assert!(matches!(err, SpacyError::Tensor(_)));
+            assert!(err.to_string().contains("apple-accelerate"));
+        }
+
+        #[cfg(not(any(feature = "cuda", feature = "apple-accelerate")))]
+        {
+            assert!(!is_gpu_available());
+            let req_err = require_gpu(0).err().unwrap();
+            assert!(matches!(req_err, SpacyError::Tensor(_)));
+            assert!(req_err.to_string().contains("feature"));
+
+            let pref = prefer_gpu(0);
+            assert_eq!(pref.backend_kind(), BackendKind::Cpu);
+            assert_eq!(pref.device(), DeviceId::Cpu);
+            assert!(!pref.is_accelerated());
+        }
+
+        #[cfg(all(feature = "cuda", not(feature = "apple-accelerate")))]
+        if !is_cuda_available() {
+            assert!(!is_gpu_available());
+            let err = require_gpu(0).err().unwrap();
+            assert!(matches!(err, SpacyError::Tensor(_)));
+            assert!(err.to_string().contains("CUDA"));
+            let pref = prefer_gpu(0);
+            assert_eq!(pref.backend_kind(), BackendKind::Cpu);
+        }
+
+        #[cfg(all(
+            feature = "apple-accelerate",
+            not(feature = "cuda"),
+            not(target_os = "macos")
+        ))]
+        {
+            assert!(!is_gpu_available());
+            let err = require_gpu(0).err().unwrap();
+            assert!(matches!(err, SpacyError::Tensor(_)));
+            assert!(err.to_string().contains("macOS"));
+            let pref = prefer_gpu(0);
+            assert_eq!(pref.backend_kind(), BackendKind::Cpu);
+        }
+
+        #[cfg(all(
+            feature = "cuda",
+            feature = "apple-accelerate",
+            not(target_os = "macos")
+        ))]
+        if !is_cuda_available() {
+            assert!(!is_gpu_available());
+            let err = require_gpu(0).err().unwrap();
+            assert!(matches!(err, SpacyError::Tensor(_)));
+            assert!(err.to_string().contains("CUDA"));
+            assert!(err.to_string().contains("Apple Accelerate"));
+            let pref = prefer_gpu(0);
+            assert_eq!(pref.backend_kind(), BackendKind::Cpu);
         }
     }
 }
