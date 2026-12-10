@@ -387,6 +387,10 @@ impl TrainablePipe for SpanCategorizer {
         self.core.ops()
     }
 
+    fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.core.set_ops(ops);
+    }
+
     fn add_label(&mut self, label: &str) -> Result<usize> {
         validate_non_empty_label(label)?;
         if self.labels.iter().any(|existing| existing == label) {

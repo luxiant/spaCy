@@ -1129,6 +1129,142 @@
       "basis": "ml-2 STOP-0 단계에서 ../spacy-original/ 6개 영역 원본 파일 및 현행 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 7건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 F-2 무신규외부의존성·안전성 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "ml-2 (2026-12-10)",
       "status": "active"
+    },
+    {
+      "id": "DQ-142",
+      "title": "spacy_ml::parser_internals 6개 하위 모듈 배치 및 소유형 StateClass·Doc 지연 반영 계약",
+      "statement": "crates/spacy-ml/src/parser_internals/ 아래에 6개 하위 모듈(mod.rs, stateclass.rs, transition_system.rs, arc_eager.rs, ner.rs, beam.rs)을 배치한다. StateClass는 #![deny(unsafe_code)]와 DQ-9 소유권 모델에 따라 Doc에 대한 원시 포인터나 라이프타임 대여를 배제하고 문서 길이, 버퍼 커서, 스택, 그리고 토큰별 평면 작업 배열을 Vec::with_capacity로 직접 소유한다. StateClass::from_doc(doc: &Doc) 시점에 초기 문서 길이와 사전 설정된 어노테이션(sent_start, ents)만 읽기 전용으로 복사하며, 전이 종료 후에만 TransitionSystem::set_annotations(&self, state: &StateClass, doc: &mut Doc) -> Result<()>가 Doc의 검증된 공개 API를 통해 결과를 일괄 반영한다.",
+      "basis": "BeamSearch의 후보 상태 분기(Clone)와 멀티스레드 공유 추론(&self, Send + Sync)에서 라이프타임 충돌과 원시 포인터 의존을 원천 배제하고, 중간 전이 실패 시 원본 Doc이 부분 오염되는 위험을 차단하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-143",
+      "title": "객체 안전 TransitionSystem 트레이트, ArcEager·BiluoPushDown, moves 원본 직렬화, 및 7계층 오라클 분리 계약",
+      "statement": "spacy_ml::parser_internals::transition_system에 객체 안전 트레이트 pub trait TransitionSystem: Send + Sync(name, n_moves, n_features, move_names, labels, add_action, init_state, set_valid, transition, extract_features, set_annotations, to_bytes, from_bytes)를 정의한다. 의존 구문 파싱용 ArcEager(SHIFT, REDUCE, LEFT, RIGHT, BREAK, 사전 설정 sent_start 경계 존중, finalize_state, DQ-57 정합 반영)와 개체명 인식용 BiluoPushDown(MISSING, BEGIN, IN, LAST, UNIT, OUT, 사전 설정 ents 보존 및 DQ-46·DQ-57 Doc::set_ents 엄격 검증 충족)을 구현한다. 무효 액션 강제 적용은 명시적 오류로 거부하고, to_bytes와 from_bytes는 원본 moves 와이어 포맷과 1:1 호환되도록 구현하며, Example에 의존하는 7계층 학습 오라클 메서드(init_gold_batch, preprocess_gold, get_cost)는 후속 training 아크로 분리 유지한다.",
+      "basis": "TransitionBasedParser 공통 기반이 DependencyParser와 EntityRecognizer를 단일 인터페이스로 구동하면서 원본 en_core_web_sm/md/lg의 moves 파일을 변환 없이 직접 복원할 수 있게 하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-144",
+      "title": "탐욕 제자리 전이 및 BeamSearch(BeamConfig) 결정론·교착 탈출 계약",
+      "statement": "상태 전이 디코딩의 기본 탐욕 경로(beam_width == 1)는 단일 StateClass를 제자리(&mut StateClass)에서 전이시켜 불필요한 상태 복제를 배제한다. 빔 서치 경로(beam_width > 1, BeamConfig { width, density })는 width == 0이나 비유한·음수 density를 SpacyError::InvalidInput으로 거부하며, 매 스텝 유효 전이를 확장해 누적 점수 내림차순과 결정론적 타이브레이크로 상위 width개 후보를 유지하고 density 임계치 가지치기와 유효 액션 0건 교착 상태의 안전 탈출을 보장한다.",
+      "basis": "기본 탐욕 추론의 힙 할당을 최소화하면서 빔 서치 추론에서도 멀티스레드 환경과 반복 실행 간 완전한 결정론을 유지하고 무한 루프를 차단하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-145",
+      "title": "O-3 외부 아레나 할당기 최종 판정을 위한 무의존성 상태 전이 릴리스 벤치마크 기준",
+      "statement": "이연 항목 O-3(외부 아레나 할당기 도입 여부)을 최종 판정하기 위해 신규 외부 크레이트를 추가하지 않고 crates/spacy-ml/tests/bench_o3_parser.rs에 std::time::Instant 기반 #[ignore] 릴리스 벤치마크 3종(20토큰 문서 10,000건 탐욕 전이 처리량, 500토큰 문서 200건 장문 전이 및 특징 추출, 20토큰 문서 1,000건 BeamSearch 복제 및 전체 신경망 파서 추론 시간 대비 비중)을 구현한다. 탐욕 순수 상태 전이 처리량이 초당 100만 토큰 이상이고 전체 신경망 파서 추론 시간 대비 상태 전이 힙 할당·복제 비중이 5% 미만이면 외부 아레나 할당기를 도입하지 않고 O-3를 닫힘 상태로 종결(실측 수치를 reason에 영구 기록)하며, 주요 병목(15% 이상 등)이 실측되면 STOP-2 보고에서 발화 여부를 별도 판정한다.",
+      "basis": "DQ-56의 무의존성 정량 실측 원칙을 상태 전이 파서 경로까지 확장하여, 추측이 아닌 실측 데이터에 근거해 O-3의 최종 처분을 확정하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-146",
+      "title": "원본 Thinc Model 트리 호환 상태 전이 아키텍처(spacy.TransitionBasedParser.v1/.v2) 및 ParserStepModel 계약",
+      "statement": "spacy_ml::models::parser에 원본 Thinc Model 트리 및 refs(\"tok2vec\", \"lower\", 선택적 \"upper\")와 1:1 호환되는 상태 전이 신경망 아키텍처(spacy.TransitionBasedParser.v1/.v2)와 2단계 실행 구조(precompute_hiddens 배치 사전 계산 및 스텝 스코어링 ParserStepModel)를 구현한다. ParserStepModel은 추론 경로(&self, 무락 Send + Sync)에서 사전 계산된 hiddens와 특징 인덱스 행렬(빈 슬롯 센티널 -1)로 액션 점수를 산출하고, 학습 경로(begin_update에서 finish_steps)에서 스텝별 기울기를 d_hiddens에 누적하여 lower와 tok2vec으로 역전파한다. 원본 en_core_web_sm/md/lg의 parser/model과 ner/model을 변환 없이 직접 복원하며 형상·구조 불일치는 명시적 SpacyError로 거부한다.",
+      "basis": "문서당 1회 사전 계산으로 상태 전이 디코딩 효율을 확보하고, 원본 사전학습 가중치와의 1:1 호환성(F-1) 및 무락 멀티스레드 추론·역전파 분리 계약(DQ-127, DQ-134)을 동시에 충족하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-147",
+      "title": "spacy_tensor::ops::Ops 상태 전이 스텝 핵심 커널군 기본 구현 기반 점진 확장 계약",
+      "statement": "DQ-116과 DQ-126의 점진 확장 계약에 따라 spacy_tensor::ops::Ops 트레이트에 상태 전이 스텝 루프가 호출하는 핵심 커널군(sum_state_features, backprop_sum_state_features, 유효 마스크 기반 arg_max_if_true, 및 STOP-0 원본 실측 필수 보조 커널)을 순수 안전 Rust CPU 기본 구현을 갖춘 메서드로 추가한다. 신규 외부 크레이트 0건과 #![deny(unsafe_code)] 규율을 유지하며, CpuOps::new()와 CpuOps::deterministic() 양쪽 모두 spacy_tensor::parity 교차 검증을 통과하도록 강제한다.",
+      "basis": "상태 전이 스텝 연산을 백엔드 독립적 Ops 추상화 아래에 통합하여 후속 ml-4의 선택적 가속 백엔드가 일관된 계약으로 커널을 대체할 수 있게 하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-148",
+      "title": "spacy_ml::models::entity_linker 아키텍처(spacy.EntityLinker.v1/.v2) 무락 순전파·역전파 계약",
+      "statement": "spacy_ml::models::entity_linker에 EntityLinker 신경망 아키텍처(spacy.EntityLinker.v1/.v2)를 구현한다. Tok2VecListener와 직접 내장 tok2vec 양쪽 구성을 모두 수용하며, 문맥 인코더 및 후보 특징 결합 스코어러의 무락 순전파(&self)와 역전파(begin_update) 계약을 DQ-127 규약에 맞추어 제공한다.",
+      "basis": "EntityLinker 파이프라인이 기존 문맥 인코더 및 지식 베이스 엔티티 벡터와 일관된 Thinc Model 계약 위에서 추론과 후속 학습 역전파를 수행할 수 있게 하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-149",
+      "title": "상태 전이·엔티티 링킹 @architectures 등록 확장 및 gradcheck·다중 케이스 골든 수치 검증 계약",
+      "statement": "전역 가변 싱글턴을 배제하고 spacy_ml::models::register_builtin_ml_registries(&mut RegistryHub)에 spacy.TransitionBasedParser.v1/.v2, spacy.EntityLinker.v1/.v2, 및 필수 보조 레이어(PrecomputableAffine 등)를 추가 등록하며, 미등록 이름·필수 키 누락·비정상 하이퍼파라미터는 SpacyError::Registry 또는 SpacyError::Config로 즉시 거부한다. 신규 Ops 커널, ParserStepModel, 그리고 EntityLinker 모델 전부에 대해 중심 유한 차분 gradcheck와 로컬 python3·numpy·msgpack·원본 수식 기반 다중 케이스 오프라인 골든 픽스처 spacy_tensor::parity 검증을 의무화한다.",
+      "basis": "상태 전이 파서의 연쇄 수치 오차 위험과 역전파 결함을 오프라인 CI 단계에서 정량 검출하고 config.cfg 기반 상향식 조립 정합성을 보장하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-150",
+      "title": "TransitionParserCore<T> 제네릭 합성 기반, 동시성 분리, 및 4종 exclude 직렬화 계약",
+      "statement": "spacy_ml::pipeline::transition_parser에 제네릭 합성 기반 구조체 TransitionParserCore<T: TransitionSystem>을 정의하여 core: TrainablePipeCore, moves: T, 디코딩 설정(beam_width 기본 1, beam_density 기본 0.0), 및 원본 호환 설정(min_action_freq, learn_tokens, beam_update_prob, incorrect_spans_key)을 소유한다. 추론 경로(call, pipe_batch, predict, set_annotations)는 &self와 Send + Sync 무락 실행으로, 변경 경로(add_label, set_beam_width, set_beam_density, model_mut, set_ops, from_bytes, from_disk)는 &mut self로 분리한다. 빈 문서는 안전 통과시키고 모델 미초기화·n_moves == 0·출력 차원 불일치는 명시적 오류로 거부하며, DQ-41·DQ-72·DQ-132 규약에 따라 cfg, vocab, model, moves 4종 exclude 기반 직렬화로 원본 디스크 디렉터리 레이아웃과 1:1 호환시킨다.",
+      "basis": "상속이 없는 Rust에서 DependencyParser와 EntityRecognizer의 공통 실행·검증·직렬화 로직을 중복 없이 일관되게 강제하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-151",
+      "title": "DependencyParser(\"parser\", \"beam_parser\") ArcEager 합성 및 구문 트리·사전 문장 경계 보존 계약",
+      "statement": "spacy_ml::pipeline::parser::DependencyParser는 TransitionParserCore<ArcEager>를 합성하여 Pipe와 TrainablePipe를 구현하고, 팩토리 \"parser\"(assigns = [\"token.dep\", \"token.head\", \"token.is_sent_start\", \"doc.sents\"], requires = [], retokenizes = false) 및 빔 변형 \"beam_parser\"로 등록한다. add_label은 빈 문자열을 거부하고 ArcEager 전이군과 cfg를 동기화하며, set_annotations는 Doc::set_head·TokenMut::set_dep·문장 경계 반영을 DQ-57과 정합되게 수행하고 선행 sentencizer나 senter가 지정한 사전 분할 문장 경계를 보존한다.",
+      "basis": "의존 구문 분석 파이프라인을 원본 spaCy의 팩토리·어노테이션·문장 경계 보호 규약(F-1)에 맞추어 안전하게 제공하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-152",
+      "title": "EntityRecognizer(\"ner\", \"beam_ner\") BiluoPushDown 합성 및 개체명 보존·금지 스팬 제약 계약",
+      "statement": "spacy_ml::pipeline::ner::EntityRecognizer는 TransitionParserCore<BiluoPushDown>을 합성하여 Pipe와 TrainablePipe를 구현하고, 팩토리 \"ner\"(assigns = [\"doc.ents\", \"token.ent_iob\", \"token.ent_type\"], requires = [], retokenizes = false) 및 빔 변형 \"beam_ner\"로 등록한다. add_label은 빈 문자열을 거부하고 BiluoPushDown 전이군과 cfg를 동기화하며, set_annotations는 선행 EntityRuler 등이 기록한 doc.ents 보존과 incorrect_spans_key 금지 스팬 제약을 존중하면서 DQ-46·DQ-57의 Doc::set_ents 엄격 검증을 충족한다.",
+      "basis": "신경망 개체명 인식 파이프라인이 선행 규칙 개체명 및 금지 스팬 설정과 충돌 없이 동작하고 겹침·빈 스팬으로 인한 상태 오염을 차단하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-153",
+      "title": "EntityLinker(\"entity_linker\") TrainablePipeCore 합성, KnowledgeBase 소유·동시성 분리, 및 엄격 검증 계약",
+      "statement": "spacy_ml::pipeline::entity_linker::EntityLinker는 TrainablePipeCore를 합성하여 Pipe와 TrainablePipe를 구현하고 팩토리 \"entity_linker\"(assigns = [\"token.ent_kb_id\"], requires = [\"doc.ents\", \"doc.sents\", \"token.ent_iob\", \"token.ent_type\"], retokenizes = false)로 등록한다. 내부에 kb: Option<Box<dyn KnowledgeBase>>(DQ-92·DQ-123), candidate_generator, 및 설정 필드(incl_prior, incl_context, entity_vector_length, n_sents, threshold, labels_discard, use_gold_ents, candidates_batch_size)를 소유하며, 추론 경로는 &self와 Send + Sync 무락 실행으로, 상태·KB 변경 경로는 &mut self로 분리한다. kb 미설정·빈 상태 또는 모델 출력 차원 불일치 시 무음 \"NIL\" 폴백 없이 명시적 SpacyError::Domain 또는 SpacyError::Tensor를 반환하며 7계층 학습·평가 메서드는 후속 training 아크로 분리 유지한다.",
+      "basis": "ml-1에서 실구현한 지식 베이스 엔티티 벡터를 무락 멀티스레드 신경망 파이프라인에 안전하게 연결하고 미초기화 KB로 인한 조용한 오분류를 차단하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-154",
+      "title": "CandidateGenerator 내장·Custom 직렬화 경계 및 EntityLinker 스코어링·NIL·ent_kb_id 반영 계약",
+      "statement": "EntityLinker의 CandidateGenerator는 DQ-64·DQ-104·DQ-136 선례에 따라 직렬화 가능한 내장 변형(KB 기본 get_candidates 및 get_candidates_batch 위임, RegistryHub \"misc\" 해석)과 비직렬화 Custom 클로저 변형으로 모델링하며, Custom 설정 상태에서의 직렬화는 SpacyError::Serialization을 반환한다. labels_discard 제외 개체명 스팬에 대해 incl_prior·incl_context 스코어링과 threshold 비교를 거쳐 최적 엔티티 또는 \"NIL\"을 Vocab::strings에 인터닝해 TokenMut::set_ent_kb_id로 기록하고, incl_context == true에서 문장 경계가 미설정된 문서는 DQ-46 규약에 따라 명시적 오류를 반환한다.",
+      "basis": "직렬화할 수 없는 사용자 정의 후보 생성기가 저장 시 조용히 유실되는 문제를 차단하고, 문장 경계 누락 문서에 대한 무음 폴백 없이 원본과 동등한 엔티티 링킹 어노테이션을 기록하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-155",
+      "title": "EntityLinker 4종 exclude 기반 직렬화(cfg, vocab, model, kb) 및 InMemoryLookupKB 디렉터리 호환 계약",
+      "statement": "EntityLinker의 to_bytes, from_bytes, to_disk, from_disk는 DQ-41·DQ-72·DQ-95·DQ-123·DQ-132 규약에 따라 \"cfg\", \"vocab\", \"model\", \"kb\" 4종 exclude 기반 결정론적 직렬화를 수행한다. 디스크 \"kb\" 항목은 InMemoryLookupKB 디렉터리 레이아웃(contents, strings.json, \"vocab\" 제외 전달)과 호환시키며, 역직렬화 시 self.kb가 None이면 기본 InMemoryLookupKB를 생성해 적재하고 기존 KB가 있으면 새 상태로 교체하되 exclude되지 않은 \"kb\" 누락이나 벡터 차원 불일치는 명시적 SpacyError로 거부한다.",
+      "basis": "지식 베이스와 신경망 모델을 포함한 EntityLinker 전체 상태를 원본 디렉터리 구조와 호환되게 무손실 왕복 복원하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-156",
+      "title": "최상위 spacy::load·load_with_options·LoadOptions 정식 노출 및 결정론적 모델 경로 탐색 계약",
+      "statement": "DQ-83·DQ-110·DQ-140의 미노출 유보 경계를 해제하고 최상위 진입점 load(name_or_path: impl AsRef<Path>) -> Result<Language>, load_with_options(name_or_path: impl AsRef<Path>, options: LoadOptions<'_>) -> Result<Language>, 및 LoadOptions<'a>(vocab, disable, enable, exclude, config_overrides, language_registry, factory_registry, registry_hub, ops, search_paths)를 spacy_ml 및 최상위 spacy 파사드에 정식 노출한다. rej:catalogue-entry-points와 전역 싱글턴 배제 원칙에 따라 모델 경로 탐색은 직접 경로(config.cfg 직접 포함 또는 <dir>/<pkg>-<ver>/config.cfg 중첩 디렉터리) 후 명시적 search_paths와 환경변수 순으로 결정론적 탐색을 수행하며, 경로 탐색 실패 시 E050을, config.cfg 누락 시 E053을 반환한다. spacy_ml::util::load_model과 load_model_from_path를 단일 구현 경로로 통합하고 조립 완료 직후 connect_tok2vec_listeners(&mut nlp)를 자동 수행한다.",
+      "basis": "Python spaCy 사용자의 최상위 spacy.load(...) 진입 경험(F-1)을 정적 링크 중심의 Rust 아키텍처와 전역 상태 배제 규율 안에서 완결하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-157",
+      "title": "spacy_ml 21종 내장 팩토리·RegistryHub 확장 및 최상위 spacy 파사드 통합 재노출 계약",
+      "statement": "spacy_ml::pipeline의 내장 팩토리 레지스트리를 총 21종(기존 16종에 \"parser\", \"beam_parser\", \"ner\", \"beam_ner\", \"entity_linker\" 5종 추가)으로 확장하고, spacy_ml::models의 내장 RegistryHub에 상태 전이·엔티티 링킹 아키텍처(spacy.TransitionBasedParser.v1/.v2, PrecomputableAffine, spacy.EntityLinker.v1/.v2)와 KB 후보 생성기 @misc 함수를 일괄 등록한다. 최상위 파사드 spacy(src/lib.rs)는 load, load_with_options, LoadOptions와 신규 엔진·컴포넌트 기호(DependencyParser, EntityRecognizer, EntityLinker, TransitionSystem, ArcEager, BiluoPushDown, StateClass, BeamConfig, ParserStepModel, CandidateGenerator)를 재노출하되 spacy::prelude 미신설(DQ-110)과 docs/architecture.md의 ml-4 일괄 갱신 경계를 유지한다.",
+      "basis": "사용자가 단일 spacy 크레이트 의존성만으로 규칙·비상태전이·상태전이·엔티티 링킹 전체 파이프라인을 별도 수동 등록 없이 로드하고 제어할 수 있게 하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-158",
+      "title": "ml-3 3층 CPU E2E 패리티 검증 체계(오프라인 합성 6단 파이프라인·실모델 오라클·O-3 벤치마크 및 CI) 계약",
+      "statement": "ml-3의 CPU E2E 패리티와 품질 검증을 3층 구조로 강제한다. 첫째, 상시 오프라인 CI(cargo test --workspace)는 로컬 python3·numpy·msgpack·원본 수식 기반의 커널·ParserStepModel·EntityLinker 다중 케이스 골든 픽스처 대조 및 gradcheck와 함께, 원본 en_core_web_sm 6단 파이프라인 구조(tok2vec, tagger, parser, attribute_ruler, lemmatizer, ner)와 entity_linker를 갖춘 소형 합성 모델 디렉터리의 spacy::load·멀티스레드 결정론·직렬화 왕복을 검증한다. 둘째, 실모델 CPU E2E 오라클 패리티(#[ignore] + SPACY_MODEL_DIR)는 실제 en_core_web_sm/md/lg의 TOK·POS·TAG·MORPH·LEMMA·DEP·HEAD·SENTS·ENT 일치율과 불일치 스텝의 상위 2개 액션 점수 마진을 진단 출력하며 상시 컴파일 검증을 통과한다. 셋째, O-3 릴리스 벤치마크 최종 판정과 cargo xtask ci 5단계(신규 외부 크레이트 0건, #![deny(unsafe_code)], docs/architecture.md 무변경 유지)의 경고·오류 0건 통과를 ml-3 종결 요건으로 삼는다.",
+      "basis": "오프라인 재현 가능 CI(DQ-6)를 유지하면서도 후속 ml-4 하드웨어 가속 백엔드 검증의 객관적 기준선(CPU 오라클)을 확보하기 위함이다.",
+      "source": "ml-3 (2026-12-10)",
+      "status": "active"
     }
   ]
 }

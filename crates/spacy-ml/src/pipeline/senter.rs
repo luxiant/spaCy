@@ -253,6 +253,10 @@ impl TrainablePipe for Senter {
         self.core.ops()
     }
 
+    fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.core.set_ops(ops);
+    }
+
     fn add_label(&mut self, _label: &str) -> Result<usize> {
         Err(SpacyError::domain(
             "E922",

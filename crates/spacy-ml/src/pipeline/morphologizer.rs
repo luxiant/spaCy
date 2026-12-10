@@ -367,6 +367,10 @@ impl TrainablePipe for Morphologizer {
         self.core.ops()
     }
 
+    fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.core.set_ops(ops);
+    }
+
     fn add_label(&mut self, label: &str) -> Result<usize> {
         self.register_label_internal(label)
     }

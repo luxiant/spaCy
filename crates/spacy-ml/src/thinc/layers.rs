@@ -15,8 +15,8 @@ use spacy_core::vectors::VectorsMode;
 use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::hash::hash32;
 use spacy_tensor::{
-    Floats1d, Floats2d, Floats3d, Ints1d, Ints2d, LAYERNORM_DEFAULT_EPS, MISH_DEFAULT_THRESHOLD,
-    NdArray, Ragged,
+    Floats1d, Floats2d, Floats3d, Floats4d, Ints1d, Ints2d, LAYERNORM_DEFAULT_EPS,
+    MISH_DEFAULT_THRESHOLD, NdArray, Ragged,
 };
 
 use crate::thinc::combinators::{
@@ -49,6 +49,10 @@ fn param_1d(model: &Model, name: &str) -> Result<Floats1d> {
 
 fn param_3d(model: &Model, name: &str) -> Result<Floats3d> {
     Floats3d::try_from(model.get_param(name)?.clone())
+}
+
+fn param_4d(model: &Model, name: &str) -> Result<Floats4d> {
+    Floats4d::try_from(model.get_param(name)?.clone())
 }
 
 // -----------------------------------------------------------------------------
@@ -2211,4 +2215,199 @@ pub fn resize_layer_output(layer: &mut Model, new_n_o: usize, fill_b: f32) -> Re
         layer.set_param("b", Some(NdArray::from(Floats1d::from_vec(new_b))));
     }
     Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// PrecomputableAffine (`spacy.PrecomputableAffine.v1`, DQ-147)
+// -----------------------------------------------------------------------------
+
+// DD:DQ-147 — Implement PrecomputableAffine layer with W[nF,nO,nP,nI], b[nO,nP], pad[1,nF,nO,nP] and full backpropagation.
+
+#[derive(Debug)]
+struct PrecomputableAffineOp;
+
+impl LayerOp for PrecomputableAffineOp {
+    fn forward(
+        &self,
+        model: &Model,
+        input: ThincValue,
+        ctx: &ModelContext<'_>,
+    ) -> Result<ThincValue> {
+        let x = input.into_floats2d()?;
+        let w = param_4d(model, "W")?;
+        let pad = param_4d(model, "pad")?;
+        let [n_f, n_o, n_p, n_i] = w.shape();
+        if x.ncols() != n_i {
+            return Err(SpacyError::Tensor(format!(
+                "precomputable_affine input width {} != W nI {n_i}",
+                x.ncols()
+            )));
+        }
+        let flat_out = n_f
+            .checked_mul(n_o)
+            .and_then(|v| v.checked_mul(n_p))
+            .ok_or_else(|| {
+                SpacyError::Tensor(String::from(
+                    "precomputable_affine output dimension overflow",
+                ))
+            })?;
+        if pad.size() != flat_out {
+            return Err(SpacyError::Tensor(format!(
+                "precomputable_affine pad size {} != nF*nO*nP ({flat_out})",
+                pad.size()
+            )));
+        }
+
+        let n_tokens = x.nrows();
+        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice().to_vec())?;
+        let mut out_data = Vec::with_capacity((n_tokens + 1) * flat_out);
+        out_data.extend_from_slice(pad.as_slice());
+        if n_tokens > 0 {
+            let proj = ctx.ops.gemm(&x, &w_2d, false, true)?;
+            out_data.extend_from_slice(proj.as_slice());
+        }
+        Ok(ThincValue::Floats2d(Floats2d::from_vec(
+            n_tokens + 1,
+            flat_out,
+            out_data,
+        )?))
+    }
+
+    fn begin_update(
+        &self,
+        model: &Model,
+        input: ThincValue,
+        ctx: &ModelContext<'_>,
+    ) -> Result<(ThincValue, Backprop)> {
+        let x = input.into_floats2d()?;
+        let w = param_4d(model, "W")?;
+        let pad = param_4d(model, "pad")?;
+        let [n_f, n_o, n_p, n_i] = w.shape();
+        if x.ncols() != n_i {
+            return Err(SpacyError::Tensor(format!(
+                "precomputable_affine input width {} != W nI {n_i}",
+                x.ncols()
+            )));
+        }
+        let flat_out = n_f
+            .checked_mul(n_o)
+            .and_then(|v| v.checked_mul(n_p))
+            .ok_or_else(|| {
+                SpacyError::Tensor(String::from(
+                    "precomputable_affine output dimension overflow",
+                ))
+            })?;
+        if pad.size() != flat_out {
+            return Err(SpacyError::Tensor(format!(
+                "precomputable_affine pad size {} != nF*nO*nP ({flat_out})",
+                pad.size()
+            )));
+        }
+
+        let n_tokens = x.nrows();
+        let w_2d = Floats2d::from_vec(flat_out, n_i, w.as_slice().to_vec())?;
+        let mut out_data = Vec::with_capacity((n_tokens + 1) * flat_out);
+        out_data.extend_from_slice(pad.as_slice());
+        if n_tokens > 0 {
+            let proj = ctx.ops.gemm(&x, &w_2d, false, true)?;
+            out_data.extend_from_slice(proj.as_slice());
+        }
+        let yf = Floats2d::from_vec(n_tokens + 1, flat_out, out_data)?;
+
+        let bp = Backprop::new(move |d_y, model, ops| {
+            let dy = d_y.into_floats2d()?;
+            if dy.nrows() != n_tokens + 1 || dy.ncols() != flat_out {
+                return Err(SpacyError::Tensor(format!(
+                    "precomputable_affine backprop shape {:?} != expected ({}, {flat_out})",
+                    dy.shape(),
+                    n_tokens + 1
+                )));
+            }
+            let dy_slice = dy.as_slice();
+            let d_pad = Floats4d::from_vec(1, n_f, n_o, n_p, dy_slice[..flat_out].to_vec())?;
+            model.inc_grad("pad", NdArray::from(d_pad))?;
+
+            let d_x = if n_tokens > 0 {
+                let dy_toks =
+                    Floats2d::from_vec(n_tokens, flat_out, dy_slice[flat_out..].to_vec())?;
+                let d_w_2d = ops.gemm(&dy_toks, &x, true, false)?;
+                let d_w = Floats4d::from_vec(n_f, n_o, n_p, n_i, d_w_2d.into_vec())?;
+                model.inc_grad("W", NdArray::from(d_w))?;
+                ops.gemm(&dy_toks, &w_2d, false, false)?
+            } else {
+                let zero_w = Floats4d::zeros(n_f, n_o, n_p, n_i)?;
+                model.inc_grad("W", NdArray::from(zero_w))?;
+                Floats2d::zeros(0, n_i)?
+            };
+            Ok(ThincValue::Floats2d(d_x))
+        });
+        Ok((ThincValue::Floats2d(yf), bp))
+    }
+
+    fn init(
+        &self,
+        model: &mut Model,
+        x: Option<&ThincValue>,
+        _y: Option<&ThincValue>,
+        _ctx: &ModelContext<'_>,
+        rng: &mut Rng,
+    ) -> Result<()> {
+        if let Some(xv) = x
+            && let Some(w) = infer_width(xv)
+            && model.maybe_get_dim("nI").is_none()
+        {
+            model.set_dim("nI", w, false)?;
+        }
+        let n_o = model.get_dim("nO")?;
+        let n_i = model.get_dim("nI")?;
+        let n_f = model.get_dim("nF")?;
+        let n_p = model.get_dim("nP")?;
+
+        if !model.has_param("W") {
+            let flat_out = n_f
+                .checked_mul(n_o)
+                .and_then(|v| v.checked_mul(n_p))
+                .ok_or_else(|| {
+                    SpacyError::Tensor(String::from("precomputable_affine dimension overflow"))
+                })?;
+            let w_2d = Initializer::GlorotUniform.init_2d(flat_out, n_i, rng)?;
+            let w_4d = Floats4d::from_vec(n_f, n_o, n_p, n_i, w_2d.into_vec())?;
+            model.set_param("W", Some(NdArray::from(w_4d)));
+        }
+        if !model.has_param("b") {
+            model.set_param("b", Some(NdArray::from(Floats2d::zeros(n_o, n_p)?)));
+        }
+        if !model.has_param("pad") {
+            model.set_param(
+                "pad",
+                Some(NdArray::from(Floats4d::zeros(1, n_f, n_o, n_p)?)),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Precomputable affine projection layer matching `spacy.PrecomputableAffine.v1` (`DQ-147`).
+///
+/// Stores `W: Floats4d[nF, nO, nP, nI]`, `b: Floats2d[nO, nP]`, and `pad: Floats4d[1, nF, nO, nP]`.
+/// Forward computes `[pad; X @ W_2d^T]` of shape `(n_tokens + 1, nF * nO * nP)` for
+/// zero-copy state-feature gathering inside [`crate::models::parser::ParserStepModel`].
+#[must_use]
+pub fn precomputable_affine(
+    n_o: Option<usize>,
+    n_i: Option<usize>,
+    n_f: Option<usize>,
+    n_p: Option<usize>,
+) -> Model {
+    let mut m = Model::new("precomputable_affine", Arc::new(PrecomputableAffineOp));
+    m.register_dim("nO", n_o);
+    m.register_dim("nI", n_i);
+    m.register_dim("nF", n_f);
+    m.register_dim("nP", n_p);
+    m.register_param("W", None);
+    m.register_param("b", None);
+    m.register_param("pad", None);
+    m.attrs
+        .insert(String::from("dropout_rate"), ExtValue::Float(0.0));
+    m
 }

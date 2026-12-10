@@ -14,6 +14,7 @@ use crate::array::{Array2d, DeviceId, Floats1d, Floats2d, Floats3d, Ints1d, Ints
 // DD:DQ-116 — Define object-safe Send+Sync Ops trait with explicit injection and no global mutable singleton.
 // DD:DQ-117 — Isolate faer behind CpuOps::new() and provide fixed-order CpuOps::deterministic().
 // DD:DQ-126 — Extend Ops incrementally with pure safe Rust default CPU neural network kernels.
+// DD:DQ-147 — Extend Ops incrementally with state-transition step kernels (sum_state_features, backprop_sum_state_features, arg_max_if_true).
 // DD:DQ-3 — Hide faer types and APIs completely behind crate-owned signatures.
 
 /// Default Mish numerical stability threshold matching Thinc's `Ops.mish` (`20.0`).
@@ -1588,6 +1589,194 @@ pub trait Ops: Send + Sync {
                 })
             })
             .collect()
+    }
+
+    // -------------------------------------------------------------------------
+    // ml-3 transition-parser step kernels with pure safe Rust CPU defaults (DQ-147)
+    // -------------------------------------------------------------------------
+
+    /// Gather and sum precomputed per-token feature vectors for each parser state (`DQ-147`).
+    ///
+    /// - `cached` has shape `(n_tokens + 1, n_feats * out_width)`: row `0` stores the learned
+    ///   padding vector for missing slots (`token_id < 0`), and row `1 + tid` stores token `tid`.
+    /// - `token_ids` has shape `(n_states, n_feats)`.
+    /// - Returns a `(n_states, out_width)` matrix where each row sums the `n_feats` selected slices.
+    fn sum_state_features(
+        &self,
+        cached: &Floats2d,
+        token_ids: &Ints2d,
+        n_feats: usize,
+        out_width: usize,
+    ) -> Result<Floats2d> {
+        if cached.nrows() == 0 {
+            return Err(SpacyError::Tensor(String::from(
+                "sum_state_features requires cached to have at least 1 row (padding row 0)",
+            )));
+        }
+        let expected_cols = n_feats.checked_mul(out_width).ok_or_else(|| {
+            SpacyError::Tensor(String::from("sum_state_features dimension overflow"))
+        })?;
+        if cached.ncols() != expected_cols {
+            return Err(SpacyError::Tensor(format!(
+                "sum_state_features cached ncols {} does not match n_feats * out_width ({n_feats} * {out_width} = {expected_cols})",
+                cached.ncols()
+            )));
+        }
+        if token_ids.ncols() != n_feats {
+            return Err(SpacyError::Tensor(format!(
+                "sum_state_features token_ids ncols {} does not match n_feats {n_feats}",
+                token_ids.ncols()
+            )));
+        }
+
+        let n_tokens = cached.nrows() - 1;
+        let n_states = token_ids.nrows();
+        let mut out = Floats2d::zeros(n_states, out_width)?;
+        if n_states == 0 || n_feats == 0 || out_width == 0 {
+            return Ok(out);
+        }
+
+        let cached_slice = cached.as_slice();
+        let ids_slice = token_ids.as_slice();
+        let out_slice = out.as_mut_slice();
+
+        for b in 0..n_states {
+            let id_row = &ids_slice[b * n_feats..(b + 1) * n_feats];
+            let dst = &mut out_slice[b * out_width..(b + 1) * out_width];
+            for (f, &tid) in id_row.iter().enumerate() {
+                let cache_row = if tid < 0 {
+                    0usize
+                } else {
+                    let t_idx = tid as usize;
+                    if t_idx >= n_tokens {
+                        return Err(SpacyError::Tensor(format!(
+                            "sum_state_features token id {t_idx} out of bounds for {n_tokens} tokens"
+                        )));
+                    }
+                    1 + t_idx
+                };
+                let src_start = cache_row * expected_cols + f * out_width;
+                let src = &cached_slice[src_start..src_start + out_width];
+                for (d, &s) in dst.iter_mut().zip(src.iter()) {
+                    *d += s;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Backward pass for [`Ops::sum_state_features`], accumulating gradients into
+    /// `(n_tokens + 1, n_feats * out_width)` where row `0` receives missing-slot (`< 0`) gradients (`DQ-147`).
+    fn backprop_sum_state_features(
+        &self,
+        d_out: &Floats2d,
+        token_ids: &Ints2d,
+        n_tokens: usize,
+        n_feats: usize,
+    ) -> Result<Floats2d> {
+        if d_out.nrows() != token_ids.nrows() {
+            return Err(SpacyError::Tensor(format!(
+                "backprop_sum_state_features state count mismatch: d_out rows {} vs token_ids rows {}",
+                d_out.nrows(),
+                token_ids.nrows()
+            )));
+        }
+        if token_ids.ncols() != n_feats {
+            return Err(SpacyError::Tensor(format!(
+                "backprop_sum_state_features token_ids ncols {} does not match n_feats {n_feats}",
+                token_ids.ncols()
+            )));
+        }
+
+        let out_width = d_out.ncols();
+        let cached_cols = n_feats.checked_mul(out_width).ok_or_else(|| {
+            SpacyError::Tensor(String::from(
+                "backprop_sum_state_features dimension overflow",
+            ))
+        })?;
+        let cached_rows = n_tokens.checked_add(1).ok_or_else(|| {
+            SpacyError::Tensor(String::from(
+                "backprop_sum_state_features row count overflow",
+            ))
+        })?;
+        let mut d_cached = Floats2d::zeros(cached_rows, cached_cols)?;
+        let n_states = d_out.nrows();
+        if n_states == 0 || n_feats == 0 || out_width == 0 {
+            return Ok(d_cached);
+        }
+
+        let d_out_slice = d_out.as_slice();
+        let ids_slice = token_ids.as_slice();
+        let d_cached_slice = d_cached.as_mut_slice();
+
+        for b in 0..n_states {
+            let id_row = &ids_slice[b * n_feats..(b + 1) * n_feats];
+            let src = &d_out_slice[b * out_width..(b + 1) * out_width];
+            for (f, &tid) in id_row.iter().enumerate() {
+                let cache_row = if tid < 0 {
+                    0usize
+                } else {
+                    let t_idx = tid as usize;
+                    if t_idx >= n_tokens {
+                        return Err(SpacyError::Tensor(format!(
+                            "backprop_sum_state_features token id {t_idx} out of bounds for {n_tokens} tokens"
+                        )));
+                    }
+                    1 + t_idx
+                };
+                let dst_start = cache_row * cached_cols + f * out_width;
+                let dst = &mut d_cached_slice[dst_start..dst_start + out_width];
+                for (d, &s) in dst.iter_mut().zip(src.iter()) {
+                    *d += s;
+                }
+            }
+        }
+        Ok(d_cached)
+    }
+
+    /// Select the highest-scoring valid action index per row using strict `>` comparison
+    /// (smallest index wins ties; returns `None` when no action is valid) (`DQ-147`).
+    fn arg_max_if_true(
+        &self,
+        scores: &Floats2d,
+        is_valid: &[Vec<bool>],
+    ) -> Result<Vec<Option<usize>>> {
+        let nrows = scores.nrows();
+        let ncols = scores.ncols();
+        if is_valid.len() != nrows {
+            return Err(SpacyError::Tensor(format!(
+                "arg_max_if_true row mismatch: scores has {nrows} rows, is_valid has {} rows",
+                is_valid.len()
+            )));
+        }
+
+        let mut out = Vec::with_capacity(nrows);
+        for (r, mask) in is_valid.iter().enumerate() {
+            if mask.len() != ncols {
+                return Err(SpacyError::Tensor(format!(
+                    "arg_max_if_true column mismatch at row {r}: scores has {ncols} cols, mask has {} cols",
+                    mask.len()
+                )));
+            }
+            let row = scores
+                .row(r)
+                .ok_or_else(|| SpacyError::Internal(String::from("row index out of bounds")))?;
+            let mut best_idx: Option<usize> = None;
+            let mut best_score = f32::NEG_INFINITY;
+            for (c, (&score, &valid)) in row.iter().zip(mask.iter()).enumerate() {
+                if score.is_nan() {
+                    return Err(SpacyError::Tensor(format!(
+                        "arg_max_if_true encountered NaN at row {r}, col {c}"
+                    )));
+                }
+                if valid && (best_idx.is_none() || score > best_score) {
+                    best_score = score;
+                    best_idx = Some(c);
+                }
+            }
+            out.push(best_idx);
+        }
+        Ok(out)
     }
 }
 

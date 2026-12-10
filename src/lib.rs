@@ -18,7 +18,9 @@
 // DD:DQ-96 — Switch spacy::util facade source to spacy_rules::util preserving spacy_language::util and spacy_core::util compatibility.
 // DD:DQ-110 — Unify spacy facade pipeline, lang, lookups, util, and top-level assembly entry points onto spacy-rules while keeping spacy::load omitted.
 // DD:DQ-112 — Re-export spacy_tensor as spacy::tensor and core tensor/vector convenience symbols through the top-level facade.
-// DD:DQ-140 — Unify spacy facade pipeline, util, and top-level assembly entry points onto spacy-ml, re-export spacy::thinc and spacy::ml, and keep spacy::load omitted.
+// DD:DQ-140 — Unify spacy facade pipeline, util, and top-level assembly entry points onto spacy-ml and re-export spacy::thinc and spacy::ml.
+// DD:DQ-156 — Expose top-level spacy::load, spacy::load_with_options, and LoadOptions.
+// DD:DQ-157 — Re-export transition parser, NER, EntityLinker, parser_internals, and 21-factory surface without introducing spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -47,14 +49,20 @@ pub use spacy_language::{
 };
 pub use spacy_ml::models as ml;
 pub use spacy_ml::{
-    Backprop, CustomSuggesterFn, DEFAULT_GRADCHECK_EPS, DEFAULT_GRADCHECK_TOL, DEFAULT_SPANCAT_KEY,
-    EditNode, EditTree, EditTreeLemmatizer, EditTrees, GradCheckReport, Initializer, LayerOp,
-    ListenerCache, ListenerChannel, Model, ModelContext, Morphologizer, NULL_TREE_ID, Rng,
-    SENTER_LABELS, Senter, SpanCategorizer, SpanSuggester, Tagger, TextCategorizer, ThincValue,
-    Tok2Vec, TrainablePipe, TrainablePipeCore, blank, blank_with_options, builtin_factory_registry,
+    ArcEager, ArcRecord, Backprop, BeamCandidate, BeamConfig, BeamState, BiluoPushDown,
+    CandidateGenerator, CustomCandidateBatchFn, CustomCandidateFn, CustomSuggesterFn,
+    DEFAULT_GRADCHECK_EPS, DEFAULT_GRADCHECK_TOL, DEFAULT_SPANCAT_KEY, DependencyParser,
+    ENTITY_LINKER_NIL, EditNode, EditTree, EditTreeLemmatizer, EditTrees, EntityLinker,
+    EntityLinkerOptions, EntityRecognizer, ForbiddenSpan, GradCheckReport, Initializer, KbFactory,
+    LayerOp, ListenerCache, ListenerChannel, LoadOptions, Model, ModelContext, Morphologizer,
+    MovesCfg, NULL_TREE_ID, ParserStepModel, ParserStepTrainer, Rng, SENTER_LABELS, Senter,
+    SpanCategorizer, SpanSuggester, StateClass, StateSpan, Tagger, TextCategorizer, ThincValue,
+    Tok2Vec, TokenSnapshot, TrainablePipe, TrainablePipeCore, Transition, TransitionParserCore,
+    TransitionParserOptions, TransitionSystem, blank, blank_with_options, builtin_factory_registry,
     builtin_registry_hub, check_model_grads, check_softmax_ce_grads, connect_tok2vec_listeners,
-    from_config, from_config_with_options, load_from_disk, load_from_disk_with_options, pipeline,
-    register_builtin_factories, register_builtin_ml_registries, thinc, util,
+    from_config, from_config_with_options, load, load_from_disk, load_from_disk_with_options,
+    load_with_options, parser_internals, pipeline, register_builtin_factories,
+    register_builtin_ml_registries, thinc, util,
 };
 pub use spacy_rules::{
     AttrMatcher, AttributeRuler, AttributeRulerRule, Candidate, CompareOp, CompiledRegex,
@@ -1454,7 +1462,7 @@ shape = [4, 3]
     fn e2e_ml_2_facade_thinc_ml_16_factories_and_neural_pipeline() {
         // Verify top-level spacy::pipeline, spacy::thinc, spacy::ml, and 16 built-in factories.
         let factories = builtin_factory_registry().unwrap();
-        assert_eq!(factories.factory_names().len(), 16);
+        assert_eq!(factories.factory_names().len(), 21);
         let hub = builtin_registry_hub().unwrap();
         assert!(hub.contains("architectures", "spacy.HashEmbedCNN.v2"));
         assert!(hub.contains("architectures", "spacy.Tagger.v2"));
@@ -1578,5 +1586,153 @@ length = 64
 
         // Verify ml re-export helper works
         let _ = ml::build_tagger_model;
+    }
+
+    #[test]
+    fn facade_end_to_end_ml3_spacy_load_parser_ner_and_entity_linker() {
+        use std::sync::Arc;
+
+        // Verify top-level spacy::load("blank:en") and 21 built-in factories
+        let reg = builtin_factory_registry().unwrap();
+        assert_eq!(reg.factory_names().len(), 21);
+        let blank_nlp = load("blank:en").unwrap();
+        assert_eq!(blank_nlp.lang(), "en");
+
+        // Verify new symbols are re-exported at top-level spacy::*
+        let beam_cfg = BeamConfig::new(4, 0.01).unwrap();
+        assert_eq!(beam_cfg.width, 4);
+        let _cand = CandidateGenerator::Default;
+        let _st = StateClass::from_doc(&blank_nlp.call("hello").unwrap());
+        let _ae = ArcEager::new(Arc::clone(blank_nlp.vocab().strings())).unwrap();
+        let _bp = BiluoPushDown::new(Arc::clone(blank_nlp.vocab().strings()));
+
+        // Assemble tok2vec + parser + ner + entity_linker, save, and reload via spacy::load_with_options
+        let cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "en"
+pipeline = ["tok2vec", "parser", "ner", "entity_linker"]
+
+[components]
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+pretrained_vectors = false
+width = 8
+depth = 1
+embed_size = 32
+window_size = 1
+maxout_pieces = 2
+subword_features = false
+
+[components.parser]
+factory = "parser"
+
+[components.parser.model]
+@architectures = "spacy.TransitionBasedParser.v2"
+state_type = "parser"
+hidden_width = 8
+maxout_pieces = 2
+use_upper = true
+
+[components.parser.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+
+[components.ner]
+factory = "ner"
+
+[components.ner.model]
+@architectures = "spacy.TransitionBasedParser.v2"
+state_type = "ner"
+hidden_width = 8
+maxout_pieces = 2
+use_upper = true
+
+[components.ner.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+
+[components.entity_linker]
+factory = "entity_linker"
+entity_vector_length = 4
+
+[components.entity_linker.model]
+@architectures = "spacy.EntityLinker.v2"
+nO = 4
+
+[components.entity_linker.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+"#,
+        )
+        .unwrap();
+
+        let mut nlp = from_config(&cfg).unwrap();
+        nlp.get_pipe_mut("tok2vec")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Tok2Vec>()
+            .unwrap()
+            .initialize(301)
+            .unwrap();
+        {
+            let p = nlp
+                .get_pipe_mut("parser")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<DependencyParser>()
+                .unwrap();
+            p.initialize_labels(&["nsubj"]).unwrap();
+            p.initialize(302).unwrap();
+        }
+        {
+            let n = nlp
+                .get_pipe_mut("ner")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<EntityRecognizer>()
+                .unwrap();
+            n.initialize_labels(&["ORG"]).unwrap();
+            n.initialize(303).unwrap();
+        }
+        {
+            let mut kb = InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 4).unwrap();
+            kb.add_entity("Q312", 10.0, &[1.0, 0.0, 0.0, 0.0]).unwrap();
+            kb.add_alias("Apple", &["Q312"], &[1.0]).unwrap();
+            let el = nlp
+                .get_pipe_mut("entity_linker")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<EntityLinker>()
+                .unwrap();
+            el.set_kb(Box::new(kb)).unwrap();
+            el.initialize(304).unwrap();
+        }
+        connect_tok2vec_listeners(&mut nlp).unwrap();
+
+        let dir = std::env::temp_dir().join(format!("spacy_facade_ml3_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        nlp.to_disk(&dir, &[]).unwrap();
+
+        let loaded = load_with_options(
+            &dir,
+            LoadOptions {
+                ops: Some(Arc::new(CpuOps::deterministic())),
+                ..LoadOptions::default()
+            },
+        )
+        .unwrap();
+        let doc = loaded.call("Apple ships hardware").unwrap();
+        assert_eq!(doc.len(), 3);
+        assert!(!doc.sents().unwrap().is_empty());
+        assert_eq!(
+            load("missing_model_abc_xyz_404").unwrap_err().code(),
+            Some("E050")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

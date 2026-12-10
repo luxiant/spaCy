@@ -330,6 +330,11 @@ impl TrainablePipeCore {
         self.ops.as_ref()
     }
 
+    /// Replace the [`Ops`] backend in place (`DQ-156`).
+    pub fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.ops = ops;
+    }
+
     /// Initialize unset model dimensions and parameters deterministically using `seed`.
     pub fn initialize_model(&mut self, seed: u64) -> Result<()> {
         let ctx = ModelContext::new(self.ops.as_ref(), &[], false).with_seed(seed);
@@ -487,6 +492,9 @@ pub trait TrainablePipe: Pipe {
 
     /// Borrow the component's [`Ops`] backend.
     fn ops(&self) -> &dyn Ops;
+
+    /// Replace the component's [`Ops`] backend in place (`DQ-156`).
+    fn set_ops(&mut self, ops: Arc<dyn Ops>);
 
     /// Register a new label, returning `1` if newly added or `0` if already present (`E187` on invalid label).
     fn add_label(&mut self, label: &str) -> Result<usize>;

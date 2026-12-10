@@ -1,14 +1,18 @@
 //! Layer 6 neural pipeline components, Layer 5/6 rule pipeline re-exports,
-//! and built-in 16-factory registration (`DQ-132`~`DQ-139`).
+//! and built-in 21-factory registration (`DQ-132`~`DQ-139`, `DQ-150`~`DQ-157`).
 
 pub mod edit_tree_lemmatizer;
+pub mod entity_linker;
 pub mod morphologizer;
+pub mod ner;
+pub mod parser;
 pub mod senter;
 pub mod spancat;
 pub mod tagger;
 pub mod textcat;
 pub mod tok2vec;
 pub mod trainable;
+pub mod transition_parser;
 
 use spacy_infra::error::Result;
 
@@ -30,8 +34,16 @@ pub use spacy_rules::pipeline::{
 pub use edit_tree_lemmatizer::{
     EditTreeLemmatizer, edit_tree_lemmatizer_factory_meta, register_edit_tree_lemmatizer_factory,
 };
+pub use entity_linker::{
+    ENTITY_LINKER_NIL, EntityLinker, EntityLinkerOptions, entity_linker_factory_meta,
+    register_entity_linker_factory,
+};
 pub use morphologizer::{
     Morphologizer, morphologizer_factory_meta, register_morphologizer_factory,
+};
+pub use ner::{EntityRecognizer, beam_ner_factory_meta, ner_factory_meta, register_ner_factories};
+pub use parser::{
+    DependencyParser, beam_parser_factory_meta, parser_factory_meta, register_parser_factories,
 };
 pub use senter::{SENTER_LABELS, Senter, register_senter_factory, senter_factory_meta};
 pub use spancat::{
@@ -47,15 +59,18 @@ pub use tok2vec::{
     Tok2Vec, connect_tok2vec_listeners, register_tok2vec_factory, tok2vec_factory_meta,
 };
 pub use trainable::{TrainablePipe, TrainablePipeCore};
+pub use transition_parser::{TransitionParserCore, TransitionParserOptions};
 
-// DD:DQ-139 — Re-export spacy_rules::pipeline and register all 16 built-in factories (7 rule + 9 neural) without global singletons.
+// DD:DQ-139 — Re-export spacy_rules::pipeline without global singletons.
+// DD:DQ-157 — Expand built-in factory registry to all 21 factories (7 rule + 14 neural).
 
-/// Register all 16 built-in pipeline component factories into `registry`:
+/// Register all 21 built-in pipeline component factories into `registry`:
 /// - 7 rule components: `"sentencizer"`, `"merge_entities"`, `"merge_subtokens"`,
 ///   `"entity_ruler"`, `"attribute_ruler"`, `"span_ruler"`, `"lemmatizer"`.
-/// - 9 neural components: `"tok2vec"`, `"tagger"`, `"morphologizer"`, `"senter"`,
+/// - 14 neural components: `"tok2vec"`, `"tagger"`, `"morphologizer"`, `"senter"`,
 ///   `"textcat"`, `"textcat_multilabel"`, `"spancat"`, `"spancat_singlelabel"`,
-///   `"trainable_lemmatizer"`.
+///   `"trainable_lemmatizer"`, `"parser"`, `"beam_parser"`, `"ner"`, `"beam_ner"`,
+///   `"entity_linker"`.
 pub fn register_builtin_factories(registry: &mut FactoryRegistry) -> Result<()> {
     spacy_rules::pipeline::register_builtin_factories(registry)?;
     if !registry.has_factory("tok2vec") {
@@ -79,10 +94,19 @@ pub fn register_builtin_factories(registry: &mut FactoryRegistry) -> Result<()> 
     if !registry.has_factory("trainable_lemmatizer") {
         register_edit_tree_lemmatizer_factory(registry)?;
     }
+    if !registry.has_factory("parser") || !registry.has_factory("beam_parser") {
+        register_parser_factories(registry)?;
+    }
+    if !registry.has_factory("ner") || !registry.has_factory("beam_ner") {
+        register_ner_factories(registry)?;
+    }
+    if !registry.has_factory("entity_linker") {
+        register_entity_linker_factory(registry)?;
+    }
     Ok(())
 }
 
-/// Construct a [`FactoryRegistry`] pre-populated with all 16 built-in rule and neural factories (`DQ-139`).
+/// Construct a [`FactoryRegistry`] pre-populated with all 21 built-in rule and neural factories (`DQ-157`).
 pub fn builtin_factory_registry() -> Result<FactoryRegistry> {
     let mut registry = FactoryRegistry::new();
     register_builtin_factories(&mut registry)?;

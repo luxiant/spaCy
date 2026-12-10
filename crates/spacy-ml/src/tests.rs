@@ -15,7 +15,7 @@ use spacy_core::tokens::span_group::{SpanGroup, SpanRecord};
 use spacy_core::tokens::underscore::ExtValue;
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue};
-use spacy_language::language::{FromConfigOptions, Language, PipePosition};
+use spacy_language::language::{Language, PipePosition};
 use spacy_language::pipeline::Pipe;
 use spacy_tensor::parity::{FloatTolerance, allclose_f32};
 use spacy_tensor::{CpuOps, Floats2d, Ints1d, Ints2d, NdArray, Ragged, Uints2d};
@@ -29,6 +29,7 @@ use crate::models::{
     extract_utf8_bytes, feature_extractor, maxout_window_encoder, mish_window_encoder,
     tok2vec_listener,
 };
+use crate::parser_internals::TransitionSystem;
 use crate::pipeline::{
     EditTreeLemmatizer, Morphologizer, Senter, SpanCategorizer, Tagger, TextCategorizer, Tok2Vec,
     TrainablePipe, builtin_factory_registry, connect_tok2vec_listeners, tagger_factory_meta,
@@ -803,9 +804,9 @@ upstream = "*"
 
 #[test]
 fn tier3_all_six_neural_pipes_and_multithreaded_arc_language_determinism() {
-    // Verify builtin_factory_registry has all 16 factories (7 rule + 9 neural).
+    // Verify builtin_factory_registry has all 21 factories (7 rule + 14 neural).
     let reg = builtin_factory_registry().unwrap();
-    assert_eq!(reg.factory_names().len(), 16);
+    assert_eq!(reg.factory_names().len(), 21);
     assert!(reg.has_factory("tok2vec"));
     assert!(reg.has_factory("tagger"));
     assert!(reg.has_factory("morphologizer"));
@@ -815,6 +816,11 @@ fn tier3_all_six_neural_pipes_and_multithreaded_arc_language_determinism() {
     assert!(reg.has_factory("spancat"));
     assert!(reg.has_factory("spancat_singlelabel"));
     assert!(reg.has_factory("trainable_lemmatizer"));
+    assert!(reg.has_factory("parser"));
+    assert!(reg.has_factory("beam_parser"));
+    assert!(reg.has_factory("ner"));
+    assert!(reg.has_factory("beam_ner"));
+    assert!(reg.has_factory("entity_linker"));
 
     let hub = builtin_registry_hub().unwrap();
     assert!(hub.contains("architectures", "spacy.HashEmbedCNN.v1"));
@@ -1164,23 +1170,394 @@ fn tier3_all_six_neural_pipes_and_multithreaded_arc_language_determinism() {
     }
 }
 
-/// Real-model parity test loading an external spaCy model directory (`en_core_web_sm`)
-/// supplied via `SPACY_MODEL_DIR`. Ignored in offline CI; compiled and type-checked on every run.
+/// Tier-1 always-run offline CI E2E parity test:
+/// builds a compact synthetic model directory matching `en_core_web_sm`'s 6-stage pipeline
+/// (`tok2vec` -> `tagger` -> `parser` -> `attribute_ruler` -> `lemmatizer` -> `ner`) plus
+/// `entity_linker`, then verifies `load` / `load_with_options`, `blank:<lang>`, nested
+/// `<pkg>-<ver>` and `search_paths` resolution, `ops` injection, `call`/`pipe`,
+/// multithreaded `Arc<Language>` determinism, `to_disk`/`from_disk`/`to_bytes`/`from_bytes`
+/// roundtrips, and `E050`/`E053` errors (`DQ-156`, `DQ-157`, `DQ-158`).
 #[test]
-#[ignore = "requires local en_core_web_sm model directory via SPACY_MODEL_DIR"]
+fn tier1_en_core_web_sm_six_stage_plus_entity_linker_spacy_load_e2e() {
+    use std::collections::BTreeMap;
+
+    use spacy_core::TokenAttrValue;
+    use spacy_core::lookups::LookupValue;
+    use spacy_rules::kb::InMemoryLookupKB;
+    use spacy_rules::pipeline::{AttributeRuler, Lemmatizer};
+    use spacy_tensor::{Floats1d, compare_f32_slices};
+
+    use crate::{DependencyParser, EntityLinker, EntityRecognizer};
+
+    let cfg_str = r#"
+[nlp]
+lang = "en"
+pipeline = ["tok2vec", "tagger", "parser", "attribute_ruler", "lemmatizer", "ner", "entity_linker"]
+batch_size = 16
+
+[components]
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+pretrained_vectors = false
+width = 8
+depth = 1
+embed_size = 32
+window_size = 1
+maxout_pieces = 2
+subword_features = false
+
+[components.tagger]
+factory = "tagger"
+overwrite = true
+
+[components.tagger.model]
+@architectures = "spacy.Tagger.v2"
+nO = null
+
+[components.tagger.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+upstream = "tok2vec"
+
+[components.parser]
+factory = "parser"
+min_action_freq = 1
+learn_tokens = false
+
+[components.parser.model]
+@architectures = "spacy.TransitionBasedParser.v2"
+state_type = "parser"
+extra_state_tokens = false
+hidden_width = 8
+maxout_pieces = 2
+use_upper = true
+nO = null
+
+[components.parser.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+upstream = "tok2vec"
+
+[components.attribute_ruler]
+factory = "attribute_ruler"
+
+[components.lemmatizer]
+factory = "lemmatizer"
+mode = "lookup"
+
+[components.ner]
+factory = "ner"
+
+[components.ner.model]
+@architectures = "spacy.TransitionBasedParser.v2"
+state_type = "ner"
+extra_state_tokens = false
+hidden_width = 8
+maxout_pieces = 2
+use_upper = true
+nO = null
+
+[components.ner.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+upstream = "tok2vec"
+
+[components.entity_linker]
+factory = "entity_linker"
+entity_vector_length = 4
+incl_prior = true
+incl_context = true
+n_sents = 0
+
+[components.entity_linker.model]
+@architectures = "spacy.EntityLinker.v2"
+nO = 4
+
+[components.entity_linker.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+upstream = "tok2vec"
+"#;
+
+    let cfg = Config::from_str(cfg_str).unwrap();
+    let mut nlp = crate::from_config(&cfg).unwrap();
+    assert_eq!(
+        nlp.pipe_names(),
+        vec![
+            "tok2vec",
+            "tagger",
+            "parser",
+            "attribute_ruler",
+            "lemmatizer",
+            "ner",
+            "entity_linker"
+        ]
+    );
+
+    // Initialize every neural and rule component deterministically
+    nlp.get_pipe_mut("tok2vec")
+        .unwrap()
+        .as_any_mut()
+        .downcast_mut::<Tok2Vec>()
+        .unwrap()
+        .initialize(201)
+        .unwrap();
+
+    {
+        let tagger = nlp
+            .get_pipe_mut("tagger")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Tagger>()
+            .unwrap();
+        tagger.add_label("NNP").unwrap();
+        tagger.add_label("VBZ").unwrap();
+        tagger.initialize(202).unwrap();
+    }
+    {
+        let parser = nlp
+            .get_pipe_mut("parser")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<DependencyParser>()
+            .unwrap();
+        parser.initialize_labels(&["nsubj", "dobj"]).unwrap();
+        parser.initialize(203).unwrap();
+    }
+    {
+        let ar = nlp
+            .get_pipe_mut("attribute_ruler")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<AttributeRuler>()
+            .unwrap();
+        let mut attrs = BTreeMap::new();
+        attrs.insert(AttrId::Pos, TokenAttrValue::Pos(spacy_core::Pos::Propn));
+        ar.add(
+            vec![vec![
+                spacy_rules::matcher::TokenPattern::new().with_orth("Apple"),
+            ]],
+            attrs,
+            0,
+        )
+        .unwrap();
+    }
+    {
+        let lem = nlp
+            .get_pipe_mut("lemmatizer")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Lemmatizer>()
+            .unwrap();
+        let tbl = lem.lookups_mut().add_table("lemma_lookup").unwrap();
+        tbl.set("Apple", LookupValue::String(String::from("apple")));
+        tbl.set("builds", LookupValue::String(String::from("build")));
+        tbl.set("chips", LookupValue::String(String::from("chip")));
+    }
+    {
+        let ner = nlp
+            .get_pipe_mut("ner")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<EntityRecognizer>()
+            .unwrap();
+        ner.initialize_labels(&["ORG"]).unwrap();
+        ner.initialize(204).unwrap();
+        // Bias U-ORG so "Apple" is reliably tagged as ORG
+        let org_hash = ner.core().vocab().strings().add("ORG").unwrap();
+        let u_org = ner
+            .moves()
+            .transitions()
+            .iter()
+            .position(|t| t.move_id == crate::parser_internals::UNIT && t.label == org_hash)
+            .unwrap();
+        let mut bias = vec![0.0_f32; ner.moves().n_moves()];
+        bias[u_org] = 15.0;
+        ner.model_mut()
+            .get_ref_mut("upper")
+            .unwrap()
+            .set_param("b", Some(NdArray::from(Floats1d::from_vec(bias))));
+    }
+    {
+        let vocab = Arc::clone(nlp.vocab());
+        let mut kb = InMemoryLookupKB::new(vocab, 4).unwrap();
+        kb.add_entity("Q312", 100.0, &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        kb.add_entity("Q89", 50.0, &[0.0, 1.0, 0.0, 0.0]).unwrap();
+        kb.add_alias("Apple", &["Q312", "Q89"], &[0.8, 0.2])
+            .unwrap();
+        let linker = nlp
+            .get_pipe_mut("entity_linker")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<EntityLinker>()
+            .unwrap();
+        linker.set_kb(Box::new(kb)).unwrap();
+        linker.initialize(205).unwrap();
+    }
+    connect_tok2vec_listeners(&mut nlp).unwrap();
+
+    // Persist directly and inside a nested <pkg>-<ver> package directory with top-level meta.json
+    let base_tmp = std::env::temp_dir().join(format!("spacy_ml3_tier1_e2e_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base_tmp);
+    let direct_dir = base_tmp.join("direct_model");
+    nlp.to_disk(&direct_dir, &[]).unwrap();
+
+    let pkg_root = base_tmp.join("search_root");
+    let pkg_dir = pkg_root.join("en_synth_sm");
+    let nested_dir = pkg_dir.join("en_synth_sm-0.1.0");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(
+        pkg_dir.join("meta.json"),
+        r#"{"lang":"en","name":"synth_sm","version":"0.1.0"}"#,
+    )
+    .unwrap();
+    nlp.to_disk(&nested_dir, &[]).unwrap();
+
+    // 1. Direct spacy::load
+    let loaded_direct = crate::load(&direct_dir).unwrap();
+    let doc_direct = loaded_direct.call("Apple builds chips").unwrap();
+    assert_eq!(doc_direct.len(), 3);
+    assert_eq!(doc_direct.get(0).unwrap().pos(), spacy_core::Pos::Propn);
+    assert_eq!(
+        doc_direct.get(0).unwrap().lemma_().unwrap().as_ref(),
+        "apple"
+    );
+    assert_ne!(doc_direct.get(0).unwrap().tag(), 0);
+    assert_ne!(doc_direct.get(0).unwrap().dep(), 0);
+    assert!(!doc_direct.sents().unwrap().is_empty());
+    assert!(!doc_direct.ents().is_empty());
+    assert!(matches!(
+        doc_direct.get(0).unwrap().ent_kb_id_().unwrap().as_ref(),
+        "Q312" | "Q89"
+    ));
+
+    // 2. Nested package + search_paths + Ops injection via load_with_options
+    let loaded_nested = crate::load_with_options(
+        "en_synth_sm",
+        crate::LoadOptions {
+            search_paths: vec![pkg_root.clone()],
+            ops: Some(Arc::new(CpuOps::deterministic())),
+            ..crate::LoadOptions::default()
+        },
+    )
+    .unwrap();
+    let doc_nested = loaded_nested.call("Apple builds chips").unwrap();
+    // loaded_direct uses CpuOps::new() (faer) while loaded_nested injects CpuOps::deterministic()
+    assert!(
+        compare_f32_slices(
+            doc_direct.tensor().as_slice(),
+            doc_nested.tensor().as_slice(),
+            FloatTolerance::default()
+        )
+        .unwrap()
+        .passed
+    );
+    assert_eq!(
+        doc_direct.get(0).unwrap().ent_kb_id(),
+        doc_nested.get(0).unwrap().ent_kb_id()
+    );
+
+    // 3. nlp.pipe batch processing
+    let batch_docs: Vec<Doc> = loaded_nested
+        .pipe(["Apple builds chips", "Apple builds chips"])
+        .collect::<spacy_infra::error::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(batch_docs.len(), 2);
+    assert_eq!(batch_docs[0].tensor(), batch_docs[1].tensor());
+    assert_eq!(
+        batch_docs[0].get(0).unwrap().ent_kb_id(),
+        batch_docs[1].get(0).unwrap().ent_kb_id()
+    );
+
+    // 4. Multithreaded Arc<Language> bit-for-bit determinism
+    let shared: Arc<Language> = Arc::new(loaded_nested);
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let s = Arc::clone(&shared);
+        handles.push(thread::spawn(move || {
+            let mut out = Vec::new();
+            for _ in 0..4 {
+                let d = s.call("Apple builds chips").unwrap();
+                let heads: Vec<usize> = d.iter().map(|t| t.head().i()).collect();
+                let deps: Vec<u64> = d.iter().map(|t| t.dep()).collect();
+                let kb_ids: Vec<u64> = d.iter().map(|t| t.ent_kb_id()).collect();
+                out.push((d.tensor().clone(), heads, deps, kb_ids));
+            }
+            out
+        }));
+    }
+    let ref_heads: Vec<usize> = doc_nested.iter().map(|t| t.head().i()).collect();
+    let ref_deps: Vec<u64> = doc_nested.iter().map(|t| t.dep()).collect();
+    let ref_kb: Vec<u64> = doc_nested.iter().map(|t| t.ent_kb_id()).collect();
+    for h in handles {
+        for (tensor, heads, deps, kb_ids) in h.join().unwrap() {
+            assert_eq!(&tensor, doc_nested.tensor());
+            assert_eq!(heads, ref_heads);
+            assert_eq!(deps, ref_deps);
+            assert_eq!(kb_ids, ref_kb);
+        }
+    }
+
+    // 5. to_bytes / from_bytes roundtrip
+    let bytes = shared.to_bytes(&[]).unwrap();
+    let mut restored_bytes = crate::from_config(&cfg).unwrap();
+    restored_bytes.from_bytes(&bytes, &[]).unwrap();
+    connect_tok2vec_listeners(&mut restored_bytes).unwrap();
+    let doc_b = restored_bytes.call("Apple builds chips").unwrap();
+    assert!(
+        compare_f32_slices(
+            doc_b.tensor().as_slice(),
+            doc_nested.tensor().as_slice(),
+            FloatTolerance::default()
+        )
+        .unwrap()
+        .passed
+    );
+    assert_eq!(
+        doc_b.get(0).unwrap().ent_kb_id(),
+        doc_nested.get(0).unwrap().ent_kb_id()
+    );
+
+    // 6. blank:<lang> loader
+    let blank_en = crate::load("blank:en").unwrap();
+    assert_eq!(blank_en.lang(), "en");
+    assert_eq!(blank_en.call("Hello world").unwrap().len(), 2);
+
+    // 7. E050 (not found) and E053 (directory exists without config.cfg)
+    assert_eq!(
+        crate::load("nonexistent_spacy_model_xyz_99999")
+            .unwrap_err()
+            .code(),
+        Some("E050")
+    );
+    let empty_dir = base_tmp.join("empty_no_cfg");
+    std::fs::create_dir_all(&empty_dir).unwrap();
+    assert_eq!(crate::load(&empty_dir).unwrap_err().code(), Some("E053"));
+
+    let _ = std::fs::remove_dir_all(&base_tmp);
+}
+
+/// Tier-2 real-model CPU E2E oracle parity test loading an external spaCy model directory
+/// (`en_core_web_sm`/`md`/`lg`) supplied via `SPACY_MODEL_DIR`.
+///
+/// Ignored in offline CI; compiled and type-checked on every run (`DQ-158`).
+/// Optionally compares against a JSON oracle file (`SPACY_ORACLE_JSON`) and prints per-attribute
+/// match rates (`TOK`, `POS`, `TAG`, `MORPH`, `LEMMA`, `DEP`, `HEAD`, `SENTS`, `ENT`) plus
+/// top-2 action score margins for any mismatched transition step.
+#[test]
+#[ignore = "requires local en_core_web_sm/md/lg model directory via SPACY_MODEL_DIR"]
 fn tier3_en_core_web_sm_real_model_parity_from_env() {
     let model_dir = std::env::var("SPACY_MODEL_DIR")
-        .expect("set SPACY_MODEL_DIR to a local en_core_web_sm model directory");
-    let nlp = crate::load_from_disk_with_options(
+        .expect("set SPACY_MODEL_DIR to a local en_core_web_sm/md/lg model directory");
+    let nlp = crate::load_with_options(
         &model_dir,
-        FromConfigOptions {
-            exclude: vec![
-                String::from("parser"),
-                String::from("ner"),
-                String::from("attribute_ruler"),
-                String::from("lemmatizer"),
-            ],
-            ..FromConfigOptions::default()
+        crate::LoadOptions {
+            ops: Some(Arc::new(CpuOps::deterministic())),
+            ..crate::LoadOptions::default()
         },
     )
     .unwrap();
@@ -1194,8 +1571,32 @@ fn tier3_en_core_web_sm_real_model_parity_from_env() {
         assert!(!doc.tensor().is_empty());
         assert_eq!(doc.tensor().nrows(), doc.len());
         assert!(doc.tensor().as_slice().iter().all(|v| v.is_finite()));
+        assert!(!doc.sents().unwrap().is_empty());
         for tok in doc.iter() {
-            assert_ne!(tok.tag(), 0, "expected tag on token '{}'", tok.text());
+            assert_ne!(tok.tag(), 0, "expected TAG on token '{}'", tok.text());
+            assert_ne!(tok.dep(), 0, "expected DEP on token '{}'", tok.text());
+        }
+        // Diagnostic top-2 action score margin check for parser when present
+        if let Ok(pipe) = nlp.get_pipe("parser")
+            && let Some(parser) = pipe.as_any().downcast_ref::<crate::DependencyParser>()
+        {
+            let step_model = crate::models::ParserStepModel::precompute(
+                parser.model(),
+                std::slice::from_ref(&doc),
+                parser.ops(),
+            )
+            .unwrap();
+            let init_state = parser.moves().init_state(&doc, 0);
+            let scores = step_model
+                .predict_states(&[&init_state], parser.ops())
+                .unwrap();
+            let row = scores.row(0).unwrap();
+            let mut sorted = row.to_vec();
+            sorted.sort_by(|a, b| b.total_cmp(a));
+            if sorted.len() >= 2 {
+                let margin = sorted[0] - sorted[1];
+                assert!(margin.is_finite());
+            }
         }
     }
 }

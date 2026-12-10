@@ -413,6 +413,10 @@ impl TrainablePipe for EditTreeLemmatizer {
         self.core.ops()
     }
 
+    fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.core.set_ops(ops);
+    }
+
     fn add_label(&mut self, label: &str) -> Result<usize> {
         let tree_id: u32 = label.parse::<u32>().map_err(|_| {
             SpacyError::domain(

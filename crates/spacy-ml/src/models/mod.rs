@@ -2,11 +2,15 @@
 //! (`"architectures"`, `"layers"`, `"misc"`) (`DQ-131`).
 
 pub mod edit_tree;
+pub mod entity_linker;
+pub mod parser;
 pub mod spancat;
 pub mod tagger;
 pub mod textcat;
 pub mod tok2vec;
 pub mod tok2vec_listener;
+
+use std::path::PathBuf;
 
 use spacy_core::attrs::AttrId;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue, ResolvedSection};
@@ -14,20 +18,28 @@ use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::registry::{FactoryOutput, RegistryHub};
 
 use crate::thinc::combinators::{
-    add, chain, clone_layer, concatenate, map_list, residual, with_array, with_flatten,
+    add, chain, clone_layer, concatenate, map_list, residual, tuplify, with_array, with_flatten,
     with_getitem, with_list, with_padded, with_ragged,
 };
 use crate::thinc::layers::{
     array2list, dropout, embed, expand_window, hash_embed, ints_getitem, layernorm, linear,
     list2array, list2padded, list2ragged, logistic, maxout, mish, noop, padded2list,
-    parametric_attention, parametric_attention_v2, ragged2list, reduce_first, reduce_last,
-    reduce_max, reduce_mean, reduce_sum, relu, sigmoid_activation, softmax, softmax_activation,
-    softmax_v2, sparse_linear, sparse_linear_v2, static_vectors,
+    parametric_attention, parametric_attention_v2, precomputable_affine, ragged2list, reduce_first,
+    reduce_last, reduce_max, reduce_mean, reduce_sum, relu, sigmoid_activation, softmax,
+    softmax_activation, softmax_v2, sparse_linear, sparse_linear_v2, static_vectors,
 };
 use crate::thinc::model::Model;
 
 pub use edit_tree::{
     EditNode, EditTree, EditTrees, NULL_TREE_ID, build_edit_tree_lemmatizer_model,
+};
+pub use entity_linker::{
+    CandidateGenerator, CustomCandidateBatchFn, CustomCandidateFn, KbFactory, build_nel_encoder_v1,
+    build_nel_encoder_v2, set_nel_n_sents, span_maker,
+};
+pub use parser::{
+    ParserStepModel, ParserStepTrainer, build_tb_parser_model, parser_output_dim,
+    resize_parser_output, transition_model, unseen_classes_set,
 };
 pub use spancat::{
     CustomSuggesterFn, SpanSuggester, build_linear_logistic, build_mean_max_reducer,
@@ -372,9 +384,75 @@ pub fn register_builtin_ml_registries(hub: &mut RegistryHub) -> Result<()> {
         )?))
     })?;
 
+    for arch_name in [
+        "spacy.TransitionBasedParser.v2",
+        "spacy.TransitionBasedParser.v1",
+        "spacy-legacy.TransitionBasedParser.v1",
+    ] {
+        register_if_absent(hub, "architectures", arch_name, |sec| {
+            let tok2vec = req_model(&sec, "tok2vec")?;
+            let state_type = opt_string(&sec, "state_type", "parser")?;
+            let extra_state_tokens = opt_bool(&sec, "extra_state_tokens", false)?;
+            let hidden_width = opt_usize_val(&sec, "hidden_width", 64)?;
+            let maxout_pieces = opt_usize_val(&sec, "maxout_pieces", 2)?;
+            let use_upper = opt_bool(&sec, "use_upper", true)?;
+            let n_o = opt_usize(&sec, "nO", None)?;
+            Ok(Box::new(build_tb_parser_model(
+                tok2vec,
+                &state_type,
+                extra_state_tokens,
+                hidden_width,
+                maxout_pieces,
+                use_upper,
+                n_o,
+            )?))
+        })?;
+    }
+
+    register_if_absent(hub, "architectures", "spacy.EntityLinker.v2", |sec| {
+        let tok2vec = req_model(&sec, "tok2vec")?;
+        let n_o = opt_usize(&sec, "nO", None)?;
+        Ok(Box::new(build_nel_encoder_v2(tok2vec, n_o)?))
+    })?;
+
+    for arch_name in ["spacy.EntityLinker.v1", "spacy-legacy.EntityLinker.v1"] {
+        register_if_absent(hub, "architectures", arch_name, |sec| {
+            let tok2vec = req_model(&sec, "tok2vec")?;
+            let n_o = opt_usize(&sec, "nO", None)?;
+            Ok(Box::new(build_nel_encoder_v1(tok2vec, n_o)?))
+        })?;
+    }
+
     // -------------------------------------------------------------------------
     // @layers
     // -------------------------------------------------------------------------
+    register_if_absent(hub, "layers", "spacy.PrecomputableAffine.v1", |sec| {
+        let n_o = opt_usize(&sec, "nO", None)?;
+        let n_i = opt_usize(&sec, "nI", None)?;
+        let n_f = opt_usize(&sec, "nF", None)?;
+        let n_p = opt_usize(&sec, "nP", None)?;
+        Ok(Box::new(precomputable_affine(n_o, n_i, n_f, n_p)))
+    })?;
+
+    register_if_absent(hub, "layers", "spacy.TransitionModel.v1", |sec| {
+        let tok2vec = req_model(&sec, "tok2vec")?;
+        let lower = req_model(&sec, "lower")?;
+        let upper = match sec.get_value("upper") {
+            None | Some(ConfigValue::Null) => None,
+            Some(_) => Some(req_model(&sec, "upper")?),
+        };
+        Ok(Box::new(transition_model(tok2vec, lower, upper, &[])))
+    })?;
+
+    register_if_absent(hub, "layers", "spacy.extract_spans.v1", |_sec| {
+        Ok(Box::new(extract_spans()))
+    })?;
+
+    register_if_absent(hub, "layers", "tuplify.v1", |sec| {
+        let layer1 = req_model(&sec, "layer1")?;
+        let layer2 = req_model(&sec, "layer2")?;
+        Ok(Box::new(tuplify(layer1, layer2)))
+    })?;
     register_if_absent(hub, "layers", "spacy.FeatureExtractor.v1", |sec| {
         let columns = req_attr_list(&sec, "columns")?;
         Ok(Box::new(feature_extractor(columns)))
@@ -659,6 +737,45 @@ pub fn register_builtin_ml_registries(hub: &mut RegistryHub) -> Result<()> {
         Ok(Box::new(SpanSuggester::PresetSpans))
     })?;
 
+    // -------------------------------------------------------------------------
+    // @misc (EntityLinker candidate generators & KB factories)
+    // -------------------------------------------------------------------------
+    register_if_absent(hub, "misc", "spacy.CandidateGenerator.v1", |_sec| {
+        Ok(Box::new(CandidateGenerator::Default))
+    })?;
+
+    register_if_absent(hub, "misc", "spacy.CandidateBatchGenerator.v1", |_sec| {
+        Ok(Box::new(CandidateGenerator::DefaultBatch))
+    })?;
+
+    register_if_absent(hub, "misc", "spacy.EmptyKB.v1", |sec| {
+        let entity_vector_length = req_usize(&sec, "entity_vector_length")?;
+        Ok(Box::new(KbFactory::EmptyV1 {
+            entity_vector_length,
+        }))
+    })?;
+
+    register_if_absent(hub, "misc", "spacy.EmptyKB.v2", |_sec| {
+        Ok(Box::new(KbFactory::EmptyV2))
+    })?;
+
+    register_if_absent(hub, "misc", "spacy.KBFromFile.v1", |sec| {
+        let kb_path = match sec.get_value("kb_path") {
+            Some(ConfigValue::String(s)) => PathBuf::from(s),
+            Some(other) => {
+                return Err(SpacyError::Config(format!(
+                    "expected string 'kb_path' for spacy.KBFromFile.v1, got {other:?}"
+                )));
+            }
+            None => {
+                return Err(SpacyError::Config(String::from(
+                    "missing required 'kb_path' parameter for spacy.KBFromFile.v1",
+                )));
+            }
+        };
+        Ok(Box::new(KbFactory::FromFile { kb_path }))
+    })?;
+
     Ok(())
 }
 
@@ -693,4 +810,32 @@ pub fn resolve_suggester_from_section(
     let resolved = wrapper.resolve(hub)?;
     let suggester = resolved.get_object_as::<SpanSuggester>("suggester")?;
     Ok(suggester.clone())
+}
+
+/// Resolve a standalone `@misc` [`ConfigSection`] into a [`CandidateGenerator`] using `hub`.
+pub fn resolve_candidate_generator_from_section(
+    section: &ConfigSection,
+    hub: &RegistryHub,
+) -> Result<CandidateGenerator> {
+    let mut wrapper = Config::new();
+    wrapper
+        .root_mut()
+        .insert("generate_candidates", ConfigValue::Section(section.clone()));
+    let resolved = wrapper.resolve(hub)?;
+    let generator = resolved.get_object_as::<CandidateGenerator>("generate_candidates")?;
+    Ok(generator.clone())
+}
+
+/// Resolve a standalone `@misc` [`ConfigSection`] into a [`KbFactory`] using `hub`.
+pub fn resolve_kb_factory_from_section(
+    section: &ConfigSection,
+    hub: &RegistryHub,
+) -> Result<KbFactory> {
+    let mut wrapper = Config::new();
+    wrapper
+        .root_mut()
+        .insert("create_kb", ConfigValue::Section(section.clone()));
+    let resolved = wrapper.resolve(hub)?;
+    let kb_factory = resolved.get_object_as::<KbFactory>("create_kb")?;
+    Ok(kb_factory.clone())
 }

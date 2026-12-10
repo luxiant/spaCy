@@ -629,7 +629,7 @@ impl LayerOp for ResidualOp {
         rng: &mut Rng,
     ) -> Result<()> {
         if let Some(child) = model.layers.first_mut() {
-            child.initialize(x, y, ctx, rng)?;
+            child.initialize(x, y.or(x), ctx, rng)?;
             if let Some(no) = child.maybe_get_dim("nO") {
                 model.dims.insert(String::from("nO"), Some(no));
             }
@@ -1634,5 +1634,110 @@ impl LayerOp for MapListOp {
 pub fn map_list(layer: Model) -> Model {
     let mut m = Model::new("map_list", Arc::new(MapListOp));
     m.layers = vec![layer];
+    m
+}
+
+// -----------------------------------------------------------------------------
+// tuplify
+// -----------------------------------------------------------------------------
+
+#[derive(Debug)]
+struct TuplifyOp;
+
+impl LayerOp for TuplifyOp {
+    fn forward(
+        &self,
+        model: &Model,
+        input: ThincValue,
+        ctx: &ModelContext<'_>,
+    ) -> Result<ThincValue> {
+        let first = model
+            .layers
+            .first()
+            .ok_or_else(|| SpacyError::Internal(String::from("tuplify missing first layer")))?;
+        let second = model
+            .layers
+            .get(1)
+            .ok_or_else(|| SpacyError::Internal(String::from("tuplify missing second layer")))?;
+        let y1 = first.predict(input.clone(), ctx)?;
+        let y2 = second.predict(input, ctx)?;
+        Ok(ThincValue::Pair(Box::new(y1), Box::new(y2)))
+    }
+
+    fn begin_update(
+        &self,
+        model: &Model,
+        input: ThincValue,
+        ctx: &ModelContext<'_>,
+    ) -> Result<(ThincValue, Backprop)> {
+        let first = model
+            .layers
+            .first()
+            .ok_or_else(|| SpacyError::Internal(String::from("tuplify missing first layer")))?;
+        let second = model
+            .layers
+            .get(1)
+            .ok_or_else(|| SpacyError::Internal(String::from("tuplify missing second layer")))?;
+        let (y1, bp1) = first.begin_update(input.clone(), ctx)?;
+        let (y2, bp2) = second.begin_update(input, ctx)?;
+        let bp = Backprop::new(move |d_y, model, ops| {
+            let ThincValue::Pair(d1, d2) = d_y else {
+                return Err(SpacyError::Tensor(format!(
+                    "tuplify backprop expects ThincValue::Pair, got {}",
+                    d_y.kind_name()
+                )));
+            };
+            let (first_slice, rest) = model.layers.split_at_mut(1);
+            let child1 = first_slice
+                .first_mut()
+                .ok_or_else(|| SpacyError::Internal(String::from("tuplify missing first layer")))?;
+            let child2 = rest.first_mut().ok_or_else(|| {
+                SpacyError::Internal(String::from("tuplify missing second layer"))
+            })?;
+            let dx1 = bp1.apply(*d1, child1, ops)?;
+            let dx2 = bp2.apply(*d2, child2, ops)?;
+            add_thinc_values(&dx1, &dx2, ops)
+        });
+        Ok((ThincValue::Pair(Box::new(y1), Box::new(y2)), bp))
+    }
+
+    fn init(
+        &self,
+        model: &mut Model,
+        x: Option<&ThincValue>,
+        y: Option<&ThincValue>,
+        ctx: &ModelContext<'_>,
+        rng: &mut Rng,
+    ) -> Result<()> {
+        let (y1, y2) = match y {
+            Some(ThincValue::Pair(a, b)) => (Some(a.as_ref()), Some(b.as_ref())),
+            _ => (None, None),
+        };
+        if let Some(first) = model.layers.get_mut(0) {
+            first.initialize(x, y1, ctx, rng)?;
+        }
+        if let Some(second) = model.layers.get_mut(1) {
+            second.initialize(x, y2, ctx, rng)?;
+        }
+        if let Some(first) = model.layers.first()
+            && let Some(ni) = first.maybe_get_dim("nI")
+            && model.has_dim("nI") != Some(false)
+        {
+            model.dims.insert(String::from("nI"), Some(ni));
+        }
+        Ok(())
+    }
+}
+
+/// Apply two parallel layers to the same input and return a [`ThincValue::Pair`],
+/// matching `thinc.layers.tuplify`.
+#[must_use]
+pub fn tuplify(layer1: Model, layer2: Model) -> Model {
+    let name = format!("tuple({}, {})", layer1.name, layer2.name);
+    let mut m = Model::new(name, Arc::new(TuplifyOp));
+    if layer1.has_dim("nI") != Some(false) {
+        m.register_dim("nI", layer1.maybe_get_dim("nI"));
+    }
+    m.layers = vec![layer1, layer2];
     m
 }

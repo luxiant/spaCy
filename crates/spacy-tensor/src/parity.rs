@@ -630,4 +630,111 @@ mod tests {
             &[6.0, 8.0, 0.0, 0.0, 10.0, 12.0, 0.0, 0.0]
         );
     }
+
+    #[test]
+    fn tier1_ops_transition_kernels_parity_and_validation() {
+        use crate::array::Ints2d;
+
+        let fast = CpuOps::new();
+        let det = CpuOps::deterministic();
+        let strict = FloatTolerance::strict();
+
+        // n_tokens = 3 (+1 padding row = 4 rows), n_feats = 3, out_width = 2 => cached shape (4, 6)
+        let cached = Floats2d::from_vec(
+            4,
+            6,
+            vec![
+                // row 0: pad for f=0,1,2
+                0.1, 0.2, 0.3, 0.4, 0.5, 0.6, // row 1: token 0
+                1.0, 2.0, 3.0, 4.0, 5.0, 6.0, // row 2: token 1
+                -1.0, 0.5, 2.0, -0.5, 0.25, 1.25, // row 3: token 2
+                0.5, -1.5, -2.0, 3.0, 4.0, -2.5,
+            ],
+        )
+        .unwrap();
+        // 3 states with mixed valid indices and -1 missing sentinels
+        let ids = Ints2d::from_vec(3, 3, vec![0, -1, 2, -1, 1, -1, 2, 0, 1]).unwrap();
+
+        let fast_sum = fast.sum_state_features(&cached, &ids, 3, 2).unwrap();
+        let det_sum = det.sum_state_features(&cached, &ids, 3, 2).unwrap();
+        // State 0: tok0.f0 (1.0,2.0) + pad.f1 (0.3,0.4) + tok2.f2 (4.0,-2.5) = (5.3, -0.1)
+        // State 1: pad.f0 (0.1,0.2) + tok1.f1 (2.0,-0.5) + pad.f2 (0.5,0.6) = (2.6, 0.3)
+        // State 2: tok2.f0 (0.5,-1.5) + tok0.f1 (3.0,4.0) + tok1.f2 (0.25,1.25) = (3.75, 3.75)
+        let expected_sum = [5.3_f32, -0.1, 2.6, 0.3, 3.75, 3.75];
+        assert!(allclose_f32(fast_sum.as_slice(), &expected_sum, strict).unwrap());
+        assert!(allclose_f32(fast_sum.as_slice(), det_sum.as_slice(), strict).unwrap());
+
+        let d_out = Floats2d::from_vec(3, 2, vec![1.0, -2.0, 0.5, 0.25, -1.5, 3.0]).unwrap();
+        let fast_bp = fast
+            .backprop_sum_state_features(&d_out, &ids, 3, 3)
+            .unwrap();
+        let det_bp = det.backprop_sum_state_features(&d_out, &ids, 3, 3).unwrap();
+        assert!(allclose_f32(fast_bp.as_slice(), det_bp.as_slice(), strict).unwrap());
+        // Verify inner product identity <sum_state_features(cached), d_out> == <cached, backprop(d_out)>
+        let lhs: f64 = fast_sum
+            .as_slice()
+            .iter()
+            .zip(d_out.as_slice())
+            .map(|(&a, &b)| f64::from(a) * f64::from(b))
+            .sum();
+        let rhs: f64 = cached
+            .as_slice()
+            .iter()
+            .zip(fast_bp.as_slice())
+            .map(|(&a, &b)| f64::from(a) * f64::from(b))
+            .sum();
+        assert!((lhs - rhs).abs() < 1e-5, "adjoint mismatch: {lhs} vs {rhs}");
+
+        // arg_max_if_true: strict > tie-break (smallest index wins), all-false -> None, NaN rejected
+        let scores = Floats2d::from_vec(
+            4,
+            4,
+            vec![
+                1.0, 2.5, 2.5, 0.5, // tie between col 1 and 2 -> col 1
+                -5.0, -1.0, -2.0, -1.0, // col 1 invalid, col 3 valid -> col 3
+                0.0, 0.0, 0.0, 0.0, // all invalid -> None
+                -10.0, -20.0, -30.0, -40.0, // only col 2 valid -> col 2
+            ],
+        )
+        .unwrap();
+        let masks = vec![
+            vec![true, true, true, true],
+            vec![true, false, true, true],
+            vec![false, false, false, false],
+            vec![false, false, true, false],
+        ];
+        assert_eq!(
+            fast.arg_max_if_true(&scores, &masks).unwrap(),
+            vec![Some(1), Some(3), None, Some(2)]
+        );
+        assert_eq!(
+            det.arg_max_if_true(&scores, &masks).unwrap(),
+            vec![Some(1), Some(3), None, Some(2)]
+        );
+
+        // Out-of-bounds token id, empty cached, shape mismatch, and NaN rejected with SpacyError::Tensor
+        let bad_ids = Ints2d::from_vec(1, 3, vec![0, 3, 0]).unwrap();
+        assert!(matches!(
+            fast.sum_state_features(&cached, &bad_ids, 3, 2),
+            Err(SpacyError::Tensor(_))
+        ));
+        assert!(matches!(
+            fast.backprop_sum_state_features(&Floats2d::zeros(1, 2).unwrap(), &bad_ids, 3, 3),
+            Err(SpacyError::Tensor(_))
+        ));
+        let empty_cached = Floats2d::zeros(0, 6).unwrap();
+        assert!(matches!(
+            fast.sum_state_features(&empty_cached, &ids, 3, 2),
+            Err(SpacyError::Tensor(_))
+        ));
+        let nan_scores = Floats2d::from_vec(1, 2, vec![f32::NAN, 1.0]).unwrap();
+        assert!(matches!(
+            fast.arg_max_if_true(&nan_scores, &[vec![false, true]]),
+            Err(SpacyError::Tensor(_))
+        ));
+        assert!(matches!(
+            fast.arg_max_if_true(&scores, &[vec![true; 4]]),
+            Err(SpacyError::Tensor(_))
+        ));
+    }
 }

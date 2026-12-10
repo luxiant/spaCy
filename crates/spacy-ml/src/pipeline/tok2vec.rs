@@ -16,7 +16,10 @@ use crate::models::{
     ListenerChannel, build_hash_embed_cnn_tok2vec, compute_batch_id, find_listeners,
 };
 use crate::pipeline::edit_tree_lemmatizer::EditTreeLemmatizer;
+use crate::pipeline::entity_linker::EntityLinker;
 use crate::pipeline::morphologizer::Morphologizer;
+use crate::pipeline::ner::EntityRecognizer;
+use crate::pipeline::parser::DependencyParser;
 use crate::pipeline::senter::Senter;
 use crate::pipeline::spancat::SpanCategorizer;
 use crate::pipeline::tagger::Tagger;
@@ -257,6 +260,10 @@ impl TrainablePipe for Tok2Vec {
         self.core.ops()
     }
 
+    fn set_ops(&mut self, ops: Arc<dyn Ops>) {
+        self.core.set_ops(ops);
+    }
+
     fn add_label(&mut self, _label: &str) -> Result<usize> {
         Err(SpacyError::domain(
             "E922",
@@ -333,10 +340,50 @@ fn pipe_model_ref(pipe: &dyn Pipe) -> Option<&Model> {
     if let Some(p) = any.downcast_ref::<EditTreeLemmatizer>() {
         return Some(p.model());
     }
+    if let Some(p) = any.downcast_ref::<DependencyParser>() {
+        return Some(p.model());
+    }
+    if let Some(p) = any.downcast_ref::<EntityRecognizer>() {
+        return Some(p.model());
+    }
+    if let Some(p) = any.downcast_ref::<EntityLinker>() {
+        return Some(p.model());
+    }
     if let Some(p) = any.downcast_ref::<Tok2Vec>() {
         return Some(p.model());
     }
     None
+}
+
+/// Inject `ops` into any built-in [`TrainablePipe`] inside `nlp` (`DQ-156`).
+pub(crate) fn inject_ops_into_pipeline(nlp: &mut Language, ops: &Arc<dyn Ops>) -> Result<()> {
+    let pipe_names: Vec<String> = nlp.pipe_names().into_iter().map(str::to_string).collect();
+    for comp_name in pipe_names {
+        let pipe = nlp.get_pipe_mut(&comp_name)?;
+        let any = pipe.as_any_mut();
+        if let Some(p) = any.downcast_mut::<Tok2Vec>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<Tagger>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<Morphologizer>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<Senter>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<TextCategorizer>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<SpanCategorizer>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<EditTreeLemmatizer>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<DependencyParser>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<EntityRecognizer>() {
+            p.set_ops(Arc::clone(ops));
+        } else if let Some(p) = any.downcast_mut::<EntityLinker>() {
+            p.set_ops(Arc::clone(ops));
+        }
+    }
+    Ok(())
 }
 
 /// Connect all downstream `Tok2VecListener` channels inside `nlp` to their matching upstream
