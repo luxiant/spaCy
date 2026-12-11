@@ -1721,6 +1721,110 @@
       "basis": "training-3 STOP-0 단계에서 현행 워크스페이스 코드베이스와 ../spacy-original/spaCy/ 5개 영역 원본 파일을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 6건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 하위 6개 크레이트 무변경·안전성 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "training-3 (2026-12-11)",
       "status": "active"
+    },
+    {
+      "id": "DQ-216",
+      "title": "spacy-displacy 독립 경량 크레이트 편입 및 wasm32 친화적 렌더링·서버 분리 계약",
+      "statement": "워크스페이스 루트 Cargo.toml의 멤버 목록에 독립 경량 시각화 크레이트 crates/spacy-displacy를 신설·편입한다. crates/spacy-displacy는 spacy-core와 spacy-infra(및 기존 승인 serde·tracing)만 단방향으로 소비하고 신규 외부 크레이트 0건, edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)] 규율을 승계한다. 순수 렌더링 코어(render, dep, ent, span, templates)는 파일·네트워크·스레드 의존성 없이 wasm32 타깃 친화적으로 분리하고, 로컬 HTTP 미리보기 서버(serve)만 #[cfg(not(target_arch = \"wasm32\"))] 조건부 컴파일 게이트로 격리한다.",
+      "basis": "DQ-1·DQ-3의 단방향 계층과 외부 의존성 최소화 규율을 유지하면서, 시각화 코어를 학습·ML·정규식 의존성과 분리해 wasm32 환경과 CLI·파사드 양쪽에서 가볍게 재사용할 수 있게 하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-217",
+      "title": "spacy_displacy 순수 렌더링 코어(DepRenderer·EntRenderer·SpanRenderer) 및 XSS 이스케이핑 계약",
+      "statement": "spacy_displacy 순수 렌더링 코어에 스타일 열거형 DisplacyStyle::{Dep, Ent, Span}(미지원 스타일 문자열은 원본 spaCy 에러 코드를 담은 SpacyError::Domain으로 거부), 결정론적 BTreeMap 색상표를 포함한 강타입 RenderOptions, 진입점 render_doc·render_docs·render_span·render_manual·render_manual_json(외부 serde_json::Value 비노출, ManualRenderData::{Dep, Ent, Span}), 그리고 &self·Send + Sync 3종 렌더러(DepRenderer, EntRenderer, SpanRenderer)를 구현한다. 모든 문서 텍스트, 토큰, 태그, 표제어, 라벨, 제목, 속성값, 및 KB URL에 엄격한 HTML/SVG XSS 이스케이핑을 적용한다.",
+      "basis": "DQ-3의 외부 타입 격리 원칙과 Python spaCy displacy.render의 기능 동등성(F-1)을 함께 충족하고, 악의적 입력 텍스트에 의한 HTML/SVG 스크립트 주입을 구조적으로 차단하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-218",
+      "title": "std::net::TcpListener 기반 무의존성 displacy::serve 및 DisplacyServer 제어 핸들 계약",
+      "statement": "#[cfg(not(target_arch = \"wasm32\"))] 아래 spacy_displacy::serve 모듈에 신규 외부 HTTP 크레이트 없이 표준 라이브러리 std::net::TcpListener와 #![deny(unsafe_code)] 순수 안전 Rust로 로컬 HTTP/1.1 미리보기 서버를 구현한다. ServeOptions(host, port, auto_select_port), 블로킹 함수 serve·serve_manual, 그리고 백그라운드 기동·포트 조회·정상 종료(local_addr, url, shutdown, Drop 자동 정리)를 제공하는 제어 핸들 DisplacyServer::start를 병행 제공한다. 서버는 항상 page = true로 렌더링해 GET / 및 GET /index.html에 200 OK를, 미지원 경로에 404를, 미지원 메서드에 405를 반환하며 소켓 읽기 타임아웃과 요청 헤더 크기 상한을 적용한다.",
+      "basis": "외부 웹 프레임워크 의존성 없이 Python displacy.serve의 즉시 미리보기 경험(F-1)과 오프라인 CI에서의 임시 포트(port: 0) HTTP 왕복 검증 가능성을 함께 확보하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-219",
+      "title": "spacy-cli 바이너리 크레이트 편입, 테스트 가능 이중 진입점, 및 clap v4 격리 계약",
+      "statement": "워크스페이스 루트 Cargo.toml의 멤버 목록에 순수 Rust CLI 바이너리 크레이트 crates/spacy-cli를 신설·편입한다(crates/spacy-displacy 포함 총 11개 멤버). 패키지명은 spacy-cli, 바이너리 타깃명은 spacy([[bin]] name = \"spacy\")로 설정하고, 실제 파싱·실행 로직은 src/lib.rs(run_cli_from_args 및 CliIo 입출력 주입 경계)에 두고 src/main.rs는 얇은 진입점으로 분리한다. 어떤 라이브러리 크레이트도 spacy-cli를 역참조하지 않도록 단방향 격리하며, edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)], 선택적 가속 피처(cuda, apple-accelerate) 단방향 전달을 승계하고, CLI 인자 파서로 clap v4(derive 피처)를 워크스페이스 루트 [workspace.dependencies]에 단일 선언해 crates/spacy-cli 내부로만 격리 소비한다.",
+      "basis": "DQ-175의 CLI·라이브러리 격리 원칙을 준수하면서도 Python spaCy와 동일한 spacy <subcommand> 실행 경험(F-1)과 인프로세스·실바이너리 양면 테스트 가능성을 확보하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-220",
+      "title": "spacy-cli 공통 규약(설정 오버라이드, --gpu-id, 종료 코드, 출력 격리) 계약",
+      "statement": "crates/spacy-cli 전역 공통 규약으로 명령줄 잔여 인자의 점 표기 설정 오버라이드(--<section>.<key> <value> 및 --<section>.<key>=<value>)를 parse_config_overrides로 파싱하되 점(.) 없는 미지 플래그나 값 누락은 SpacyError::InvalidInput으로 즉시 거부한다. --gpu-id/-g는 기본값 -1(CPU, spacy::require_cpu())로 두고 0 이상이면 spacy::require_gpu(id)?를 호출해 가속기 미가용 시 CPU로 조용히 폴백하지 않는다(DQ-170). 종료 코드는 성공 0, 실행·검증 오류 1(stderr에 DD: 표지 없는 SpacyError 출력), 인자 구문 오류 2로 통일하며 추가 tracing 구독자 크레이트는 도입하지 않는다.",
+      "basis": "모든 서브커맨드에서 설정 오버라이드, 하드웨어 가속 선택, 및 오류 보고 동작이 일관되게 유지되도록 하고 조용한 CPU 폴백과 미지 옵션 무시를 원천 차단하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-221",
+      "title": "spacy-cli 설정·데이터 변환·진단·정보 조회 서브커맨드 8종 계약",
+      "statement": "crates/spacy-cli에 설정·데이터 변환·진단·정보 조회 서브커맨드 8종(init config, init fill-config, convert, debug config, debug data, debug model, find-threshold, info)을 구현한다. init fill-config는 rej:reflection-fill-config를 준수해 언어 기본 설정과 내장 팩토리 기본 설정의 정적 Config::merge 병합으로 동작하며 Python 동적 코드 로딩용 --code 인자를 명시적으로 거부한다. convert는 CoNLL-U·CoNLL·NER/IOB·spaCy v2 JSON·JSONL·.spacy 입력을 결정론적 DocBin .spacy 또는 JSON으로 변환하며, debug 계열 3종과 find-threshold·info는 손상된 설정·빈 코퍼스·미지원 컴포넌트·미존재 모델에 대해 비영 종료 코드와 명시적 오류를 반환한다.",
+      "basis": "Python spaCy CLI의 프로젝트 초기화·데이터 전처리·모델 진단 경험(F-1)을 정적 링크 Rust 아키텍처와 엄격 오류 검증 규율 안에서 완결하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-222",
+      "title": "spacy-cli 실행 서브커맨드 6종의 라이브러리 1:1 위임 및 --code 거부·CliIo 연결 계약",
+      "statement": "crates/spacy-cli의 실행 서브커맨드 6종(train, pretrain, evaluate, assemble, apply, benchmark speed)은 학습·평가·조립 로직을 CLI 내부에 중복 구현하지 않고 spacy 파사드 및 spacy-training·spacy-displacy 정본 진입점에 1:1 위임하는 얇은 어댑터로 구성한다. --gpu-id/-g, parse_config_overrides, builtin_training_registry_hub(), 그리고 ConsoleLogger::with_writer를 포함한 CliIo 입출력 스트림을 일관 적용하며, Python 동적 코드 로딩용 --code/-c 인자는 조용히 무시하지 않고 SpacyError::InvalidInput으로 거부한다.",
+      "basis": "라이브러리와 CLI 사이의 동작 분기를 제거하고, 오프라인 CLI 통합 테스트에서 콘솔 로거와 평가 표 출력을 결정론적으로 검증할 수 있게 하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-223",
+      "title": "spacy-cli 학습·사전학습·평가·조립·추론·벤치마크 서브커맨드 6종 계약",
+      "statement": "crates/spacy-cli에 실행·평가·추론·벤치마크 서브커맨드 6종을 구현한다. train은 load_config -> init_nlp_with_options -> train_with_options(--output 선택적 체크포인팅)로, pretrain은 pretrain_with_options(--resume-path·--epoch-resume 지원)로, evaluate는 spacy::load_with_options -> Corpus -> evaluate_with_options(--output JSON 및 --displacy-path spacy_displacy HTML/SVG 시각화 출력 연동)로, assemble은 init_nlp_with_options -> nlp.to_disk로, apply는 spacy::load_with_options -> nlp.pipe_with_options -> DocBin::to_disk로, benchmark speed는 std::time::Instant 기반 워밍업·측정 패스와 WPS/DPS 보고로 동작한다. 빈 코퍼스, --batch-size == 0, 손상 입력, 및 파일 부재는 명시적 오류로 거부한다.",
+      "basis": "training-1~training-3에서 구축한 학습·사전학습·평가 엔진과 training-4의 displacy 시각화 엔진을 단일 CLI 워크플로로 완결 연결하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-224",
+      "title": "download·package용 네트워크 및 아카이브 외부 의존성의 crates/spacy-cli 단독 격리 계약",
+      "statement": "download와 package 서브커맨드에 필요한 네트워크·아카이브 외부 의존성은 라이브러리 크레이트에 일절 추가하지 않고, 워크스페이스 루트 [workspace.dependencies]에 단일 선언한 뒤 오직 crates/spacy-cli 내부로만 격리 소비한다. HTTPS 전송은 동기식 경량 클라이언트 ureq(C/OpenSSL 네이티브 빌드 도구 없는 최소 TLS 피처)와 비공개 HttpTransport 트레이트 뒤로 격리하고, .tar.gz 처리는 기존 flate2와 tar 크레이트 조합으로, .whl 해제는 default-features = false(deflate 최소 피처) zip 크레이트로 구현하며 #![deny(unsafe_code)] 규율을 유지한다.",
+      "basis": "F-2·DQ-3의 시점 중립성 및 외부 타입 격리 원칙을 준수하면서 비동기 런타임이나 시스템 C 라이브러리 결합 없이 이식성 높은 모델 배포·수신 기능을 제공하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-225",
+      "title": "spacy package 모델 검증, 표준 중첩 디렉터리 조립, 및 결정론적 .tar.gz 생성 계약",
+      "statement": "spacy package <input_dir> <output_dir>은 config.cfg와 meta.json(필수 필드 lang, name, version)을 검증한 뒤 explosion/spacy-models 및 spacy::load 중첩 탐색 규약(DQ-159)과 호환되는 표준 디렉터리({lang}_{name}-{version}/{lang}_{name}/{lang}_{name}-{version}/, 최상위 meta.json·README.md)를 조립한다. --build는 sdist(사전순 엔트리 정렬 및 정규화 헤더 메타데이터 기반 결정론적 .tar.gz)와 none을 지원하며, 기존 대상 존재 시 --force가 없으면 덮어쓰지 않고 오류를 반환하고 Python setuptools에 의존하는 --build wheel 요청은 명시적 SpacyError::InvalidInput으로 거부한다.",
+      "basis": "학습 완료 모델을 결정론적이고 재현 가능한 아카이브로 패키징하여 spacy download 및 spacy::load와 무변환으로 호환되게 하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-226",
+      "title": "spacy download 보안 해제·원자적 설치 및 spacy_ml::util::default_models_dir() 5단계 spacy::load 연동 계약",
+      "statement": "spacy download <model>은 기본 모드에서 explosion/spacy-models의 compatibility.json을 조회해 호환 최신 릴리스 아카이브(.tar.gz 우선, .whl 수용)를 내려받고, --direct 모드에서는 버전 명시 모델명·직접 URL·로컬 아카이브 경로 설치를 지원한다. 아카이브 해제 시 상위 경로 순회(..)·절대 경로·외부 대상 링크(Zip Slip)를 엄격 차단하고 임시 스테이징 디렉터리에서 config.cfg·meta.json 유효성을 검증한 뒤 원자적으로 설치한다. 아울러 무외부크레이트 표준 std::env 기반 spacy_ml::util::default_models_dir() -> Option<PathBuf>를 추가·재노출하여 spacy::load 결정론적 탐색 순서(DQ-159)의 5단계로 연동하며, download 설치 경로 우선순위를 --install-dir -> SPACY_MODEL_DIR -> default_models_dir()로 통일한다.",
+      "basis": "spacy download로 설치한 모델을 별도 환경변수 설정 없이 spacy::load로 즉시 적재하는 Python spaCy 사용자 경험(F-1)을 아카이브 보안과 원자적 설치 보장 아래 구현하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-227",
+      "title": "최상위 spacy 파사드(src/lib.rs)의 spacy::displacy·default_models_dir 최종 통합 재노출 계약",
+      "statement": "루트 Cargo.toml과 최상위 파사드 크레이트 spacy(src/lib.rs)에 spacy-displacy를 연결하여 pub mod displacy { pub use spacy_displacy::*; } 및 핵심 시각화 기호(DisplacyStyle, RenderOptions, DepRenderer, EntRenderer, SpanRenderer, ManualRenderData, render_doc, render_docs, render_span, render_manual, render_manual_json, 및 #[cfg(not(target_arch = \"wasm32\"))] 아래 ServeOptions, DisplacyServer, serve, serve_manual)를 재노출한다. spacy::util::default_models_dir 경로 정합, 기존 공개 표면 하위 호환, spacy::prelude 미신설 원칙(DQ-110), 및 crates/spacy-cli까지의 선택적 가속 피처(cuda, apple-accelerate) 단방향 전달을 완결한다.",
+      "basis": "DQ-1·DQ-110·DQ-172·DQ-186·DQ-200·DQ-214의 최상위 파사드 단일 의존성 원칙을 시각화 계층과 모델 탐색 경로까지 최종 완결하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-228",
+      "title": "training-4 3층 최종 검증 체계(상시 오프라인 E2E·와이어 감사·선택적 외부 환경 교차 검증) 계약",
+      "statement": "training-4의 최종 품질 검증을 3층 구조로 강제한다. 첫째, 1층(상시 오프라인 CI 및 전체 생애주기 E2E)은 spacy-displacy 단위·XSS·로컬 DisplacyServer HTTP 왕복 검증, spacy-cli 16종 서브커맨드 통합 테스트, 그리고 init config -> init fill-config -> convert -> debug config -> debug data -> pretrain -> train -> debug model -> evaluate --displacy-path -> find-threshold -> package -> 로컬 모의 HTTP 서버 download -> spacy::load -> info -> apply -> benchmark speed -> displacy::render_doc 전체 E2E 시나리오를 통과한다. 둘째, 2층(오프라인 포맷·와이어 감사)은 로컬 python3 표준 라이브러리와 msgpack으로 package .tar.gz, convert .spacy, evaluate HTML/SVG 출력을 검증한다. 셋째, 3층(선택적 외부 환경 #[ignore] 스위트, 상시 컴파일 보장)은 실네트워크 download 검증과 SPACY_PYTHON 환경 기반 Python spaCy <-> Rust spacy 양방향 직렬화 교차 로드 검증을 분리 제공한다.",
+      "basis": "오프라인 환경에서 재현 가능한 CI(DQ-6)를 지키면서도 추론·학습·사전학습·평가·시각화·패키징·다운로드 전 생애주기의 통합 정합성과 선택적 실환경 호환성 검증 경로를 완결하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
     }
   ]
 }

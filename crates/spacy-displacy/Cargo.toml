@@ -1,0 +1,12 @@
+[package]
+name = "spacy-displacy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lightweight pure safe Rust displaCy SVG/HTML visualizer and optional local preview server"
+
+[dependencies]
+spacy-core = { workspace = true }
+spacy-infra = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }

@@ -223,28 +223,38 @@ fn resolve_load_target(name_or_path: &Path, search_paths: &[PathBuf]) -> Result<
         }
     }
 
+    // DD:DQ-226 — Stage 5 fallback: search per-user default_models_dir() populated by spacy download.
+    if let Some(default_dir) = util::default_models_dir() {
+        let candidate = default_dir.join(name_or_path);
+        if candidate.exists() {
+            return resolve_model_dir_at(&candidate);
+        }
+    }
+
     Err(SpacyError::domain(
         "E050",
         format!(
-            "Can't find model '{}'. It doesn't seem to be a local path or present in search_paths, SPACY_MODEL_PATH, or SPACY_MODEL_DIR.",
+            "Can't find model '{}'. It doesn't seem to be a local path or present in search_paths, SPACY_MODEL_PATH, SPACY_MODEL_DIR, or the default models directory.",
             name_or_path.display()
         ),
     ))
 }
 
 /// Load a [`Language`] pipeline from `"blank:<lang>"`, a local model directory (direct or nested
-/// `<pkg>-<ver>` package layout), or `SPACY_MODEL_PATH` / `SPACY_MODEL_DIR` (`DQ-156`).
+/// `<pkg>-<ver>` package layout), `SPACY_MODEL_PATH` / `SPACY_MODEL_DIR`, or
+/// [`util::default_models_dir`] (`DQ-156`, `DQ-226`).
 pub fn load(name_or_path: impl AsRef<Path>) -> Result<Language> {
     load_with_options(name_or_path, LoadOptions::default())
 }
 
-/// Load a [`Language`] pipeline with explicit [`LoadOptions`] (`DQ-156`).
+/// Load a [`Language`] pipeline with explicit [`LoadOptions`] (`DQ-156`, `DQ-226`).
 ///
 /// Resolution order:
 /// 1. `"blank:<lang>"`
 /// 2. Direct path (`config.cfg` directly -> `meta.json` `{lang}_{name}-{version}` -> deterministic 1-level `<pkg>-<ver>/config.cfg`; `E053` if directory exists without `config.cfg`)
 /// 3. [`LoadOptions::search_paths`]
 /// 4. Environment variables `SPACY_MODEL_PATH` (`std::env::split_paths`) and `SPACY_MODEL_DIR`
+/// 5. Per-user [`util::default_models_dir`]
 ///
 /// Fails with `E050` if no path matches. Injects [`LoadOptions::ops`] into all loaded built-in
 /// [`TrainablePipe`]s and wires `Tok2VecListener` channels via [`connect_tok2vec_listeners`].

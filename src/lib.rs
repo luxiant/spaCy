@@ -25,7 +25,12 @@
 // DD:DQ-186 — Re-export spacy::training, spacy::scorer, and core Layer 7 convenience symbols through the top-level facade without introducing spacy::prelude.
 // DD:DQ-200 — Re-export training-2 orchestration types, option structs, GoldState, TrainingDispatchRegistry, and free-function entry points through top-level spacy facade without spacy::prelude.
 // DD:DQ-214 — Re-export training-3 init_nlp, train, pretrain, summaries, and TrainingLogger/ConsoleLogger through top-level spacy facade without spacy::prelude.
+// DD:DQ-227 — Re-export spacy::displacy, core visualization symbols, and util::default_models_dir through the top-level spacy facade without spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
+pub mod displacy {
+    //! Pure safe Rust displaCy visualization surface re-exported from `spacy_displacy` (`DQ-227`).
+    pub use spacy_displacy::*;
+}
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
     ExtensionRegistry, ExtensionSpec, ExtensionTarget, FloretConfig, HashId, LexAttrGetters,
@@ -36,6 +41,12 @@ pub use spacy_core::{
     VocabOptions, WritingSystem, attrs, get_string_id, hash_string, lex_attrs, lexeme, morphology,
     parts_of_speech, strings, structs, symbols, tokens, typedefs, vectors, vocab,
 };
+pub use spacy_displacy::{
+    DepRenderer, DisplacyStyle, EntRenderer, ManualRenderData, RenderOptions, SpanRenderer,
+    render_doc, render_docs, render_manual, render_manual_json, render_span,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use spacy_displacy::{DisplacyServer, ServeOptions, serve, serve_manual};
 pub use spacy_infra::config::{
     Config, ConfigSection, ConfigValue, ResolvedConfig, ResolvedNode, ResolvedSection,
 };
@@ -2217,5 +2228,78 @@ after_init = null
         assert!(eval.get("tag_acc").and_then(ScoreValue::as_f64).unwrap() >= 0.9);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn facade_reexports_displacy_and_default_models_dir_training_4() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+
+        let vocab = std::sync::Arc::new(Vocab::new());
+        let mut doc = Doc::from_words(
+            std::sync::Arc::clone(&vocab),
+            &["Apple", "builds", "Rust"],
+            Some(&[true, true, false]),
+        )
+        .unwrap();
+        let org_id = vocab.strings().add("ORG").unwrap();
+        doc.set_ents(
+            &[SpanRecord::with_label(0, 1, org_id)],
+            SetEntsDefault::Outside,
+        )
+        .unwrap();
+
+        let ent_html =
+            displacy::render_doc(&doc, DisplacyStyle::Ent, &RenderOptions::default()).unwrap();
+        assert!(ent_html.contains("Apple"));
+        assert!(ent_html.contains("ORG"));
+
+        let top_html = render_manual(
+            &[ManualRenderData::Ent(displacy::ManualEntData {
+                text: String::from("Berlin"),
+                ents: vec![displacy::ManualEntSpan {
+                    start: 0,
+                    end: 6,
+                    label: String::from("GPE"),
+                    kb_id: String::new(),
+                    kb_url: String::from("#"),
+                }],
+                title: None,
+                settings: Default::default(),
+            })],
+            DisplacyStyle::Ent,
+            &RenderOptions::default(),
+        )
+        .unwrap();
+        assert!(top_html.contains("Berlin"));
+
+        // Verify DisplacyServer is re-exported at both spacy::* and spacy::displacy::*.
+        let server = DisplacyServer::start_docs(
+            &[&doc],
+            DisplacyStyle::Ent,
+            &RenderOptions::default(),
+            &ServeOptions {
+                host: String::from("127.0.0.1"),
+                port: 0,
+                auto_select_port: false,
+            },
+        )
+        .unwrap();
+        let mut stream = TcpStream::connect(server.local_addr()).unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(response.contains("Apple"));
+        server.shutdown();
+
+        // Verify spacy::util::default_models_dir() path parity.
+        let _models_dir: Option<std::path::PathBuf> = util::default_models_dir();
+        assert_eq!(
+            util::default_models_dir(),
+            training::util::default_models_dir()
+        );
     }
 }

@@ -139,6 +139,20 @@ impl SpanCategorizer {
         self.threshold
     }
 
+    /// Update the span score threshold in both the cached field and component `cfg`.
+    pub fn set_threshold(&mut self, threshold: f32) -> Result<()> {
+        if !threshold.is_finite() {
+            return Err(SpacyError::InvalidInput(format!(
+                "SpanCategorizer threshold must be finite, got {threshold}."
+            )));
+        }
+        self.threshold = threshold;
+        self.core
+            .cfg_mut()
+            .insert("threshold", ConfigValue::Float(f64::from(threshold)));
+        Ok(())
+    }
+
     /// Return the maximum number of positive labels assigned per candidate span (`None` = unlimited).
     #[must_use]
     pub const fn max_positive(&self) -> Option<usize> {

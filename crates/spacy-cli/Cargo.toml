@@ -1,0 +1,26 @@
+[package]
+name = "spacy-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure safe Rust spaCy command-line interface (spacy)"
+
+[[bin]]
+name = "spacy"
+path = "src/main.rs"
+doc = false
+
+[features]
+default = []
+cuda = ["spacy/cuda"]
+apple-accelerate = ["spacy/apple-accelerate"]
+
+[dependencies]
+spacy = { path = "../.." }
+spacy-displacy = { workspace = true }
+serde = { workspace = true }
+flate2 = { workspace = true }
+clap = { workspace = true }
+ureq = { workspace = true }
+tar = { workspace = true }
+zip = { workspace = true }

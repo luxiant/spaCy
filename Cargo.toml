@@ -9,6 +9,8 @@ members = [
     "crates/spacy-rules",
     "crates/spacy-ml",
     "crates/spacy-training",
+    "crates/spacy-displacy",
+    "crates/spacy-cli",
     "crates/xtask",
 ]
 
@@ -28,6 +30,10 @@ tracing = "0.1"
 fancy-regex = "0.21"
 faer = { version = "0.24", default-features = false, features = ["std"] }
 cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "cublas", "dynamic-loading", "cuda-version-from-build-system", "fallback-latest"] }
+clap = { version = "4.6", features = ["derive"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"] }
+tar = { version = "0.4", default-features = false }
+zip = { version = "2.6", default-features = false, features = ["deflate-flate2", "flate2"] }
 spacy-infra = { path = "crates/spacy-infra" }
 spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-core = { path = "crates/spacy-core" }
@@ -35,6 +41,7 @@ spacy-language = { path = "crates/spacy-language" }
 spacy-rules = { path = "crates/spacy-rules" }
 spacy-ml = { path = "crates/spacy-ml" }
 spacy-training = { path = "crates/spacy-training" }
+spacy-displacy = { path = "crates/spacy-displacy" }
 
 [package]
 name = "spacy"
@@ -55,3 +62,4 @@ spacy-language = { workspace = true }
 spacy-rules = { workspace = true }
 spacy-ml = { workspace = true }
 spacy-training = { workspace = true }
+spacy-displacy = { workspace = true }
