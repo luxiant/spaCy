@@ -1,6 +1,7 @@
-//! Explicit Layer 7 [`RegistryHub`] integration across 6 training namespaces
-//! (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`)
-//! with strongly typed `Send + Sync` downcast wrappers (`DQ-180`, `DQ-183`, `DQ-184`, `DQ-185`).
+//! Explicit Layer 7 [`RegistryHub`] integration across 8 training namespaces
+//! (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`,
+//! `"callbacks"`, `"loggers"`) plus `"architectures"` pretraining objectives
+//! with strongly typed `Send + Sync` downcast wrappers (`DQ-180`, `DQ-183`~`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -19,11 +20,16 @@ use crate::augment::{
     combined_augmenters, lower_casing_augmenter, orth_variants_augmenter,
 };
 use crate::batchers::{minibatch_by_padded, minibatch_by_sequence, minibatch_by_words};
+use crate::callbacks::create_copy_from_base_model;
 use crate::corpus::{Corpus, CorpusConfig, JsonlCorpus, PlainTextCorpus, read_labels};
 use crate::example::Example;
+use crate::loggers::{ConsoleLogger, ConsoleLoggerOptions, LoggerFactory, validate_progress_bar};
 use crate::optimizer::{
     AdamConfig, DEFAULT_BETA1, DEFAULT_BETA2, DEFAULT_EPS, DEFAULT_GRAD_CLIP, DEFAULT_L2,
     DEFAULT_LEARN_RATE, Optimizer, SgdConfig,
+};
+use crate::pretrain_objectives::{
+    PretrainCharacters, PretrainObjectiveFactory, PretrainVectorLoss, PretrainVectors,
 };
 use crate::schedule::{
     CompoundingSchedule, ConstantSchedule, ConstantThenSchedule, CyclicTriangularSchedule,
@@ -39,6 +45,9 @@ use crate::scorer::{
 // DD:DQ-183 — Register all 16 upstream @scorers factories into RegistryHub with public ScorerFn newtype wrapper.
 // DD:DQ-184 — Register all 8 built-in @schedules factories into RegistryHub with public ScheduleFactory newtype wrapper.
 // DD:DQ-185 — Register Adam.v1, SGD.v1, and RAdam.v1 into @optimizers and expose builtin_training_registry_hub().
+// DD:DQ-204 — Register spacy.copy_from_base_model.v1 into @callbacks reusing LanguageCallback.
+// DD:DQ-210 — Register spacy.ConsoleLogger.v1/.v2/.v3 into @loggers using LoggerFactory with strict validation.
+// DD:DQ-211 — Register spacy.PretrainCharacters.v1 and spacy.PretrainVectors.v1 into @architectures via PretrainObjectiveFactory.
 
 const DEFAULT_SPANS_KEY: &str = "sc";
 
@@ -295,6 +304,26 @@ fn opt_string(sec: &ResolvedSection, key: &str, default: &str) -> Result<String>
     }
 }
 
+fn opt_optional_path(sec: &ResolvedSection, key: &str) -> Result<Option<PathBuf>> {
+    match sec.get_value(key) {
+        None | Some(ConfigValue::Null) => Ok(None),
+        Some(ConfigValue::String(s)) => Ok(Some(PathBuf::from(s))),
+        Some(other) => Err(SpacyError::Config(format!(
+            "expected optional string path for '{key}', got {other:?}"
+        ))),
+    }
+}
+
+fn opt_optional_string(sec: &ResolvedSection, key: &str) -> Result<Option<String>> {
+    match sec.get_value(key) {
+        None | Some(ConfigValue::Null) => Ok(None),
+        Some(ConfigValue::String(s)) => Ok(Some(s.clone())),
+        Some(other) => Err(SpacyError::Config(format!(
+            "expected optional string for '{key}', got {other:?}"
+        ))),
+    }
+}
+
 fn req_schedule_or_f64(sec: &ResolvedSection, key: &str) -> Result<FloatSchedule> {
     if let Ok(sf) = sec.get_object_as::<ScheduleFactory>(key) {
         return Ok(sf.build());
@@ -392,9 +421,10 @@ fn config_str_vec(val: Option<&ConfigValue>) -> Result<Vec<String>> {
     }
 }
 
-/// Register all built-in Layer 7 training factories into `hub` across 6 namespaces
-/// (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`)
-/// without touching any global state (`DQ-180`, `DQ-183`, `DQ-184`, `DQ-185`).
+/// Register all built-in Layer 7 training factories into `hub` across 8 namespaces
+/// (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`,
+/// `"callbacks"`, `"loggers"`) plus `"architectures"` pretraining objectives without touching
+/// any global state (`DQ-180`, `DQ-183`~`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
 #[allow(clippy::too_many_lines)]
 pub fn register_builtin_training_registries(hub: &mut RegistryHub) -> Result<()> {
     // -------------------------------------------------------------------------
@@ -774,6 +804,92 @@ pub fn register_builtin_training_registries(hub: &mut RegistryHub) -> Result<()>
         })))
     })?;
 
+    // -------------------------------------------------------------------------
+    // @callbacks (1 built-in pure Rust entry: spacy.copy_from_base_model.v1)
+    // -------------------------------------------------------------------------
+    register_if_absent(hub, "callbacks", "spacy.copy_from_base_model.v1", |sec| {
+        let tokenizer = opt_optional_path(&sec, "tokenizer")?;
+        let vocab = opt_optional_path(&sec, "vocab")?;
+        let cb = create_copy_from_base_model(tokenizer, vocab)?;
+        Ok(Box::new(cb))
+    })?;
+
+    // -------------------------------------------------------------------------
+    // @loggers (3 built-in entries: ConsoleLogger.v1, .v2, .v3)
+    // -------------------------------------------------------------------------
+    register_if_absent(hub, "loggers", "spacy.ConsoleLogger.v1", |sec| {
+        let progress_bar = opt_bool(&sec, "progress_bar", false)?;
+        let opts = ConsoleLoggerOptions {
+            progress_bar: if progress_bar {
+                Some(String::from("eval"))
+            } else {
+                None
+            },
+            console_output: true,
+            output_file: None,
+        };
+        Ok(Box::new(LoggerFactory::new(move || {
+            Ok(Box::new(ConsoleLogger::with_options(opts.clone())?))
+        })))
+    })?;
+
+    register_if_absent(hub, "loggers", "spacy.ConsoleLogger.v2", |sec| {
+        let progress_bar = opt_bool(&sec, "progress_bar", false)?;
+        let console_output = opt_bool(&sec, "console_output", true)?;
+        let output_file = opt_optional_path(&sec, "output_file")?;
+        let opts = ConsoleLoggerOptions {
+            progress_bar: if progress_bar {
+                Some(String::from("eval"))
+            } else {
+                None
+            },
+            console_output,
+            output_file,
+        };
+        Ok(Box::new(LoggerFactory::new(move || {
+            Ok(Box::new(ConsoleLogger::with_options(opts.clone())?))
+        })))
+    })?;
+
+    register_if_absent(hub, "loggers", "spacy.ConsoleLogger.v3", |sec| {
+        let progress_bar = opt_optional_string(&sec, "progress_bar")?;
+        validate_progress_bar(progress_bar.as_deref())?;
+        let console_output = opt_bool(&sec, "console_output", true)?;
+        let output_file = opt_optional_path(&sec, "output_file")?;
+        let opts = ConsoleLoggerOptions {
+            progress_bar,
+            console_output,
+            output_file,
+        };
+        Ok(Box::new(LoggerFactory::new(move || {
+            Ok(Box::new(ConsoleLogger::with_options(opts.clone())?))
+        })))
+    })?;
+
+    // -------------------------------------------------------------------------
+    // @architectures (2 built-in pretraining objectives)
+    // -------------------------------------------------------------------------
+    register_if_absent(hub, "architectures", "spacy.PretrainCharacters.v1", |sec| {
+        let maxout_pieces = opt_usize(&sec, "maxout_pieces", 3)?;
+        let hidden_size = opt_usize(&sec, "hidden_size", 300)?;
+        let n_characters = opt_usize(&sec, "n_characters", 4)?;
+        let validated = PretrainCharacters::new(maxout_pieces, hidden_size, n_characters)?;
+        Ok(Box::new(PretrainObjectiveFactory::new(move || {
+            Ok(Box::new(validated.clone()))
+        })))
+    })?;
+
+    register_if_absent(hub, "architectures", "spacy.PretrainVectors.v1", |sec| {
+        let maxout_pieces = opt_usize(&sec, "maxout_pieces", 3)?;
+        let hidden_size = opt_usize(&sec, "hidden_size", 300)?;
+        let loss_str = opt_string(&sec, "loss", "cosine")?;
+        let loss = PretrainVectorLoss::parse(&loss_str)?;
+        let validated = PretrainVectors::new(maxout_pieces, hidden_size, loss)?;
+        Ok(Box::new(PretrainObjectiveFactory::new(move || {
+            Ok(Box::new(validated.clone()))
+        })))
+    })?;
+
     Ok(())
 }
 
@@ -799,8 +915,9 @@ fn parse_adam_config(sec: &ResolvedSection) -> Result<AdamConfig> {
 }
 
 /// Construct a unified [`RegistryHub`] pre-populated with all `spacy-ml` namespaces
-/// (`architectures`, `layers`, `misc`) plus all 6 Layer 7 training namespaces
-/// (`readers`, `batchers`, `augmenters`, `scorers`, `schedules`, `optimizers`) (`DQ-185`).
+/// (`architectures`, `layers`, `misc`) plus all 8 Layer 7 training namespaces
+/// (`readers`, `batchers`, `augmenters`, `scorers`, `schedules`, `optimizers`,
+/// `callbacks`, `loggers`) and pretraining objectives (`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
 pub fn builtin_training_registry_hub() -> Result<RegistryHub> {
     let mut hub = builtin_registry_hub()?;
     register_builtin_training_registries(&mut hub)?;
@@ -887,6 +1004,23 @@ mod tests {
         }
         for name in ["Adam.v1", "SGD.v1", "RAdam.v1"] {
             assert!(hub.contains("optimizers", name), "missing optimizer {name}");
+        }
+        assert!(
+            hub.contains("callbacks", "spacy.copy_from_base_model.v1"),
+            "missing callback spacy.copy_from_base_model.v1"
+        );
+        for name in [
+            "spacy.ConsoleLogger.v1",
+            "spacy.ConsoleLogger.v2",
+            "spacy.ConsoleLogger.v3",
+        ] {
+            assert!(hub.contains("loggers", name), "missing logger {name}");
+        }
+        for name in ["spacy.PretrainCharacters.v1", "spacy.PretrainVectors.v1"] {
+            assert!(
+                hub.contains("architectures", name),
+                "missing pretrain objective {name}"
+            );
         }
 
         // Resolve a realistic spaCy v3 config snippet bottom-up.

@@ -1,30 +1,40 @@
-//! Layer 7 training and evaluation foundation for the Rust port of spaCy (`DQ-175`~`DQ-185`).
+//! Layer 7 training and evaluation foundation for the Rust port of spaCy (`DQ-175`~`DQ-214`).
 //!
 //! Provides pure safe Rust token alignment, `Example` and `iob_utils`, streaming `Corpus`
 //! loaders, data augmenters, minibatchers, the `Scorer` evaluation engine, `Schedule` and
 //! `Optimizer` (`Adam`, `SGD`, `RAdam`, EMA averages), Layer 7 extension traits with
-//! `TrainingDispatchRegistry`, and built-in training registry integration.
+//! `TrainingDispatchRegistry`, full pipeline component training and dynamic oracles,
+//! config-driven `init_nlp`, end-to-end supervised `train`, `ConsoleLogger`, Tok2Vec
+//! `pretrain`, and built-in 8-namespace training registry integration.
 
 #![deny(unsafe_code)]
 
 // DD:DQ-175 — Integrate crates/spacy-training with unidirectional dependencies, #![deny(unsafe_code)], and zero new external crates.
+// DD:DQ-202 — Organize training-3 into 6 focused modules (callbacks, initialize, train_loop, loggers, pretrain_objectives, pretrain) with zero lower-crate edits.
+// DD:DQ-214 — Export training-3 modules, config-driven init_nlp, train, pretrain, loggers, and callbacks at crate root.
 // DD:F-2 — Keep public exports free of external crate types (serde_json, tracing internals).
 
 pub mod alignment;
 pub mod augment;
 pub mod batchers;
+pub mod callbacks;
 pub mod components;
 pub mod corpus;
 pub mod diag;
 pub mod dispatch;
 pub mod example;
+pub mod initialize;
 pub mod iob_utils;
 pub mod language_ext;
+pub mod loggers;
 pub mod optimizer;
 pub mod oracle;
+pub mod pretrain;
+pub mod pretrain_objectives;
 pub mod registry;
 pub mod schedule;
 pub mod scorer;
+pub mod train_loop;
 pub mod traits;
 pub mod util;
 
@@ -64,6 +74,11 @@ pub use scorer::{
     weighted_score_total,
 };
 // DD:DQ-200 — Expand spacy_training public exports with components, oracle, dispatch, language_ext, GoldState, option structs, and free-function entry points.
+pub use callbacks::{
+    BeforeUpdateCallback, create_copy_from_base_model, resolve_before_update_from_section,
+    resolve_callback_from_section, resolve_optional_before_update_callback,
+    resolve_optional_callback,
+};
 pub use components::{
     Tok2VecBatchHandle, begin_tok2vec_batch, categorical_crossentropy, cosine_distance,
     cpu_log_loss, finish_tok2vec_batch, initialize_lemmatizer_from_dir,
@@ -74,13 +89,30 @@ pub use dispatch::{
     finish_update_pipe_dispatched, initialize_pipe_dispatched, rehearse_pipe_dispatched,
     resume_training_pipe_dispatched, score_pipe_dispatched, update_pipe_dispatched,
 };
+pub use initialize::{InitNlpOptions, get_sourced_components, init_nlp, init_nlp_with_options};
 pub use language_ext::{
     evaluate_language, evaluate_language_per_component, initialize_language, rehearse_language,
     resume_training_language, update_language,
 };
+pub use loggers::{
+    ConsoleLogger, ConsoleLoggerOptions, LoggerFactory, NoopLogger, TrainingLogger,
+    TrainingStepInfo, resolve_logger_from_section, validate_progress_bar,
+};
 pub use oracle::{
     ArcEagerGoldState, BiluoGoldState, GoldState, INVALID_ACTION_COST, set_arc_eager_costs,
     set_biluo_costs,
+};
+pub use pretrain::{
+    DEFAULT_MLM_MASK_PROB, PretrainOptions, PretrainSummary, parse_resume_epoch, pretrain,
+    pretrain_with_options,
+};
+pub use pretrain_objectives::{
+    PretrainCharacters, PretrainObjective, PretrainObjectiveFactory, PretrainVectorLoss,
+    PretrainVectors, multi_softmax, resolve_objective_from_section,
+};
+pub use train_loop::{
+    DIR_MODEL_BEST, DIR_MODEL_LAST, TrainOptions, TrainSummary, train, train_from_config,
+    train_with_options, with_pipeline_averages,
 };
 pub use traits::{
     EvaluateOptions, InitializeOptions, LanguageTrainingExt, RehearseOptions, ScorablePipe,

@@ -24,6 +24,7 @@
 // DD:DQ-172 — Re-export prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops, and unified spacy::tensor accelerator surface.
 // DD:DQ-186 — Re-export spacy::training, spacy::scorer, and core Layer 7 convenience symbols through the top-level facade without introducing spacy::prelude.
 // DD:DQ-200 — Re-export training-2 orchestration types, option structs, GoldState, TrainingDispatchRegistry, and free-function entry points through top-level spacy facade without spacy::prelude.
+// DD:DQ-214 — Re-export training-3 init_nlp, train, pretrain, summaries, and TrainingLogger/ConsoleLogger through top-level spacy facade without spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -90,11 +91,16 @@ pub use spacy_tensor::{
 pub use spacy_training as training;
 pub use spacy_training::scorer;
 pub use spacy_training::{
-    Alignment, Corpus, EvaluateOptions, Example, ExampleDict, GoldState, InitializeOptions,
-    LanguageTrainingExt, Optimizer, PRFScore, RehearseOptions, Schedule, ScorablePipe, ScoreMap,
-    ScoreValue, Scorer, TokenizerScoringExt, TrainableComponent, TrainingDispatchRegistry,
-    TransitionOracle, UpdateOptions, evaluate_language, evaluate_language_per_component,
-    initialize_language, rehearse_language, resume_training_language, update_language,
+    Alignment, BeforeUpdateCallback, ConsoleLogger, ConsoleLoggerOptions, Corpus, EvaluateOptions,
+    Example, ExampleDict, GoldState, InitNlpOptions, InitializeOptions, LanguageTrainingExt,
+    LoggerFactory, NoopLogger, Optimizer, PRFScore, PretrainCharacters, PretrainObjective,
+    PretrainObjectiveFactory, PretrainOptions, PretrainSummary, PretrainVectorLoss,
+    PretrainVectors, RehearseOptions, Schedule, ScorablePipe, ScoreMap, ScoreValue, Scorer,
+    TokenizerScoringExt, TrainOptions, TrainSummary, TrainableComponent, TrainingDispatchRegistry,
+    TrainingLogger, TrainingStepInfo, TransitionOracle, UpdateOptions, evaluate_language,
+    evaluate_language_per_component, init_nlp, init_nlp_with_options, initialize_language,
+    pretrain, pretrain_with_options, rehearse_language, resume_training_language, train,
+    train_from_config, train_with_options, update_language, with_pipeline_averages,
 };
 
 #[cfg(test)]
@@ -1964,5 +1970,252 @@ width = 8
         let per_comp = evaluate_language_per_component(&nlp, &batch).unwrap();
         assert!(per_comp.contains_key("tagger"));
         assert!(per_comp.contains_key("tokenizer"));
+    }
+
+    #[test]
+    fn facade_end_to_end_training3_pretrain_init_nlp_train_logger_and_load() {
+        use std::sync::Arc;
+
+        let dir =
+            std::env::temp_dir().join(format!("spacy_facade_training3_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let base = blank("en").unwrap();
+        let train_spacy = dir.join("train.spacy");
+        let mut bin = DocBin::new();
+        for (words, tags) in [
+            (
+                &["Alice", "visits", "Berlin"][..],
+                &["NNP", "VBZ", "NNP"][..],
+            ),
+            (&["dogs", "run", "fast"][..], &["NNS", "VBP", "RB"][..]),
+            (&["Bob", "builds", "Paris"][..], &["NNP", "VBZ", "NNP"][..]),
+            (&["cats", "jump", "high"][..], &["NNS", "VBP", "RB"][..]),
+        ] {
+            let mut doc =
+                Doc::from_words(Arc::clone(base.vocab()), words, Some(&[true, true, false]))
+                    .unwrap();
+            for (i, &t) in tags.iter().enumerate() {
+                doc.token_mut(i).unwrap().set_tag_str(t).unwrap();
+            }
+            bin.add(&doc).unwrap();
+        }
+        bin.to_disk(&train_spacy).unwrap();
+
+        let raw_txt = dir.join("raw.txt");
+        std::fs::write(
+            &raw_txt,
+            "Alice visits Berlin\ndogs run fast\nBob builds Paris\n",
+        )
+        .unwrap();
+
+        // 1. Pretrain Tok2Vec through top-level spacy facade (DQ-214).
+        let pt_dir = dir.join("pretrain");
+        let pt_cfg = Config::from_str(&format!(
+            r#"
+[paths]
+raw_text = "{raw}"
+
+[system]
+seed = 9
+
+[nlp]
+lang = "en"
+pipeline = ["tok2vec"]
+
+[components]
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+width = 16
+depth = 1
+embed_size = 64
+window_size = 1
+maxout_pieces = 2
+subword_features = true
+pretrained_vectors = false
+
+[corpora]
+
+[corpora.pretrain]
+@readers = "spacy.PlainTextCorpus.v1"
+path = ${{paths.raw_text}}
+min_length = 2
+max_length = 100
+
+[pretraining]
+max_epochs = 2
+dropout = 0.0
+n_save_every = null
+n_save_epoch = 1
+component = "tok2vec"
+layer = ""
+corpus = "corpora.pretrain"
+
+[pretraining.batcher]
+@batchers = "spacy.batch_by_sequence.v1"
+size = 3
+
+[pretraining.objective]
+@architectures = "spacy.PretrainCharacters.v1"
+maxout_pieces = 2
+hidden_size = 16
+n_characters = 2
+
+[pretraining.optimizer]
+@optimizers = "Adam.v1"
+learn_rate = 0.03
+use_averages = true
+"#,
+            raw = raw_txt.display()
+        ))
+        .unwrap();
+        let pt_sum: PretrainSummary = pretrain_with_options(
+            &pt_cfg,
+            &pt_dir,
+            PretrainOptions {
+                mask_prob: 0.0,
+                ops: Some(Arc::new(CpuOps::deterministic())),
+                ..PretrainOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(pt_sum.epochs_completed, 2);
+        assert!(pt_dir.join("model1.bin").is_file());
+
+        // 2. init_nlp + train + ConsoleLogger + spacy::load through top-level facade (DQ-214).
+        let out_dir = dir.join("trained");
+        let train_cfg = Config::from_str(&format!(
+            r#"
+[paths]
+train = "{train}"
+dev = "{train}"
+init_tok2vec = "{t2v}"
+
+[system]
+seed = 9
+
+[nlp]
+lang = "en"
+pipeline = ["tok2vec", "tagger"]
+disabled = []
+
+[components]
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+width = 16
+depth = 1
+embed_size = 64
+window_size = 1
+maxout_pieces = 2
+subword_features = true
+pretrained_vectors = false
+
+[components.tagger]
+factory = "tagger"
+
+[components.tagger.model]
+@architectures = "spacy.Tagger.v2"
+
+[components.tagger.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 16
+upstream = "*"
+
+[corpora]
+
+[corpora.train]
+@readers = "spacy.Corpus.v1"
+path = ${{paths.train}}
+
+[corpora.dev]
+@readers = "spacy.Corpus.v1"
+path = ${{paths.dev}}
+
+[training]
+seed = ${{system.seed}}
+dropout = 0.0
+accumulate_gradient = 1
+patience = 0
+max_epochs = 20
+max_steps = 0
+eval_frequency = 5
+frozen_components = []
+annotating_components = []
+train_corpus = "corpora.train"
+dev_corpus = "corpora.dev"
+before_to_disk = null
+before_update = null
+
+[training.score_weights]
+tag_acc = 1.0
+
+[training.logger]
+@loggers = "spacy.ConsoleLogger.v2"
+console_output = false
+
+[training.batcher]
+@batchers = "spacy.batch_by_sequence.v1"
+size = 4
+
+[training.optimizer]
+@optimizers = "Adam.v1"
+learn_rate = 0.04
+use_averages = true
+
+[initialize]
+vectors = null
+init_tok2vec = ${{paths.init_tok2vec}}
+vocab_data = null
+lookups = null
+tokenizer = {{}}
+before_init = null
+after_init = null
+
+[initialize.components]
+"#,
+            train = train_spacy.display(),
+            t2v = pt_dir.join("model1.bin").display()
+        ))
+        .unwrap();
+
+        let _logger_type_check: ConsoleLogger = ConsoleLogger::new();
+        let (_nlp, summary): (Language, TrainSummary) = train_from_config(
+            &train_cfg,
+            Some(&out_dir),
+            InitNlpOptions {
+                ops: Some(Arc::new(CpuOps::deterministic())),
+                ..InitNlpOptions::default()
+            },
+            TrainOptions {
+                ops: Some(Arc::new(CpuOps::deterministic())),
+                ..TrainOptions::default()
+            },
+        )
+        .unwrap();
+        let best_score = summary.best_score.unwrap();
+        assert!(
+            best_score >= 0.9,
+            "expected facade tag_acc >= 0.9, got {best_score}"
+        );
+
+        let reloaded = load(summary.best_model_path.unwrap()).unwrap();
+        let exs = Corpus::new(training::CorpusConfig::new(&train_spacy))
+            .read(&reloaded)
+            .unwrap();
+        let eval = evaluate_language(&reloaded, &exs).unwrap();
+        assert!(eval.get("tag_acc").and_then(ScoreValue::as_f64).unwrap() >= 0.9);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
