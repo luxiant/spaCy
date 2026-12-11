@@ -1825,6 +1825,14 @@
       "basis": "오프라인 환경에서 재현 가능한 CI(DQ-6)를 지키면서도 추론·학습·사전학습·평가·시각화·패키징·다운로드 전 생애주기의 통합 정합성과 선택적 실환경 호환성 검증 경로를 완결하기 위함이다.",
       "source": "training-4 (2026-12-11)",
       "status": "active"
+    },
+    {
+      "id": "DQ-229",
+      "title": "spacy-displacy·spacy-cli·spacy-ml 국소 보강의 STOP-0 원본·빌드 실측 기반 호환 세칙",
+      "statement": "training-4의 crates/spacy-displacy, crates/spacy-cli, 및 crates/spacy-ml 국소 보강 계층은 ../spacy-original/spaCy/ 5개 영역 원본 및 격리 Cargo 빌드 실측 대조와 STOP-0 사후 판정에 따라 다음 다섯 가지 세부 호환 규약을 적용한다. 첫째, crates/spacy-ml에는 DQ-226의 spacy_ml::util::default_models_dir() 및 load_with_options 5단계 탐색 연동 외에 pipeline/{textcat.rs,spancat.rs}에 pub fn set_threshold(&mut self, threshold: f32) -> Result<()>(유한 실수 검증과 self.threshold·core.cfg_mut()[\"threshold\"] 동시 갱신) 2개만 최소 추가하여 EntityLinker::set_threshold와 대칭을 맞춘다. 둘째, crates/spacy-displacy는 spacy-core 단독 의존(DQ-216)을 유지한 채 dep.rs 내부에 spacy_core 타입 기반 독립 명사구 추출 헬퍼를 내장해 collapse_phrases: true를 지원하고, 원본 실측 치수·기본 색상표 18종·에러·경고 코드(E087, E096, E157, E1049, E1050, W005, W006, W117, W124)를 정확히 매핑하며, 5종 HTML/SVG 문자(&, <, >, \", ') XSS 이스케이핑에 더해 kb_url_template 출력 시 javascript:·data:·vbscript: 스킴 URL을 차단하고, ServeOptions::default().host는 \"127.0.0.1\"(기본 port: 5000, auto_select_port: false; \"0.0.0.0\" 명시 지정 허용)로 설정한다. 셋째, 워크스페이스 루트 [workspace.dependencies]에 clap = { version = \"4.6\", features = [\"derive\"] }, ureq = { version = \"3.6\", default-features = false, features = [\"rustls\", \"gzip\"] }, tar = { version = \"0.4\", default-features = false }, zip = { version = \"2.6\", default-features = false, features = [\"deflate-flate2\", \"flate2\"] } 4종을 단일 선언하여 오직 crates/spacy-cli 내부로만 격리 소비하고(OpenSSL 0건, 기존 flate2 재사용, [[bin]]에 doc = false 지정으로 rustdoc 경로 충돌 방지), 라이브러리 크레이트에는 신규 외부 크레이트를 추가하지 않는다. 넷째, spacy download의 compatibility.json 기본 매칭 버전을 원본 spaCy 3.8 와이어 호환 기준 \"3.8\"(--spacy-version 오버라이드 지원)으로 두고 OLD_MODEL_SHORTCUTS 11종은 경고 후 정식명으로 치환하며, .tar.gz 우선 수신(--wheel 또는 .tar.gz 부재 시 .whl 수용), --direct 3종(name-version·http(s):// URL·로컬 아카이브), 및 --compatibility-url·--download-url·--install-dir을 지원한다. spacy package --build sdist는 원본 package.py와 일치하도록 결정론적 .tar.gz를 {output_dir}/{lang}_{name}-{version}/dist/{lang}_{name}-{version}.tar.gz에 생성하고 meta.json 필수 키(lang, name, version) 및 PEP 426 패키지명 검증을 적용한다. 다섯째, init config는 원본 quickstart_training.jinja 비-트랜스포머 경로와 default_config_pretraining.cfg 병합을 정적 Rust 빌더로 구현하되 미지원 \"transformer\" 컴포넌트 요청은 명시적 오류로 거부하고, find-threshold는 원본 5개 위치 인자(model, data_path, pipe_name, threshold_key, scores_key)와 -n/--n-trials(별칭 --n_trials, 기본 11)을 따르며, convert는 원본 6종(conllu, conllubio, conll, ner, iob, json)에 jsonl·.spacy 입력을 함께 지원한다.",
+      "basis": "training-4 STOP-0 단계에서 현행 워크스페이스 코드베이스, ../spacy-original/spaCy/ 5개 영역 원본 파일, 및 격리 Cargo 빌드 환경을 실측 대조하고 결정 세션에서 사후 확정한 세부 분기를 원장에 영구 보존하여, F-1 호환성과 F-2 안전성·외부 의존성 격리 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
+      "source": "training-4 (2026-12-11)",
+      "status": "active"
     }
   ]
 }
