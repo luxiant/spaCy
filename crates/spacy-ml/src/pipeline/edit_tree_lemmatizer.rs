@@ -113,6 +113,26 @@ impl EditTreeLemmatizer {
         self
     }
 
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose EditTreeLemmatizer core and reset_trees_and_labels helpers for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
+    /// Clear `trees` and `tree_labels` and synchronize `cfg["labels"]` before sample initialization (`DQ-190`).
+    pub fn reset_trees_and_labels(&mut self) {
+        self.trees = EditTrees::new(Arc::clone(self.core.vocab().strings()));
+        self.tree_labels.clear();
+        sync_u32_labels_to_cfg(self.core.cfg_mut(), &self.tree_labels);
+    }
+
     /// Borrow the underlying [`EditTrees`] container.
     #[must_use]
     pub fn trees(&self) -> &EditTrees {

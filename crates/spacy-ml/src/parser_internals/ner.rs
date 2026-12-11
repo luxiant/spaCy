@@ -100,6 +100,21 @@ impl BiluoPushDown {
         &self.labels_by_action
     }
 
+    /// Borrow the backing [`StringStore`] (`DQ-190`).
+    #[must_use]
+    pub fn strings(&self) -> &Arc<StringStore> {
+        // DD:DQ-190 — Expose BiluoPushDown strings and transition lookup for Layer 7 dynamic oracle.
+        &self.strings
+    }
+
+    /// Look up the transition class index matching `(action, label)`, if registered (`DQ-190`).
+    #[must_use]
+    pub fn lookup_transition(&self, action: u8, label: HashId) -> Option<usize> {
+        self.transitions
+            .iter()
+            .position(|t| t.move_id == action && t.label == label)
+    }
+
     /// Populate default base actions (`O`, internal `U-`) plus `B`/`I`/`L`/`U` for each entity label.
     pub fn initialize_with_labels(&mut self, entity_types: &[&str]) -> Result<()> {
         let mut by_action: BTreeMap<u8, BTreeMap<String, i64>> = BTreeMap::new();

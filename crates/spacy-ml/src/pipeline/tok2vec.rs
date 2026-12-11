@@ -88,6 +88,111 @@ impl Tok2Vec {
         self.listeners.len()
     }
 
+    /// Borrow all connected downstream [`ListenerChannel`] handles (`DQ-190`).
+    #[must_use]
+    pub fn listeners(&self) -> &[ListenerChannel] {
+        // DD:DQ-190 — Expose Tok2Vec listeners and two-stage publish/collect helpers for Layer 7 training.
+        &self.listeners
+    }
+
+    /// Clear cached batch IDs, outputs, and gradients on every connected [`ListenerChannel`] (`DQ-190`).
+    pub fn clear_listener_caches(&self) -> Result<()> {
+        for listener in &self.listeners {
+            listener.clear()?;
+        }
+        Ok(())
+    }
+
+    /// Stage 1 of the two-stage training protocol: run `begin_update`, publish `(batch_id, outputs)`
+    /// to every connected [`ListenerChannel`], and return `(outputs, inner_backprop)` (`DQ-190`).
+    pub fn begin_publish_batch(
+        &self,
+        docs: &[Doc],
+        seed: u64,
+    ) -> Result<(Vec<Floats2d>, Backprop)> {
+        self.core.require_initialized()?;
+        let ctx = ModelContext::new(self.core.ops(), docs, true).with_seed(seed);
+        let (out_val, inner_bp) = self
+            .core
+            .model()
+            .begin_update(ThincValue::DocsInput, &ctx)?;
+        let outputs = out_val.into_floats2d_list()?;
+        let batch_id = compute_batch_id(docs);
+        for listener in &self.listeners {
+            listener.receive(batch_id, outputs.clone())?;
+        }
+        Ok((outputs, inner_bp))
+    }
+
+    /// Stage 2 of the two-stage training protocol: collect accumulated downstream listener
+    /// gradients, compute upstream loss `sum_l sum_i (d_tokvec_{l,i}^2)`, backpropagate through
+    /// `inner_bp`, and clear all listener caches (`DQ-190`).
+    ///
+    /// Returns `Ok(None)` without mutating gradients when no listener contributed gradients.
+    pub fn finish_collect_batch(
+        &mut self,
+        inner_bp: Backprop,
+        shapes: &[[usize; 2]],
+    ) -> Result<Option<f64>> {
+        let mut total: Vec<Floats2d> = Vec::with_capacity(shapes.len());
+        for &[r, c] in shapes {
+            total.push(Floats2d::zeros(r, c)?);
+        }
+
+        let mut any_grad = false;
+        let mut loss_sq_sum = 0.0_f64;
+
+        for listener in &self.listeners {
+            if let Some(d_listener) = listener.take_grad()? {
+                if d_listener.len() != total.len() {
+                    self.clear_listener_caches()?;
+                    return Err(SpacyError::Tensor(format!(
+                        "Tok2Vec listener gradient batch length mismatch: expected {}, got {}",
+                        total.len(),
+                        d_listener.len()
+                    )));
+                }
+                any_grad = true;
+                for (dst, src) in total.iter_mut().zip(d_listener.iter()) {
+                    if dst.shape() != src.shape() {
+                        self.clear_listener_caches()?;
+                        return Err(SpacyError::Tensor(format!(
+                            "Tok2Vec listener gradient shape mismatch: expected {:?}, got {:?}",
+                            dst.shape(),
+                            src.shape()
+                        )));
+                    }
+                    let src_slice = src.as_slice()?;
+                    let dst_slice = dst.as_mut_slice()?;
+                    for (a, &b) in dst_slice.iter_mut().zip(src_slice.iter()) {
+                        if !b.is_finite() {
+                            self.clear_listener_caches()?;
+                            return Err(SpacyError::Tensor(format!(
+                                "Tok2Vec received non-finite listener gradient {b}"
+                            )));
+                        }
+                        *a += b;
+                        let bf = f64::from(b);
+                        loss_sq_sum += bf * bf;
+                    }
+                }
+            }
+        }
+
+        self.clear_listener_caches()?;
+        if !any_grad {
+            return Ok(None);
+        }
+
+        let ops = self.core.ops_arc();
+        let _d_input = inner_bp.apply(
+            ThincValue::Floats2dList(total),
+            self.core.model_mut(),
+            ops.as_ref(),
+        )?;
+        Ok(Some(loss_sq_sum))
+    }
+
     /// Run lock-free forward inference over `docs`, returning one `(doc.len(), width)` matrix per doc.
     pub fn predict(&self, docs: &[Doc]) -> Result<Vec<Floats2d>> {
         self.core.require_initialized()?;

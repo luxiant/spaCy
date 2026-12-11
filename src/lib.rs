@@ -23,6 +23,7 @@
 // DD:DQ-157 — Re-export transition parser, NER, EntityLinker, parser_internals, and 21-factory surface without introducing spacy::prelude.
 // DD:DQ-172 — Re-export prefer_gpu, require_gpu, require_cpu, is_gpu_available, set_pipeline_ops, and unified spacy::tensor accelerator surface.
 // DD:DQ-186 — Re-export spacy::training, spacy::scorer, and core Layer 7 convenience symbols through the top-level facade without introducing spacy::prelude.
+// DD:DQ-200 — Re-export training-2 orchestration types, option structs, GoldState, TrainingDispatchRegistry, and free-function entry points through top-level spacy facade without spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub use spacy_core::{
     AlignmentMode, AttrArray, AttrId, DEFAULT_OOV_PROB, Doc, DocBin, EMPTY_LEXEME, ExtValue,
@@ -89,9 +90,11 @@ pub use spacy_tensor::{
 pub use spacy_training as training;
 pub use spacy_training::scorer;
 pub use spacy_training::{
-    Alignment, Corpus, Example, ExampleDict, LanguageTrainingExt, Optimizer, PRFScore, Schedule,
-    ScorablePipe, ScoreMap, ScoreValue, Scorer, TokenizerScoringExt, TrainableComponent,
-    TransitionOracle,
+    Alignment, Corpus, EvaluateOptions, Example, ExampleDict, GoldState, InitializeOptions,
+    LanguageTrainingExt, Optimizer, PRFScore, RehearseOptions, Schedule, ScorablePipe, ScoreMap,
+    ScoreValue, Scorer, TokenizerScoringExt, TrainableComponent, TrainingDispatchRegistry,
+    TransitionOracle, UpdateOptions, evaluate_language, evaluate_language_per_component,
+    initialize_language, rehearse_language, resume_training_language, update_language,
 };
 
 #[cfg(test)]
@@ -1553,13 +1556,15 @@ length = 64
             vec!["sentencizer", "tok2vec", "tagger", "textcat_multilabel"]
         );
 
-        nlp.get_pipe_mut("tok2vec")
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<Tok2Vec>()
-            .unwrap()
-            .initialize(101)
-            .unwrap();
+        {
+            let t2v = nlp
+                .get_pipe_mut("tok2vec")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<Tok2Vec>()
+                .unwrap();
+            TrainablePipe::initialize(t2v, 101).unwrap();
+        }
         {
             let tagger = nlp
                 .get_pipe_mut("tagger")
@@ -1569,7 +1574,7 @@ length = 64
                 .unwrap();
             tagger.add_label("NOUN").unwrap();
             tagger.add_label("VERB").unwrap();
-            tagger.initialize(102).unwrap();
+            TrainablePipe::initialize(tagger, 102).unwrap();
         }
         {
             let tc = nlp
@@ -1580,7 +1585,7 @@ length = 64
                 .unwrap();
             tc.add_label("TECH").unwrap();
             tc.add_label("NEWS").unwrap();
-            tc.initialize(103).unwrap();
+            TrainablePipe::initialize(tc, 103).unwrap();
         }
 
         let doc = nlp.call("Rust builds fast. Safe code wins.").unwrap();
@@ -1691,13 +1696,15 @@ width = 8
         .unwrap();
 
         let mut nlp = from_config(&cfg).unwrap();
-        nlp.get_pipe_mut("tok2vec")
-            .unwrap()
-            .as_any_mut()
-            .downcast_mut::<Tok2Vec>()
-            .unwrap()
-            .initialize(301)
-            .unwrap();
+        {
+            let t2v = nlp
+                .get_pipe_mut("tok2vec")
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<Tok2Vec>()
+                .unwrap();
+            TrainablePipe::initialize(t2v, 301).unwrap();
+        }
         {
             let p = nlp
                 .get_pipe_mut("parser")
@@ -1706,7 +1713,7 @@ width = 8
                 .downcast_mut::<DependencyParser>()
                 .unwrap();
             p.initialize_labels(&["nsubj"]).unwrap();
-            p.initialize(302).unwrap();
+            TrainablePipe::initialize(p, 302).unwrap();
         }
         {
             let n = nlp
@@ -1716,7 +1723,7 @@ width = 8
                 .downcast_mut::<EntityRecognizer>()
                 .unwrap();
             n.initialize_labels(&["ORG"]).unwrap();
-            n.initialize(303).unwrap();
+            TrainablePipe::initialize(n, 303).unwrap();
         }
         {
             let mut kb = InMemoryLookupKB::new(Arc::clone(nlp.vocab()), 4).unwrap();
@@ -1729,7 +1736,7 @@ width = 8
                 .downcast_mut::<EntityLinker>()
                 .unwrap();
             el.set_kb(Box::new(kb)).unwrap();
-            el.initialize(304).unwrap();
+            TrainablePipe::initialize(el, 304).unwrap();
         }
         connect_tok2vec_listeners(&mut nlp).unwrap();
 
@@ -1848,5 +1855,114 @@ width = 8
             E: LanguageTrainingExt,
         >() {
         }
+    }
+
+    #[test]
+    fn facade_end_to_end_training2_language_orchestration_and_free_functions() {
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+
+        let cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "en"
+pipeline = ["sentencizer", "tok2vec", "tagger"]
+
+[components]
+
+[components.sentencizer]
+factory = "sentencizer"
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+pretrained_vectors = false
+width = 8
+depth = 1
+embed_size = 64
+window_size = 1
+maxout_pieces = 2
+subword_features = false
+
+[components.tagger]
+factory = "tagger"
+
+[components.tagger.model]
+@architectures = "spacy.Tagger.v2"
+
+[components.tagger.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 8
+"#,
+        )
+        .unwrap();
+        let mut nlp = from_config(&cfg).unwrap();
+        set_pipeline_ops(&mut nlp, Arc::new(CpuOps::deterministic()));
+
+        let mut dict1 = ExampleDict::new();
+        dict1.tags = Some(vec![String::from("NNS"), String::from("VBP")]);
+        dict1.sent_starts = Some(vec![Some(true), Some(false)]);
+        let ex1 = Example::from_dict(nlp.make_doc("dogs run").unwrap(), &dict1).unwrap();
+
+        let mut dict2 = ExampleDict::new();
+        dict2.tags = Some(vec![String::from("NNS"), String::from("VBP")]);
+        dict2.sent_starts = Some(vec![Some(true), Some(false)]);
+        let ex2 = Example::from_dict(nlp.make_doc("cats jump").unwrap(), &dict2).unwrap();
+        let batch = vec![ex1, ex2];
+
+        // Verify top-level free functions & types re-exported by training-2 (DQ-200).
+        let _reg = TrainingDispatchRegistry::new();
+        let _init_opts = InitializeOptions::default();
+        let _upd_opts = UpdateOptions::default();
+        let _reh_opts = RehearseOptions::default();
+        let _eval_opts = EvaluateOptions::default();
+        let _gold_ty: Option<GoldState> = None;
+
+        let opt_cfg = training::AdamConfig {
+            learn_rate: training::FloatSchedule::constant(0.05).unwrap(),
+            ..training::AdamConfig::default()
+        };
+        let mut sgd = initialize_language(
+            &mut nlp,
+            &batch,
+            Some(Optimizer::adam(opt_cfg).unwrap()),
+            55,
+        )
+        .unwrap();
+
+        let mut first_loss = 0.0;
+        let mut last_loss = 0.0;
+        for step in 0..25 {
+            let mut losses = BTreeMap::new();
+            update_language(
+                &mut nlp,
+                &batch,
+                0.0,
+                Some(&mut sgd),
+                Some(&mut losses),
+                &[],
+                &[],
+            )
+            .unwrap();
+            if step == 0 {
+                first_loss = losses["tagger"];
+            }
+            last_loss = losses["tagger"];
+        }
+        assert!(last_loss < first_loss);
+
+        let mut reh_opt = resume_training_language(&mut nlp, None, 56).unwrap();
+        rehearse_language(&mut nlp, &batch, Some(&mut reh_opt), None, &[]).unwrap();
+
+        let scores = evaluate_language(&nlp, &batch).unwrap();
+        assert_eq!(
+            scores.get("tag_acc").and_then(ScoreValue::as_f64),
+            Some(1.0)
+        );
+        let per_comp = evaluate_language_per_component(&nlp, &batch).unwrap();
+        assert!(per_comp.contains_key("tagger"));
+        assert!(per_comp.contains_key("tokenizer"));
     }
 }

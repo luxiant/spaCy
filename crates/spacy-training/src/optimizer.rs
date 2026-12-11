@@ -266,6 +266,12 @@ impl Optimizer {
         self.states.get(key).map_or(0, |s| s.nr_update)
     }
 
+    /// Return the maximum `nr_update` across all tracked parameter states (`DQ-189`).
+    #[must_use]
+    pub fn max_nr_update(&self) -> usize {
+        self.states.values().map(|s| s.nr_update).max().unwrap_or(0)
+    }
+
     /// Advance all attached hyperparameter schedules by one minibatch step (`DQ-185`).
     pub fn step_schedules(&mut self) {
         self.learn_rate = self.learn_rate_sched.step();

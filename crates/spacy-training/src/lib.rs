@@ -13,11 +13,15 @@
 pub mod alignment;
 pub mod augment;
 pub mod batchers;
+pub mod components;
 pub mod corpus;
 pub mod diag;
+pub mod dispatch;
 pub mod example;
 pub mod iob_utils;
+pub mod language_ext;
 pub mod optimizer;
+pub mod oracle;
 pub mod registry;
 pub mod schedule;
 pub mod scorer;
@@ -59,7 +63,27 @@ pub use scorer::{
     score_spans, score_token_attr, score_token_attr_per_feat, score_tokenization,
     weighted_score_total,
 };
+// DD:DQ-200 — Expand spacy_training public exports with components, oracle, dispatch, language_ext, GoldState, option structs, and free-function entry points.
+pub use components::{
+    Tok2VecBatchHandle, begin_tok2vec_batch, categorical_crossentropy, cosine_distance,
+    cpu_log_loss, finish_tok2vec_batch, initialize_lemmatizer_from_dir,
+    initialize_lemmatizer_with_lookups, initialize_rule_pipe, l2_distance,
+    sequence_categorical_crossentropy, to_categorical,
+};
+pub use dispatch::{
+    finish_update_pipe_dispatched, initialize_pipe_dispatched, rehearse_pipe_dispatched,
+    resume_training_pipe_dispatched, score_pipe_dispatched, update_pipe_dispatched,
+};
+pub use language_ext::{
+    evaluate_language, evaluate_language_per_component, initialize_language, rehearse_language,
+    resume_training_language, update_language,
+};
+pub use oracle::{
+    ArcEagerGoldState, BiluoGoldState, GoldState, INVALID_ACTION_COST, set_arc_eager_costs,
+    set_biluo_costs,
+};
 pub use traits::{
-    LanguageTrainingExt, ScorablePipe, TokenizerScoringExt, TrainableComponent,
-    TrainingDispatchRegistry, TransitionOracle, score_tokenizer,
+    EvaluateOptions, InitializeOptions, LanguageTrainingExt, RehearseOptions, ScorablePipe,
+    TokenizerScoringExt, TrainableComponent, TrainingDispatchRegistry, TransitionOracle,
+    UpdateOptions, score_tokenizer,
 };

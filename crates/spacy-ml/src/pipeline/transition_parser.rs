@@ -122,6 +122,19 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         self.core.set_ops(ops);
     }
 
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose TransitionParserCore::core/core_mut and validate_ready_for_inference for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
     /// Borrow the component's backing [`Vocab`].
     #[must_use]
     pub fn vocab(&self) -> &Arc<Vocab> {
@@ -288,8 +301,8 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         self.core.initialize_model(seed)
     }
 
-    /// Validate that the component has registered moves, initialized weights, and matching `nO`.
-    fn validate_ready_for_inference(&self) -> Result<usize> {
+    /// Validate that the component has registered moves, initialized weights, and matching `nO` (`DQ-190`).
+    pub fn validate_ready_for_inference(&self) -> Result<usize> {
         let n_moves = self.moves.n_moves();
         if n_moves == 0 {
             return Err(SpacyError::domain(

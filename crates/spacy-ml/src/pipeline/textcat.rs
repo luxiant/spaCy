@@ -29,6 +29,7 @@ pub struct TextCategorizer {
     labels: Vec<String>,
     exclusive_classes: bool,
     threshold: f32,
+    positive_label: Option<String>,
 }
 
 impl TextCategorizer {
@@ -42,14 +43,31 @@ impl TextCategorizer {
         mut cfg: ConfigSection,
     ) -> Result<Self> {
         let labels = extract_string_labels_from_cfg(&cfg)?;
+        let positive_label = match cfg.get("positive_label") {
+            None | Some(ConfigValue::Null) => None,
+            Some(ConfigValue::String(s)) => Some(s.clone()),
+            Some(other) => {
+                return Err(SpacyError::Config(format!(
+                    "expected string or null for 'positive_label', got {other:?}"
+                )));
+            }
+        };
         cfg.insert("exclusive_classes", ConfigValue::Bool(exclusive_classes));
         cfg.insert("threshold", ConfigValue::Float(f64::from(threshold)));
+        cfg.insert(
+            "positive_label",
+            match &positive_label {
+                Some(s) => ConfigValue::String(s.clone()),
+                None => ConfigValue::Null,
+            },
+        );
         sync_string_labels_to_cfg(&mut cfg, &labels);
         Ok(Self {
             core: TrainablePipeCore::new(vocab, model, name, cfg),
             labels,
             exclusive_classes,
             threshold,
+            positive_label,
         })
     }
 
@@ -58,6 +76,41 @@ impl TextCategorizer {
     pub fn with_ops(mut self, ops: Arc<dyn Ops>) -> Self {
         self.core = self.core.with_ops(ops);
         self
+    }
+
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose TextCategorizer core and positive_label accessors for Layer 7 training and scoring.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
+    /// Return the optional positive label used for binary exclusive textcat scoring (`DQ-190`).
+    #[must_use]
+    pub fn positive_label(&self) -> Option<&str> {
+        self.positive_label.as_deref()
+    }
+
+    /// Update `positive_label` and synchronize `cfg` (`DQ-190`).
+    pub fn set_positive_label(&mut self, positive_label: Option<String>) -> Result<()> {
+        if let Some(ref lbl) = positive_label {
+            validate_non_empty_label(lbl)?;
+        }
+        self.positive_label = positive_label.clone();
+        self.core.cfg_mut().insert(
+            "positive_label",
+            match positive_label {
+                Some(s) => ConfigValue::String(s),
+                None => ConfigValue::Null,
+            },
+        );
+        Ok(())
     }
 
     /// Return whether classes are mutually exclusive (`true` for `"textcat"`, `false` for `"textcat_multilabel"`).
@@ -160,6 +213,15 @@ impl TextCategorizer {
         self.labels = extract_string_labels_from_cfg(&cfg)?;
         self.exclusive_classes = cfg_opt_bool(&cfg, "exclusive_classes", self.exclusive_classes)?;
         self.threshold = cfg_opt_f32(&cfg, "threshold", self.threshold)?;
+        self.positive_label = match cfg.get("positive_label") {
+            None | Some(ConfigValue::Null) => None,
+            Some(ConfigValue::String(s)) => Some(s.clone()),
+            Some(other) => {
+                return Err(SpacyError::Config(format!(
+                    "expected string or null for 'positive_label', got {other:?}"
+                )));
+            }
+        };
         Ok(())
     }
 }
@@ -247,6 +309,18 @@ impl TrainablePipe for TextCategorizer {
         self.labels.push(label.to_string());
         let new_n_o = self.labels.len();
         sync_string_labels_to_cfg(self.core.cfg_mut(), &self.labels);
+        // Resize linear_model sub-branch if present (e.g. TextCatEnsemble.v2).
+        if let Ok(lin_model) = self.core.model_mut().get_ref_mut("linear_model") {
+            if let Ok(lin_out) = lin_model.get_ref_mut("output_layer") {
+                let has_params = lin_out.params.values().any(Option::is_some);
+                if has_params {
+                    resize_layer_output(lin_out, new_n_o, 0.0)?;
+                } else {
+                    lin_out.set_dim("nO", new_n_o, true)?;
+                }
+            }
+            lin_model.set_dim("nO", new_n_o, true)?;
+        }
         // Resize output layer if parameters were already allocated.
         if let Ok(out_layer) = self.core.model_mut().get_ref_mut("output_layer") {
             let has_params = out_layer.params.values().any(Option::is_some);
@@ -273,6 +347,12 @@ impl TrainablePipe for TextCategorizer {
         }
         let n_labels = self.labels.len();
         self.core.model_mut().set_dim("nO", n_labels, true)?;
+        if let Ok(lin_model) = self.core.model_mut().get_ref_mut("linear_model") {
+            lin_model.set_dim("nO", n_labels, true)?;
+            if let Ok(lin_out) = lin_model.get_ref_mut("output_layer") {
+                lin_out.set_dim("nO", n_labels, true)?;
+            }
+        }
         if let Ok(out_layer) = self.core.model_mut().get_ref_mut("output_layer") {
             out_layer.set_dim("nO", n_labels, true)?;
         }

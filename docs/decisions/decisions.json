@@ -1497,6 +1497,110 @@
       "basis": "training-1 STOP-0 단계에서 현행 워크스페이스 코드베이스와 ../spacy-original/ 6개 영역 원본 파일을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 7건의 세부 분기를 원장에 영구 보존하여, F-1 호환성과 하위 크레이트 무변경 경계 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "training-1 (2026-12-11)",
       "status": "active"
+    },
+    {
+      "id": "DQ-188",
+      "title": "Tokenizer·규칙 파이프 7종 ScorablePipe 단독 평가 및 비신경망 초기화 분리 계약",
+      "statement": "spacy_language::tokenizer::Tokenizer에 TokenizerScoringExt::score(Scorer::score_tokenization 위임)를 구현하고, 규칙 파이프 7종(Sentencizer, EntityRuler, AttributeRuler, SpanRuler, Lemmatizer, MergeEntities, MergeSubtokens)은 is_trainable() == false 의미론에 따라 ScorablePipe만 단독 구현하여 무연산 TrainableComponent 스텁 양산을 배제한다. Lemmatizer의 외부 lookups 주입처럼 비신경망 컴포넌트에 필요한 초기화는 TrainableComponent와 분리된 경량 초기화 경계로 처리한다.",
+      "basis": "규칙 컴포넌트의 is_trainable() 계약과 트레이트 의미론을 일치시키면서도 전 규칙 파이프의 7계층 평가와 초기화 경로를 일관되게 제공하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-189",
+      "title": "spacy_training::components·oracle 배치 및 TrainableComponent 공통 초기화·손실·옵티마이저 네임스페이스·리허설 규약",
+      "statement": "crates/spacy-training/src/components/ 아래에 규칙 파이프, 공통 학습 헬퍼, 및 신경망 10종 컴포넌트 모듈을 배치하고 상태 전이 오라클은 crates/spacy-training/src/oracle/로 분리한다. 모든 TrainableComponent는 유한 [0.0, 1.0) drop 검증, 빈 배치 안전 통과, 미초기화 모델 명시적 SpacyError::Domain 차단, 비유한(NaN/Inf) 손실 SpacyError::Tensor 거부, losses 맵 컴포넌트 이름 키 누적, 선택적 sgd에 대한 Optimizer::update_model_named(self.name(), ...) 네임스페이스 갱신, 무락 추론(is_train: false) 보존, rehearse 망각 방지 회귀 업데이트, 및 커스텀 @scorers 오버라이드 경계를 공통 규약으로 따른다.",
+      "basis": "개별 신경망 컴포넌트마다 오류 처리·드롭아웃·손실 누적·옵티마이저 키 규칙이 분화되는 것을 방지하고 다중 컴포넌트 학습 시 파라미터 상태 충돌과 조용한 폴백을 차단하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-190",
+      "title": "training-2 하위 5개 크레이트 무변경, 무신규외부의존성·안전성 유지, 및 spacy-ml 최소 pub 접근자 보강 경계",
+      "statement": "training-2에서는 하위 5개 크레이트(spacy-infra, spacy-tensor, spacy-core, spacy-language, spacy-rules) 무변경과 신규 외부 크레이트 0건, 크레이트 루트 #![deny(unsafe_code)], 및 SpacyError 기존 변형 재사용 규율을 유지한다. crates/spacy-ml에는 기존 공개 API 시그니처와 동작 호환성을 깨뜨리지 않는 최소한의 pub 접근자와 모델 지연 초기화·리사이즈·드롭아웃 헬퍼만 보강한다.",
+      "basis": "DQ-141·DQ-175·DQ-176의 단방향 계층 경계와 시점 중립성(F-2)을 유지하면서 외부 크레이트인 spacy-training이 신경망 컴포넌트와 상태 전이 오라클의 학습 상태를 안전하게 제어할 수 있게 하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-191",
+      "title": "Tok2Vec·Tok2VecListener 학습용 ListenerChannel 2단계 게시/수거 역전파 프로토콜 계약",
+      "statement": "Tok2Vec과 Tok2VecListener의 학습·역전파 프로토콜은 Model의 Arc<RwLock<Model>> 공유 래핑을 배제하고 2단계 게시/수거 프로토콜로 구현한다. 1단계에서 Tok2Vec이 배치 순전파(begin_update) 결과(batch_id, tokvecs)와 빈 기울기 누적 슬롯을 연결된 ListenerChannel에 게시하고, 2단계에서 하류 컴포넌트가 역전파 기울기 d_tokvecs를 채널에 가산한 뒤, 3단계에서 Tok2Vec::finish_batch_update가 누적 기울기 합계를 수거해 Backprop::apply·losses 기록·선택적 sgd 갱신·채널 초기화를 수행한다. 단독 호출 시 리스너 기울기가 없으면 무변경 통과하며, rehearse는 무라벨 회귀 손실로 직접 역전파하고 score는 빈 ScoreMap을 반환한다.",
+      "basis": "DQ-132의 단일 소유 Model 구조와 DQ-134의 추론 무락 Send + Sync 계약을 훼손하지 않으면서도 원본 spaCy의 다중 리스너 공유 인코더 역전파 프로토콜(F-1)을 안전하게 재현하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-192",
+      "title": "토큰 단위 분류 신경망 3종(Tagger, Morphologizer, Senter) 초기화·정렬 손실·평가 계약",
+      "statement": "토큰 단위 분류 신경망 3종(Tagger, Morphologizer, Senter)은 Example 양방향 정렬 조회로 예측 토큰에 대응하는 참조 라벨을 추출하고 결측 토큰은 기울기 0으로 마스킹한다. Tagger는 비영 참조 태그 수집 초기화·tag_acc 평가를, Morphologizer는 POS·Morph 결합 라벨 수집·CharEmbed/CharacterEmbed 포함 초기화·pos_acc/morph_* 평가를, Senter는 고정 이진 라벨(\"S\", \"I\") 초기화·get_aligned_sent_starts 손실·sents_* 평가를 구현한다.",
+      "basis": "토큰 단위 품사·형태소·문장 경계 신경망 컴포넌트의 학습 및 평가를 원본 spaCy 의미론(F-1)과 부분 어노테이션 결측 보호 규약에 맞추어 일관되게 제공하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-193",
+      "title": "문서·스팬 단위 분류 신경망 2종(TextCategorizer, SpanCategorizer) 초기화·정렬 손실·평가 계약",
+      "statement": "문서·스팬 단위 분류 신경망 2종(TextCategorizer, SpanCategorizer)은 참조 라벨의 결정론적 수집 초기화와 결측 마스킹 손실·평가를 구현한다. TextCategorizer는 exclusive_classes 여부에 따라 배타적 단일 라벨 또는 명시 키 기반 다중 라벨 손실과 score_cats 평가를 수행한다. SpanCategorizer는 suggester 후보 스팬과 get_aligned_spans_y2x 정답 스팬을 대조해 다중 라벨(nO = labels.len()) 또는 부정 클래스 포함 단일 라벨(nO = labels.len() + 1) 손실(후보 0건 배치 안전 통과)과 score_spans 평가를 수행한다.",
+      "basis": "문서 및 임의 스팬 분류 신경망 컴포넌트의 단일·다중 라벨 학습과 평가를 결정론적 순서와 결측 키 보호 아래 원본 spaCy와 동등하게 제공하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-194",
+      "title": "EditTreeLemmatizer 편집 트리 수집 초기화·정렬 손실·평가 계약",
+      "statement": "EditTreeLemmatizer는 initialize에서 정렬된 (token.text(), ref_lemma) 쌍으로부터 편집 트리를 추출하고 min_tree_freq 빈도 필터링으로 self.trees와 tree_labels를 구성해 모델 출력 차원(nO = tree_labels.len())을 초기화한다. get_loss와 update는 결측 표제어이거나 등록된 편집 트리 집합에 없는 토큰을 기울기 0으로 마스킹하여 다중 클래스 손실을 역전파하고, score는 Scorer::score_token_attr(AttrId::Lemma)로 lemma_acc를 산출한다.",
+      "basis": "DQ-137·DQ-141에서 확정한 편집 트리 자료구조와 정수 tree_id 라벨 계약 위에서 신경망 표제어 추출기의 학습과 평가를 일관되게 완결하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-195",
+      "title": "spacy_training::oracle 소유형 GoldState 및 ArcEager·BiluoPushDown 동적 오라클(TransitionOracle) 계약",
+      "statement": "spacy_training::oracle에 Doc 원시 포인터나 라이프타임 대여를 배제한 소유형 Send + Sync 정답 상태 GoldState와 TransitionOracle 구현(ArcEager, BiluoPushDown)을 원본 spaCy 동적 오라클 정본으로 구축한다. ArcEager 동적 오라클은 projectivize_parse(\"||\") 적용과 결측 아크·라벨 0-비용 마스킹 아래 각 전이 액션의 영구 손실 비용을 계산하고, BiluoPushDown 동적 오라클은 정렬 BILUO 태그, 결측 \"-\", 사전 확정 개체명, 및 incorrect_spans_key 금지 스팬 제약을 반영해 액션 비용을 산출한다.",
+      "basis": "DQ-142의 소유권 모델과 안전성 규율을 유지하면서도 오예측 상태 회복 비용을 정확히 산출하는 원본 동적 오라클 학습 동역학(F-1)을 구현하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-196",
+      "title": "TransitionParserCore<T> 공통 탐욕·빔 동적 오라클 학습·리허설 및 DependencyParser·EntityRecognizer 평가 계약",
+      "statement": "spacy_training::components::transition_parser에 TransitionParserCore<T: TransitionSystem + TransitionOracle> 공통 학습·초기화·리허설 엔진을 구축하여 DependencyParser와 EntityRecognizer가 합성하도록 한다. initialize는 preprocess_gold, min_action_freq 필터링, 및 DQ-159의 initialize_actions 정렬 순서로 moves와 모델을 확정하며, 탐욕(beam_width == 1) 동적 오라클 스텝 손실과 빔(beam_width > 1, beam_update_prob) 글로벌 손실을 ParserStepModel::finish_steps로 lower와 상류 tok2vec에 역전파하고, rehearse와 score(DependencyParser: score_deps 및 score_sents, EntityRecognizer: score_spans/NER PRF)를 구현한다.",
+      "basis": "상태 전이 파서와 개체명 인식기의 공통 학습·빔·리허설 엔진을 단일 제네릭 합성 계층으로 통합해 중복을 제거하고 원본 spaCy 학습 동작과 정합시키기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-197",
+      "title": "EntityLinker 7계층 초기화·엔티티 벡터 거리 손실·평가 계약",
+      "statement": "spacy_training::components::entity_linker에 EntityLinker의 TrainableComponent와 ScorablePipe를 구현한다. initialize는 미설정·빈 kb를 명시적 SpacyError::Domain으로 거부하고 kb.entity_vector_length()와 모델 출력 차원 정합을 검증하며, get_loss와 update는 use_gold_ents, labels_discard, KB 실재 엔티티(\"NIL\"·결측 제외) 필터링, incl_context 문장 경계 검증(DQ-154), 및 결정론적 순서(DQ-159) 아래 엔티티 벡터 거리 손실을 역전파하고, score는 Scorer::score_links로 nel_* 지표를 산출한다.",
+      "basis": "지식 베이스 엔티티 벡터와 문맥 인코더를 결합한 엔티티 링킹 컴포넌트의 학습 및 평가를 미초기화 KB 폴백과 비결정적 셔플 없이 안전하게 제공하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-198",
+      "title": "spacy_training::dispatch 명시적 TrainingDispatchRegistry 우선·내장 21종 자동 디스패치 및 미등록 학습 컴포넌트 엄격 오류 계약",
+      "statement": "spacy_training::dispatch에 전역 싱글턴을 배제한 7계층 디스패치 엔진을 구축한다. 호출자가 전달한 명시적 TrainingDispatchRegistry 등록 항목을 최우선 해석하고, 미등록 시 Pipe::as_any·as_any_mut 다운캐스트를 통해 내장 21종 파이프(규칙 7종, 신경망 10종, 및 별칭 팩토리 4종)에 자동 디스패치한다. 양쪽 모두에서 찾지 못한 미등록 컴포넌트 중 is_trainable() == true인 대상의 initialize·update·rehearse 호출은 명시적 SpacyError::Domain으로 거부하고, is_trainable() == false인 대상은 update·rehearse를 안전 건너뛰며 evaluate에서는 커스텀 @scorers 지정 시 ScorerFn을 실행하고 그렇지 않으면 빈 ScoreMap을 반환한다.",
+      "basis": "전역 가변 상태 배제 원칙(DQ-21, DQ-176)을 지키면서 내장 파이프라인 자동 연동과 사용자 커스텀 컴포넌트 확장을 양립시키고, 미등록 학습 컴포넌트의 조용한 갱신 누락을 차단하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-199",
+      "title": "LanguageTrainingExt(create_optimizer, initialize, resume_training, update, rehearse, evaluate, evaluate_per_component) 오케스트레이션 및 배치당 1회 step_schedules 계약",
+      "statement": "spacy_training::language_ext에 Language에 대한 LanguageTrainingExt 구현(create_optimizer, initialize, resume_training, update, rehearse, evaluate, evaluate_per_component, 및 옵션 주입 확장 경로)을 구축한다. initialize와 resume_training은 connect_tok2vec_listeners 동기화 후 활성 컴포넌트를 초기화·검증하여 Optimizer를 반환하며(완전한 [initialize] 설정 해석과 init_nlp는 training-3으로 분리 유지), update와 rehearse는 disabled·exclude 보호, 상류 Tok2Vec 2단계 게시/수거 조율, 비학습 annotating_components 선행 추론, 컴포넌트 네임스페이스별 sgd 갱신, 그리고 미니배치당 정확히 1회의 Optimizer::step_schedules() 전진을 수행한다. evaluate는 입력 Example을 변형하지 않고 새 예측 Doc을 생성해 speed, TokenizerScoringExt::score, 및 컴포넌트별 점수(커스텀 @scorers 우선)를 결정론적 ScoreMap에 집계한다.",
+      "basis": "다중 컴포넌트 파이프라인의 공유 인코더 역전파, 선행 어노테이션, 학습률 스케줄링, 및 무변이 평가를 원본 Python spaCy Language 경험(F-1)과 동등하게 제공하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-200",
+      "title": "spacy_training 공개 표면 확장 및 최상위 spacy 파사드(src/lib.rs) training-2 선행 재노출 계약",
+      "statement": "crates/spacy-training/src/lib.rs에서 신규 모듈(components, oracle, dispatch, language_ext)과 핵심 타입(GoldState, TrainingDispatchRegistry, 옵션 구조체) 및 대응 자유 함수 진입점(initialize_language, resume_training_language, update_language, rehearse_language, evaluate_language, evaluate_language_per_component)을 재노출하고, 최상위 파사드 src/lib.rs에 training-2 핵심 오케스트레이션 편의 기호를 선행 재노출한다. 기존 spacy::load·pipeline·util·tensor·scorer 경로의 하위 호환, spacy::prelude 미신설(DQ-110), 및 docs/architecture.md의 training-4 일괄 갱신 경계(training-2 무변경)를 유지한다.",
+      "basis": "DQ-1·DQ-110·DQ-186의 최상위 파사드 단일 의존성 원칙을 전 파이프라인 컴포넌트 및 Language 7계층 학습·평가 계층까지 확장하기 위함이다.",
+      "source": "training-2 (2026-12-11)",
+      "status": "active"
     }
   ]
 }

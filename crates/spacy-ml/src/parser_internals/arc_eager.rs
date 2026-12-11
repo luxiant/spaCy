@@ -94,6 +94,25 @@ impl ArcEager {
         &self.labels_by_action
     }
 
+    /// Return the interned `"ROOT"` label hash ID (`DQ-190`).
+    #[must_use]
+    pub const fn root_label(&self) -> HashId {
+        // DD:DQ-190 — Expose ArcEager root_label, subtok_label, and strings for Layer 7 dynamic oracle.
+        self.root_label
+    }
+
+    /// Return the interned `"subtok"` label hash ID (`DQ-190`).
+    #[must_use]
+    pub const fn subtok_label(&self) -> HashId {
+        self.subtok_label
+    }
+
+    /// Borrow the backing [`StringStore`] (`DQ-190`).
+    #[must_use]
+    pub fn strings(&self) -> &Arc<StringStore> {
+        &self.strings
+    }
+
     /// Populate default base actions (`SHIFT`, `REDUCE`, `BREAK-ROOT`, `LEFT/RIGHT-dep`)
     /// plus `LEFT`/`RIGHT` for each supplied dependency label.
     pub fn initialize_with_labels(

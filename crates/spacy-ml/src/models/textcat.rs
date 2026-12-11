@@ -254,6 +254,8 @@ pub fn build_text_classifier_v2(
     //   layers[0].layers[0] = linear_model
     //   layers[0].layers[1] = cnn_branch = chain([tok2vec, list2ragged, attention, reduce_sum, res_block])
     //     res_block = residual(chain([maxout, layernorm, dropout])) -> [0, 1, 4, 0, 0] / [0, 1, 4, 0, 1]
+    // DD:DQ-190 — Register linear_model ref path on TextCatEnsemble for Layer 7 output resizing and initialization.
+    model.set_ref_path("linear_model", Some(vec![0, 0]))?;
     model.set_ref_path("tok2vec", Some(vec![0, 1, 0]))?;
     model.set_ref_path("attention_layer", Some(vec![0, 1, 2]))?;
     model.set_ref_path("maxout_layer", Some(vec![0, 1, 4, 0, 0]))?;

@@ -12,8 +12,9 @@ use spacy_tensor::{Floats2d, Ops};
 
 use crate::models::{build_hash_embed_cnn_tok2vec, build_tagger_model};
 use crate::pipeline::trainable::{
-    TrainablePipe, TrainablePipeCore, cfg_opt_bool, cfg_opt_string, extract_string_labels_from_cfg,
-    resolve_component_model, sync_string_labels_to_cfg, validate_non_empty_label,
+    TrainablePipe, TrainablePipeCore, cfg_opt_bool, cfg_opt_f32, cfg_opt_string,
+    extract_string_labels_from_cfg, resolve_component_model, sync_string_labels_to_cfg,
+    validate_non_empty_label,
 };
 use crate::thinc::model::{Model, ModelContext, ThincValue};
 
@@ -54,6 +55,7 @@ pub struct Tagger {
     labels: Vec<String>,
     overwrite: bool,
     neg_prefix: String,
+    label_smoothing: f32,
 }
 
 impl Tagger {
@@ -67,15 +69,21 @@ impl Tagger {
         mut cfg: ConfigSection,
     ) -> Result<Self> {
         let labels = extract_string_labels_from_cfg(&cfg)?;
+        let label_smoothing = cfg_opt_f32(&cfg, "label_smoothing", 0.0)?;
         let neg_prefix = neg_prefix.into();
         cfg.insert("overwrite", ConfigValue::Bool(overwrite));
         cfg.insert("neg_prefix", ConfigValue::String(neg_prefix.clone()));
+        cfg.insert(
+            "label_smoothing",
+            ConfigValue::Float(f64::from(label_smoothing)),
+        );
         sync_string_labels_to_cfg(&mut cfg, &labels);
         Ok(Self {
             core: TrainablePipeCore::new(vocab, model, name, cfg),
             labels,
             overwrite,
             neg_prefix,
+            label_smoothing,
         })
     }
 
@@ -84,6 +92,34 @@ impl Tagger {
     pub fn with_ops(mut self, ops: Arc<dyn Ops>) -> Self {
         self.core = self.core.with_ops(ops);
         self
+    }
+
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose Tagger core and label_smoothing accessors for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
+    /// Return the configured label smoothing factor (default `0.0`) (`DQ-190`).
+    #[must_use]
+    pub const fn label_smoothing(&self) -> f32 {
+        self.label_smoothing
+    }
+
+    /// Update the label smoothing factor and synchronize `cfg` (`DQ-190`).
+    pub fn set_label_smoothing(&mut self, label_smoothing: f32) {
+        self.label_smoothing = label_smoothing;
+        self.core.cfg_mut().insert(
+            "label_smoothing",
+            ConfigValue::Float(f64::from(label_smoothing)),
+        );
     }
 
     /// Return whether existing `token.tag` values are overwritten during annotation.
@@ -194,6 +230,7 @@ impl Tagger {
         self.labels = extract_string_labels_from_cfg(&cfg)?;
         self.overwrite = cfg_opt_bool(&cfg, "overwrite", self.overwrite)?;
         self.neg_prefix = cfg_opt_string(&cfg, "neg_prefix", &self.neg_prefix)?;
+        self.label_smoothing = cfg_opt_f32(&cfg, "label_smoothing", self.label_smoothing)?;
         for label in &self.labels {
             self.core.vocab().strings().add(label)?;
         }
@@ -356,6 +393,11 @@ pub fn register_tagger_factory(registry: &mut FactoryRegistry) -> Result<()> {
         if let Some(labels_val) = ctx.pipe_cfg().get("labels") {
             cfg.insert("labels", labels_val.clone());
         }
+        let label_smoothing = cfg_opt_f32(ctx.pipe_cfg(), "label_smoothing", 0.0)?;
+        cfg.insert(
+            "label_smoothing",
+            ConfigValue::Float(f64::from(label_smoothing)),
+        );
         Ok(Box::new(Tagger::new(
             Arc::clone(ctx.vocab()),
             model,

@@ -41,6 +41,7 @@ pub struct SpanCategorizer {
     max_positive: Option<usize>,
     allow_overlap: bool,
     singlelabel: bool,
+    negative_weight: f32,
 }
 
 impl SpanCategorizer {
@@ -68,6 +69,7 @@ impl SpanCategorizer {
             ));
         }
         let labels = extract_string_labels_from_cfg(&cfg)?;
+        let negative_weight = cfg_opt_f32(&cfg, "negative_weight", 1.0)?;
         let spans_key = spans_key.into();
         cfg.insert("spans_key", ConfigValue::String(spans_key.clone()));
         cfg.insert("threshold", ConfigValue::Float(f64::from(threshold)));
@@ -80,6 +82,10 @@ impl SpanCategorizer {
         );
         cfg.insert("allow_overlap", ConfigValue::Bool(allow_overlap));
         cfg.insert("singlelabel", ConfigValue::Bool(singlelabel));
+        cfg.insert(
+            "negative_weight",
+            ConfigValue::Float(f64::from(negative_weight)),
+        );
         sync_string_labels_to_cfg(&mut cfg, &labels);
 
         Ok(Self {
@@ -91,6 +97,7 @@ impl SpanCategorizer {
             max_positive,
             allow_overlap,
             singlelabel,
+            negative_weight,
         })
     }
 
@@ -99,6 +106,25 @@ impl SpanCategorizer {
     pub fn with_ops(mut self, ops: Arc<dyn Ops>) -> Self {
         self.core = self.core.with_ops(ops);
         self
+    }
+
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose SpanCategorizer core, expected_n_o, and negative_weight accessors for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
+    /// Return the configured negative-class weight for single-label loss (default `1.0`) (`DQ-190`).
+    #[must_use]
+    pub const fn negative_weight(&self) -> f32 {
+        self.negative_weight
     }
 
     /// Return the `doc.spans()` key populated by this component (default `"sc"`).
@@ -137,7 +163,9 @@ impl SpanCategorizer {
         &self.suggester
     }
 
-    fn expected_n_o(&self) -> usize {
+    /// Return the expected output class count (`labels.len() + 1` in single-label mode, else `labels.len()`) (`DQ-190`).
+    #[must_use]
+    pub fn expected_n_o(&self) -> usize {
         if self.singlelabel {
             self.labels.len() + 1
         } else {
@@ -293,6 +321,7 @@ impl SpanCategorizer {
         self.max_positive = cfg_opt_usize(&cfg, "max_positive", self.max_positive)?;
         self.allow_overlap = cfg_opt_bool(&cfg, "allow_overlap", self.allow_overlap)?;
         self.singlelabel = cfg_opt_bool(&cfg, "singlelabel", self.singlelabel)?;
+        self.negative_weight = cfg_opt_f32(&cfg, "negative_weight", self.negative_weight)?;
         if let Some(ConfigValue::Section(sug_sec)) = cfg.get("suggester") {
             let hub = builtin_registry_hub()?;
             self.suggester = resolve_suggester_from_section(sug_sec, &hub)?;

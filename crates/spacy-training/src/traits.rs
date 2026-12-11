@@ -6,15 +6,18 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+use spacy_infra::config::ConfigSection;
 use spacy_infra::error::Result;
 use spacy_language::language::Language;
 use spacy_language::pipeline::Pipe;
 use spacy_language::tokenizer::Tokenizer;
 use spacy_ml::parser_internals::{StateClass, TransitionSystem};
 use spacy_ml::thinc::model::ThincValue;
+use spacy_rules::lookups::Lookups;
 
 use crate::example::Example;
 use crate::optimizer::Optimizer;
+use crate::registry::ScorerFn;
 use crate::scorer::{ScoreMap, score_tokenization};
 
 // DD:DQ-176 — Define 5 Layer 7 extension traits and explicit TrainingDispatchRegistry using Pipe::as_any/as_any_mut without global singletons.
@@ -102,11 +105,63 @@ pub fn score_tokenizer(_tokenizer: &Tokenizer, examples: &[Example]) -> Result<S
     Ok(score_tokenization(examples))
 }
 
-/// Layer 7 training and evaluation extension trait for [`Language`] (`DQ-176`, `DQ-181`).
-///
-/// Full per-component dispatch is wired in `training-2`.
+/// Options controlling [`LanguageTrainingExt::initialize_with_options`] (`DQ-199`).
+#[derive(Debug, Default)]
+pub struct InitializeOptions<'a> {
+    /// Optional pre-constructed [`Optimizer`] (defaults to [`LanguageTrainingExt::create_optimizer`]).
+    pub sgd: Option<Optimizer>,
+    /// Deterministic initialization seed (default `0`).
+    pub seed: u64,
+    /// Optional explicit [`TrainingDispatchRegistry`] taking priority over built-in dispatch.
+    pub dispatch: Option<&'a TrainingDispatchRegistry>,
+    /// Optional external [`Lookups`] injected into rule-based [`spacy_rules::pipeline::Lemmatizer`].
+    pub lookups: Option<Lookups>,
+}
+
+/// Options controlling [`LanguageTrainingExt::update_with_options`] (`DQ-199`).
+#[derive(Debug, Default)]
+pub struct UpdateOptions<'a> {
+    /// Default dropout rate applied across updated components (`[0.0, 1.0)`).
+    pub drop: f32,
+    /// Optional explicit per-batch PRNG seed override.
+    pub seed: Option<u64>,
+    /// Component names excluded from weight updates during this step.
+    pub exclude: &'a [&'a str],
+    /// Component names whose predictions annotate working `Doc`s before downstream components run.
+    pub annotates: &'a [&'a str],
+    /// Optional per-component configuration overrides (e.g., `"drop"`).
+    pub component_cfg: BTreeMap<String, ConfigSection>,
+    /// Optional explicit [`TrainingDispatchRegistry`] taking priority over built-in dispatch.
+    pub dispatch: Option<&'a TrainingDispatchRegistry>,
+}
+
+/// Options controlling [`LanguageTrainingExt::rehearse_with_options`] (`DQ-199`).
+#[derive(Debug, Default)]
+pub struct RehearseOptions<'a> {
+    /// Optional explicit per-batch PRNG seed override.
+    pub seed: Option<u64>,
+    /// Component names excluded from rehearsal during this step.
+    pub exclude: &'a [&'a str],
+    /// Optional explicit [`TrainingDispatchRegistry`] taking priority over built-in dispatch.
+    pub dispatch: Option<&'a TrainingDispatchRegistry>,
+}
+
+/// Options controlling [`LanguageTrainingExt::evaluate_with_options`] and
+/// [`LanguageTrainingExt::evaluate_per_component_with_options`] (`DQ-199`).
+#[derive(Debug, Default)]
+pub struct EvaluateOptions<'a> {
+    /// Optional per-component custom `@scorers` overrides (keyed by component name).
+    pub scorers: BTreeMap<String, ScorerFn>,
+    /// Optional explicit [`TrainingDispatchRegistry`] taking priority over built-in dispatch.
+    pub dispatch: Option<&'a TrainingDispatchRegistry>,
+}
+
+/// Layer 7 training and evaluation extension trait for [`Language`] (`DQ-176`, `DQ-181`, `DQ-199`).
 pub trait LanguageTrainingExt {
-    /// Initialize all trainable components in the pipeline and return a ready [`Optimizer`].
+    /// Construct a default [`Optimizer`] for this pipeline (`DQ-199`).
+    fn create_optimizer(&self) -> Result<Optimizer>;
+
+    /// Initialize all active components in the pipeline and return a ready [`Optimizer`].
     fn initialize(
         &mut self,
         examples: &[Example],
@@ -114,8 +169,23 @@ pub trait LanguageTrainingExt {
         seed: u64,
     ) -> Result<Optimizer>;
 
+    /// Initialize all active components using explicit [`InitializeOptions`].
+    fn initialize_with_options(
+        &mut self,
+        examples: &[Example],
+        options: InitializeOptions<'_>,
+    ) -> Result<Optimizer>;
+
     /// Resume training on an already-initialized pipeline and return an [`Optimizer`].
     fn resume_training(&mut self, sgd: Option<Optimizer>, seed: u64) -> Result<Optimizer>;
+
+    /// Resume training on an already-initialized pipeline using an optional [`TrainingDispatchRegistry`].
+    fn resume_training_with_options(
+        &mut self,
+        sgd: Option<Optimizer>,
+        seed: u64,
+        dispatch: Option<&TrainingDispatchRegistry>,
+    ) -> Result<Optimizer>;
 
     /// Run one pipeline update step over `examples`.
     fn update(
@@ -128,6 +198,15 @@ pub trait LanguageTrainingExt {
         annotates: &[&str],
     ) -> Result<()>;
 
+    /// Run one pipeline update step using explicit [`UpdateOptions`].
+    fn update_with_options(
+        &mut self,
+        examples: &[Example],
+        sgd: Option<&mut Optimizer>,
+        losses: Option<&mut BTreeMap<String, f64>>,
+        options: &UpdateOptions<'_>,
+    ) -> Result<()>;
+
     /// Run one rehearsal step over `examples`.
     fn rehearse(
         &mut self,
@@ -137,8 +216,34 @@ pub trait LanguageTrainingExt {
         exclude: &[&str],
     ) -> Result<()>;
 
+    /// Run one rehearsal step using explicit [`RehearseOptions`].
+    fn rehearse_with_options(
+        &mut self,
+        examples: &[Example],
+        sgd: Option<&mut Optimizer>,
+        losses: Option<&mut BTreeMap<String, f64>>,
+        options: &RehearseOptions<'_>,
+    ) -> Result<()>;
+
     /// Evaluate the pipeline over `examples`, returning a neutral [`ScoreMap`].
     fn evaluate(&self, examples: &[Example]) -> Result<ScoreMap>;
+
+    /// Evaluate the pipeline over `examples` using explicit [`EvaluateOptions`].
+    fn evaluate_with_options(
+        &self,
+        examples: &[Example],
+        options: &EvaluateOptions<'_>,
+    ) -> Result<ScoreMap>;
+
+    /// Evaluate the pipeline returning individual per-component [`ScoreMap`]s keyed by name (`DQ-199`).
+    fn evaluate_per_component(&self, examples: &[Example]) -> Result<BTreeMap<String, ScoreMap>>;
+
+    /// Evaluate per-component scores using explicit [`EvaluateOptions`] (`DQ-199`).
+    fn evaluate_per_component_with_options(
+        &self,
+        examples: &[Example],
+        options: &EvaluateOptions<'_>,
+    ) -> Result<BTreeMap<String, ScoreMap>>;
 }
 
 type ScoreDispatchFn = Arc<dyn Fn(&dyn Pipe, &[Example]) -> Result<ScoreMap> + Send + Sync>;

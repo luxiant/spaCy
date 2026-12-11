@@ -101,6 +101,19 @@ impl Morphologizer {
         self
     }
 
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose Morphologizer core accessors for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
     /// Return whether existing `token.morph` and `token.pos` are overwritten.
     #[must_use]
     pub const fn overwrite(&self) -> bool {

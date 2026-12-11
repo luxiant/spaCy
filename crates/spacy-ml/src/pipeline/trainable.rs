@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use spacy_core::tokens::doc::Doc;
 use spacy_core::util::{
     BytesGetter, BytesSetter, DiskReader, DiskWriter, ensure_path, from_bytes_map, from_disk_dir,
     to_bytes_map, to_disk_dir,
@@ -20,7 +21,7 @@ use spacy_language::pipeline::{FactoryContext, Pipe};
 use spacy_tensor::{CpuOps, Ops};
 
 use crate::models::{builtin_registry_hub, resolve_model_from_section};
-use crate::thinc::model::{Model, ModelContext};
+use crate::thinc::model::{Model, ModelContext, ThincValue};
 use crate::thinc::random::Rng;
 
 // DD:DQ-132 — Provide TrainablePipeCore and TrainablePipe: Pipe with deterministic 3-entry (cfg/vocab/model) exclude-filtered serialization and strict validation.
@@ -246,6 +247,8 @@ pub struct TrainablePipeCore {
     name: String,
     cfg: ConfigSection,
     ops: Arc<dyn Ops>,
+    // DD:DQ-190 — Keep non-serialized rehearsal tutor model snapshot on TrainablePipeCore without changing wire format.
+    rehearsal_model: Option<Model>,
 }
 
 impl std::fmt::Debug for TrainablePipeCore {
@@ -273,6 +276,7 @@ impl TrainablePipeCore {
             name: name.into(),
             cfg,
             ops: Arc::new(CpuOps::new()),
+            rehearsal_model: None,
         }
     }
 
@@ -330,9 +334,31 @@ impl TrainablePipeCore {
         self.ops.as_ref()
     }
 
+    /// Clone the [`Arc<dyn Ops>`] handle (`DQ-190`).
+    #[must_use]
+    pub fn ops_arc(&self) -> Arc<dyn Ops> {
+        Arc::clone(&self.ops)
+    }
+
     /// Replace the [`Ops`] backend in place (`DQ-156`).
     pub fn set_ops(&mut self, ops: Arc<dyn Ops>) {
         self.ops = ops;
+    }
+
+    /// Borrow the optional non-serialized rehearsal tutor [`Model`] snapshot (`DQ-190`).
+    #[must_use]
+    pub fn rehearsal_model(&self) -> Option<&Model> {
+        self.rehearsal_model.as_ref()
+    }
+
+    /// Set or clear the optional non-serialized rehearsal tutor [`Model`] snapshot (`DQ-190`).
+    pub fn set_rehearsal_model(&mut self, model: Option<Model>) {
+        self.rehearsal_model = model;
+    }
+
+    /// Snapshot the current [`Model`] as the non-serialized rehearsal tutor model (`DQ-190`).
+    pub fn snapshot_rehearsal_model(&mut self) {
+        self.rehearsal_model = Some(self.model.clone());
     }
 
     /// Initialize unset model dimensions and parameters deterministically using `seed`.
@@ -340,6 +366,20 @@ impl TrainablePipeCore {
         let ctx = ModelContext::new(self.ops.as_ref(), &[], false).with_seed(seed);
         let mut rng = Rng::seed_from_u64(seed);
         self.model.initialize(None, None, &ctx, &mut rng)
+    }
+
+    /// Initialize unset model dimensions and parameters using sample `docs` and optional `(x, y)` (`DQ-190`).
+    pub fn initialize_model_with_samples(
+        &mut self,
+        docs: &[Doc],
+        x: Option<&ThincValue>,
+        y: Option<&ThincValue>,
+        seed: u64,
+    ) -> Result<()> {
+        // DD:DQ-190 — Provide sample-driven Model initialization helper for Layer 7 TrainableComponent::initialize.
+        let ctx = ModelContext::new(self.ops.as_ref(), docs, false).with_seed(seed);
+        let mut rng = Rng::seed_from_u64(seed);
+        self.model.initialize(x, y, &ctx, &mut rng)
     }
 
     /// Verify that all model parameters have been allocated, returning `E143` if uninitialized.

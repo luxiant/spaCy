@@ -38,8 +38,8 @@ pub use entity_linker::{
     build_nel_encoder_v2, set_nel_n_sents, span_maker,
 };
 pub use parser::{
-    ParserStepModel, ParserStepTrainer, build_tb_parser_model, parser_output_dim,
-    resize_parser_output, transition_model, unseen_classes_set,
+    ParserStepModel, ParserStepTrainer, build_tb_parser_model, clear_unseen_classes,
+    parser_output_dim, resize_parser_output, transition_model, unseen_classes_set,
 };
 pub use spancat::{
     CustomSuggesterFn, SpanSuggester, build_linear_logistic, build_mean_max_reducer,

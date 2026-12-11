@@ -208,6 +208,52 @@ impl EditTrees {
         id
     }
 
+    /// Look up the existing edit tree ID rewriting `form` into `lemma` without mutating
+    /// `self` or `StringStore`, returning `Ok(None)` if not registered (`DQ-190`).
+    pub fn lookup(&self, form: &str, lemma: &str) -> Result<Option<u32>> {
+        // DD:DQ-190 — Provide read-only EditTrees::lookup for &self EditTreeLemmatizer::get_loss.
+        if form.is_empty() && lemma.is_empty() {
+            let node = EditNode::Match {
+                prefix_len: 0,
+                suffix_len: 0,
+                prefix_tree: NULL_TREE_ID,
+                suffix_tree: NULL_TREE_ID,
+            };
+            return Ok(self.index.get(&node).copied());
+        }
+        let form_chars: Vec<char> = form.chars().collect();
+        let lemma_chars: Vec<char> = lemma.chars().collect();
+        Ok(self.lookup_chars(&form_chars, &lemma_chars))
+    }
+
+    fn lookup_chars(&self, form: &[char], lemma: &[char]) -> Option<u32> {
+        let lcs = find_lcs(form, lemma);
+        if lcs.is_empty() {
+            let form_s: String = form.iter().collect();
+            let lemma_s: String = lemma.iter().collect();
+            let orig = self.strings.as_int(&form_s);
+            let subst = self.strings.as_int(&lemma_s);
+            return self.index.get(&EditNode::Subst { orig, subst }).copied();
+        }
+        let prefix_tree = if lcs.source_begin != 0 || lcs.target_begin != 0 {
+            self.lookup_chars(&form[..lcs.source_begin], &lemma[..lcs.target_begin])?
+        } else {
+            NULL_TREE_ID
+        };
+        let suffix_tree = if lcs.source_end != form.len() || lcs.target_end != lemma.len() {
+            self.lookup_chars(&form[lcs.source_end..], &lemma[lcs.target_end..])?
+        } else {
+            NULL_TREE_ID
+        };
+        let node = EditNode::Match {
+            prefix_len: lcs.source_begin as u32,
+            suffix_len: (form.len() - lcs.source_end) as u32,
+            prefix_tree,
+            suffix_tree,
+        };
+        self.index.get(&node).copied()
+    }
+
     /// Apply edit tree `tree_id` to `form`.
     ///
     /// Returns:

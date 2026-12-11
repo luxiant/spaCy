@@ -29,7 +29,7 @@ use crate::pipeline::trainable::{
     TrainablePipe, TrainablePipeCore, cfg_opt_bool, cfg_opt_f32, cfg_opt_usize,
     cfg_section_from_json_bytes, cfg_section_to_json_bytes, resolve_component_model,
 };
-use crate::thinc::model::{Model, ModelContext, ThincValue};
+use crate::thinc::model::{Backprop, Model, ModelContext, ThincValue};
 
 // DD:DQ-153 — Implement EntityLinker ("entity_linker") composing TrainablePipeCore with owned KnowledgeBase, lock-free &self inference, and strict validation.
 // DD:DQ-154 — Support CandidateGenerator built-in/Custom serialization boundary, deterministic prior/context scoring, threshold, NIL, and E030 sentence-boundary checks.
@@ -168,6 +168,43 @@ impl EntityLinker {
     pub fn with_ops(mut self, ops: Arc<dyn Ops>) -> Self {
         self.core = self.core.with_ops(ops);
         self
+    }
+
+    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core(&self) -> &TrainablePipeCore {
+        // DD:DQ-190 — Expose EntityLinker core, config accessors, and differentiable context encoding for Layer 7 training.
+        &self.core
+    }
+
+    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    #[must_use]
+    pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
+        &mut self.core
+    }
+
+    /// Return whether gold entities should be used during training/evaluation (`DQ-190`).
+    #[must_use]
+    pub const fn use_gold_ents(&self) -> bool {
+        self.use_gold_ents
+    }
+
+    /// Return whether existing `token.ent_kb_id` values are overwritten (`DQ-190`).
+    #[must_use]
+    pub const fn overwrite(&self) -> bool {
+        self.overwrite
+    }
+
+    /// Return the configured entity vector length (`DQ-190`).
+    #[must_use]
+    pub const fn entity_vector_length(&self) -> usize {
+        self.entity_vector_length
+    }
+
+    /// Return the configured candidate batch size (`DQ-190`).
+    #[must_use]
+    pub const fn candidates_batch_size(&self) -> usize {
+        self.candidates_batch_size
     }
 
     /// Borrow the owned [`KnowledgeBase`], if configured.
@@ -487,6 +524,67 @@ impl EntityLinker {
             ));
         }
         Ok(final_kb_ids)
+    }
+
+    /// Run a differentiable training forward pass encoding entity contexts across `docs`,
+    /// supporting both `EntityLinker.v2` (`include_span_maker = true`) and legacy `v1` (`DQ-190`).
+    pub fn encode_entity_contexts_begin_update(
+        &self,
+        docs: &[Doc],
+        seed: u64,
+    ) -> Result<(Floats2d, Backprop)> {
+        let model = self.core.model();
+        let include_span_maker = model.get_attr_bool("include_span_maker").unwrap_or(false);
+        if include_span_maker {
+            let ctx = ModelContext::new(self.core.ops(), docs, true).with_seed(seed);
+            let (out_val, bp) = model.begin_update(ThincValue::DocsInput, &ctx)?;
+            Ok((out_val.into_floats2d()?, bp))
+        } else {
+            let mut sub_docs: Vec<Doc> = Vec::new();
+            for doc in docs {
+                if doc.is_empty() {
+                    continue;
+                }
+                let sents = doc.sents()?;
+                let sent_bounds: Vec<(usize, usize)> =
+                    sents.iter().map(|s| (s.start(), s.end())).collect();
+                for ent in doc.ents() {
+                    let sent_idx = sent_bounds
+                        .iter()
+                        .position(|&(s, e)| ent.start() >= s && ent.start() < e)
+                        .ok_or_else(|| {
+                            SpacyError::domain(
+                                "E030",
+                                "Sentence boundaries do not cover entity mention.",
+                            )
+                        })?;
+                    let start_sent = sent_idx.saturating_sub(self.n_sents);
+                    let end_sent = (sent_idx + self.n_sents).min(sent_bounds.len() - 1);
+                    let start_tok = sent_bounds[start_sent].0;
+                    let end_tok = sent_bounds[end_sent].1;
+
+                    let words: Vec<String> = (start_tok..end_tok)
+                        .filter_map(|i| doc.get(i).map(|t| t.text().to_string()))
+                        .collect();
+                    let spaces: Vec<bool> = (start_tok..end_tok)
+                        .filter_map(|i| doc.get(i).map(|t| !t.whitespace_().is_empty()))
+                        .collect();
+                    let word_refs: Vec<&str> = words.iter().map(String::as_str).collect();
+                    let sub_doc =
+                        Doc::from_words(Arc::clone(doc.vocab()), &word_refs, Some(&spaces))?;
+                    sub_docs.push(sub_doc);
+                }
+            }
+            if sub_docs.is_empty() {
+                return Ok((
+                    Floats2d::zeros(0, self.entity_vector_length)?,
+                    Backprop::empty_docs(),
+                ));
+            }
+            let ctx = ModelContext::new(self.core.ops(), &sub_docs, true).with_seed(seed);
+            let (out_val, bp) = model.begin_update(ThincValue::DocsInput, &ctx)?;
+            Ok((out_val.into_floats2d()?, bp))
+        }
     }
 
     fn encode_entity_contexts(&self, docs: &[Doc], total_ents: usize) -> Result<Floats2d> {

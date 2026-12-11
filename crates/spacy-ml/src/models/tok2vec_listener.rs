@@ -148,6 +148,23 @@ impl ListenerChannel {
         Ok(guard.d_outputs.take())
     }
 
+    /// Return `true` if this channel currently holds a published upstream batch (`DQ-190`).
+    pub fn has_batch(&self) -> Result<bool> {
+        // DD:DQ-190 — Expose read-only batch/gradient presence probes on ListenerChannel for Layer 7 Tok2Vec protocol.
+        let guard = self.inner.read().map_err(|_| {
+            SpacyError::Internal(String::from("ListenerChannel read lock poisoned"))
+        })?;
+        Ok(guard.batch_id.is_some() && guard.outputs.is_some())
+    }
+
+    /// Return `true` if this channel currently holds accumulated downstream gradients (`DQ-190`).
+    pub fn has_grad(&self) -> Result<bool> {
+        let guard = self.inner.read().map_err(|_| {
+            SpacyError::Internal(String::from("ListenerChannel read lock poisoned"))
+        })?;
+        Ok(guard.d_outputs.is_some())
+    }
+
     /// Clear cached batch ID, outputs, and gradients.
     pub fn clear(&self) -> Result<()> {
         let mut guard = self.inner.write().map_err(|_| {
@@ -238,20 +255,40 @@ impl LayerOp for Tok2VecListenerOp {
         }
 
         let batch_id = compute_batch_id(ctx.docs);
+        if self.channel.has_batch()? {
+            let outputs = self.channel.read_outputs(batch_id)?;
+            let channel = self.channel.clone();
+            let bp = Backprop::new(move |d_y: ThincValue, _m: &mut Model, _ops: &dyn Ops| {
+                let d_list = d_y.into_floats2d_list()?;
+                channel.accumulate_grad(d_list)?;
+                Ok(ThincValue::DocsInput)
+            });
+            return Ok((ThincValue::Floats2dList(outputs), bp));
+        }
+
+        // DD:DQ-190 — Allow frozen/pre-populated doc.tensor fallback during training when no upstream batch is active.
+        let has_nonempty_doc = ctx.docs.iter().any(|d| !d.is_empty());
+        let all_tensors_present = ctx
+            .docs
+            .iter()
+            .all(|d| d.is_empty() || !d.tensor().is_empty());
+        if (has_nonempty_doc && all_tensors_present)
+            || (!has_nonempty_doc && model.maybe_get_dim("nO").is_some())
+        {
+            let outputs = Self::predict_from_doc_tensors(model, ctx.docs)?;
+            return Ok((ThincValue::Floats2dList(outputs), Backprop::empty_docs()));
+        }
+
         if !self.channel.is_connected()? {
             return Err(SpacyError::domain(
                 "E203",
                 "Tok2VecListener is not connected to an upstream Tok2Vec component during training.",
             ));
         }
-        let outputs = self.channel.read_outputs(batch_id)?;
-        let channel = self.channel.clone();
-        let bp = Backprop::new(move |d_y: ThincValue, _m: &mut Model, _ops: &dyn Ops| {
-            let d_list = d_y.into_floats2d_list()?;
-            channel.accumulate_grad(d_list)?;
-            Ok(ThincValue::DocsInput)
-        });
-        Ok((ThincValue::Floats2dList(outputs), bp))
+        Err(SpacyError::domain(
+            "E954",
+            "Tok2VecListener received no inputs from upstream Tok2Vec during training.",
+        ))
     }
 
     fn init(

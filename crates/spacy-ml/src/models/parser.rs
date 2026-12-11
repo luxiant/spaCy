@@ -258,6 +258,24 @@ fn store_unseen_classes(model: &mut Model, set: &BTreeSet<usize>) {
         .insert(String::from("unseen_classes"), ExtValue::Array(items));
 }
 
+/// Remove observed `seen` action indices from `model.attrs["unseen_classes"]` (`DQ-190`).
+pub fn clear_unseen_classes(model: &mut Model, seen: &[usize]) {
+    // DD:DQ-190 — Allow Layer 7 transition parser training to mark newly trained action classes as seen.
+    if seen.is_empty() {
+        return;
+    }
+    let mut unseen = unseen_classes_set(model);
+    let mut changed = false;
+    for &idx in seen {
+        if unseen.remove(&idx) {
+            changed = true;
+        }
+    }
+    if changed {
+        store_unseen_classes(model, &unseen);
+    }
+}
+
 /// Resize the output dimension (`nO`) of a transition parser [`Model`] to `new_n_o`,
 /// preserving existing weights and marking newly added classes in `unseen_classes` (`DQ-149`).
 pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
@@ -668,6 +686,41 @@ impl ParserStepTrainer {
         })
     }
 
+    /// Number of context feature slots (`nF`) (`DQ-190`).
+    #[must_use]
+    pub const fn n_f(&self) -> usize {
+        // DD:DQ-190 — Expose ParserStepTrainer dimensions, context extraction, and indexed gradient attachment for Layer 7 greedy/beam training.
+        self.n_f
+    }
+
+    /// Number of output action classes (`nO`) (`DQ-190`).
+    #[must_use]
+    pub const fn n_o(&self) -> usize {
+        self.n_o_total
+    }
+
+    /// Number of precomputed tokens in the batch (`DQ-190`).
+    #[must_use]
+    pub const fn n_tokens(&self) -> usize {
+        self.n_tokens
+    }
+
+    /// Number of steps recorded so far (`DQ-190`).
+    #[must_use]
+    pub fn step_count(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Extract a `(states.len(), n_f)` matrix of batch-global token IDs (`-1` for missing slots) (`DQ-190`).
+    pub fn extract_token_ids(&self, states: &[&StateClass]) -> Result<Ints2d> {
+        let mut ids = vec![-1_i32; states.len() * self.n_f];
+        for (i, state) in states.iter().enumerate() {
+            let row = &mut ids[i * self.n_f..(i + 1) * self.n_f];
+            state.set_context_tokens(self.n_f, row)?;
+        }
+        Ints2d::from_vec(states.len(), self.n_f, ids)
+    }
+
     /// Run one differentiable transition step over `token_ids` and record intermediate state.
     pub fn step_begin_update(&mut self, token_ids: Ints2d, ops: &dyn Ops) -> Result<Floats2d> {
         let n_states = token_ids.nrows();
@@ -709,9 +762,20 @@ impl ParserStepTrainer {
 
     /// Attach the loss gradient `d_scores` for the most recently recorded step.
     pub fn record_step_grad(&mut self, d_scores: Floats2d) -> Result<()> {
-        let step = self.steps.last_mut().ok_or_else(|| {
+        let last_idx = self.steps.len().checked_sub(1).ok_or_else(|| {
             SpacyError::Internal(String::from(
                 "record_step_grad called before step_begin_update",
+            ))
+        })?;
+        self.record_step_grad_at(last_idx, d_scores)
+    }
+
+    /// Attach or accumulate loss gradient `d_scores` for recorded step `step_idx` (`DQ-190`).
+    pub fn record_step_grad_at(&mut self, step_idx: usize, d_scores: Floats2d) -> Result<()> {
+        let n_steps = self.steps.len();
+        let step = self.steps.get_mut(step_idx).ok_or_else(|| {
+            SpacyError::Internal(format!(
+                "record_step_grad_at index {step_idx} out of bounds for {n_steps} recorded steps"
             ))
         })?;
         if d_scores.nrows() != step.token_ids.nrows() || d_scores.ncols() != self.n_o_total {
@@ -722,7 +786,18 @@ impl ParserStepTrainer {
                 self.n_o_total
             )));
         }
-        step.d_scores = Some(d_scores);
+        match step.d_scores.as_mut() {
+            None => {
+                step.d_scores = Some(d_scores);
+            }
+            Some(existing) => {
+                let dst = existing.as_mut_slice()?;
+                let src = d_scores.as_slice()?;
+                for (a, &b) in dst.iter_mut().zip(src.iter()) {
+                    *a += b;
+                }
+            }
+        }
         Ok(())
     }
 
