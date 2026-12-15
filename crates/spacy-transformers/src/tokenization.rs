@@ -824,6 +824,29 @@ impl SubwordTokenizer {
         self.special_tokens
     }
 
+    /// Collect all known special token strings configured on this tokenizer.
+    #[must_use]
+    pub fn special_tokens_list(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for id_opt in [
+            self.special_tokens.bos,
+            self.special_tokens.eos,
+            self.special_tokens.cls,
+            self.special_tokens.sep,
+            self.special_tokens.pad,
+            self.special_tokens.unk,
+            self.special_tokens.mask,
+        ] {
+            if let Some(id) = id_opt
+                && let Some(tok) = self.inner.id_to_token(id)
+                && !out.contains(&tok)
+            {
+                out.push(tok);
+            }
+        }
+        out
+    }
+
     /// Override the configured [`SpecialTokenIds`].
     pub fn set_special_tokens(&mut self, special_tokens: SpecialTokenIds) {
         self.special_tokens = special_tokens;

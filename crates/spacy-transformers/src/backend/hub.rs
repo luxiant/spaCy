@@ -41,6 +41,17 @@ impl HfHubClient {
 
     /// Download (or resolve from local cache) `filename` from Hugging Face model repository `repo_id`.
     pub fn get_model_file(&self, repo_id: &str, filename: &str) -> Result<PathBuf> {
+        self.get_model_file_with_revision(repo_id, filename, None)
+    }
+
+    /// Download (or resolve from local cache) `filename` from Hugging Face model repository
+    /// `repo_id` at an optional `revision` branch/tag/commit (`DQ-297`).
+    pub fn get_model_file_with_revision(
+        &self,
+        repo_id: &str,
+        filename: &str,
+        revision: Option<&str>,
+    ) -> Result<PathBuf> {
         if repo_id.trim().is_empty() || filename.trim().is_empty() {
             return Err(SpacyError::InvalidInput(String::from(
                 "repo_id and filename must be non-empty",
@@ -53,7 +64,14 @@ impl HfHubClient {
         let api = builder
             .build()
             .map_err(|err| map_hub_err("initialize hf-hub API client", err))?;
-        let repo = api.model(repo_id.to_string());
+        let repo = match revision {
+            Some(rev) if !rev.trim().is_empty() => api.repo(hf_hub::Repo::with_revision(
+                repo_id.to_string(),
+                hf_hub::RepoType::Model,
+                rev.to_string(),
+            )),
+            _ => api.model(repo_id.to_string()),
+        };
         repo.get(filename)
             .map_err(|err| map_hub_err("fetch file from Hugging Face Hub", err))
     }

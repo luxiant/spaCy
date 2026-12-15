@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use spacy_infra::config::ConfigSection;
 use spacy_infra::error::Result;
+use spacy_infra::registry::RegistryHub;
 use spacy_language::language::Language;
 use spacy_language::pipeline::Pipe;
 use spacy_language::tokenizer::DocTokenizer;
@@ -283,6 +284,18 @@ type ModelAndOpsMutDispatchFn =
     Arc<dyn for<'p> Fn(&'p mut dyn Pipe) -> Option<(&'p mut Model, Arc<dyn Ops>)> + Send + Sync>;
 type SetOpsDispatchFn = Arc<dyn Fn(&mut dyn Pipe, Arc<dyn Ops>) -> bool + Send + Sync>;
 type AddLabelDispatchFn = Arc<dyn Fn(&mut dyn Pipe, &str) -> Result<usize> + Send + Sync>;
+type UpstreamBeginBatchFn =
+    Arc<dyn Fn(&mut dyn Pipe, &[Example], f32, u64) -> Result<bool> + Send + Sync>;
+type UpstreamFinishBatchFn = Arc<
+    dyn Fn(&mut dyn Pipe, Option<&mut Optimizer>, Option<&mut BTreeMap<String, f64>>) -> Result<()>
+        + Send
+        + Sync,
+>;
+type UpstreamClearBatchFn = Arc<dyn Fn(&mut dyn Pipe) -> Result<()> + Send + Sync>;
+type UpstreamReadyFn = Arc<dyn Fn(&dyn Pipe) -> bool + Send + Sync>;
+type ListenerConnectorFn = Arc<dyn Fn(&mut Language) -> Result<()> + Send + Sync>;
+type ComponentInitSectionFn =
+    Arc<dyn Fn(&mut dyn Pipe, &ConfigSection, &RegistryHub) -> Result<()> + Send + Sync>;
 
 struct TrainableHandlers {
     init: InitDispatchFn,
@@ -299,6 +312,13 @@ struct TrainablePipeHooks {
     add_label: AddLabelDispatchFn,
 }
 
+struct UpstreamBatchHooks {
+    begin_batch: UpstreamBeginBatchFn,
+    finish_batch: UpstreamFinishBatchFn,
+    clear_batch: UpstreamClearBatchFn,
+    is_initialized: UpstreamReadyFn,
+}
+
 /// Explicit, `Send + Sync`, global-singleton-free dispatch registry connecting type-erased
 /// `Box<dyn Pipe>` components inside [`Language`] to Layer 7 [`ScorablePipe`] and
 /// [`TrainableComponent`] implementations via `Pipe::as_any` / `Pipe::as_any_mut` (`DQ-176`).
@@ -307,6 +327,9 @@ pub struct TrainingDispatchRegistry {
     scorers: BTreeMap<TypeId, ScoreDispatchFn>,
     trainables: BTreeMap<TypeId, TrainableHandlers>,
     pipe_hooks: BTreeMap<TypeId, TrainablePipeHooks>,
+    upstream_hooks: BTreeMap<TypeId, UpstreamBatchHooks>,
+    listener_connectors: Vec<ListenerConnectorFn>,
+    component_init_sections: BTreeMap<TypeId, ComponentInitSectionFn>,
 }
 
 impl fmt::Debug for TrainingDispatchRegistry {
@@ -315,6 +338,12 @@ impl fmt::Debug for TrainingDispatchRegistry {
             .field("n_scorers", &self.scorers.len())
             .field("n_trainables", &self.trainables.len())
             .field("n_pipe_hooks", &self.pipe_hooks.len())
+            .field("n_upstream_hooks", &self.upstream_hooks.len())
+            .field("n_listener_connectors", &self.listener_connectors.len())
+            .field(
+                "n_component_init_sections",
+                &self.component_init_sections.len(),
+            )
             .finish()
     }
 }
@@ -551,6 +580,167 @@ impl TrainingDispatchRegistry {
         (handlers.finish_update)(pipe, sgd)?;
         Ok(true)
     }
+
+    /// Register two-stage upstream publish/collect/clear batch hooks for an external upstream
+    /// component type `T` (such as a satellite transformer encoder) (`DQ-304`).
+    pub fn register_upstream_batch<T, FB, FF, FC, FR>(
+        &mut self,
+        begin_batch: FB,
+        finish_batch: FF,
+        clear_batch: FC,
+        is_initialized: FR,
+    ) where
+        T: Pipe + 'static,
+        FB: Fn(&mut T, &[Example], f32, u64) -> Result<bool> + Send + Sync + 'static,
+        FF: Fn(&mut T, Option<&mut Optimizer>, Option<&mut BTreeMap<String, f64>>) -> Result<()>
+            + Send
+            + Sync
+            + 'static,
+        FC: Fn(&mut T) -> Result<()> + Send + Sync + 'static,
+        FR: Fn(&T) -> bool + Send + Sync + 'static,
+    {
+        // DD:DQ-304 — Register two-stage upstream publish/collect/clear batch hooks on TrainingDispatchRegistry for satellite upstream encoders.
+        self.upstream_hooks.insert(
+            TypeId::of::<T>(),
+            UpstreamBatchHooks {
+                begin_batch: Arc::new(move |pipe, examples, drop, seed| {
+                    if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                        return begin_batch(concrete, examples, drop, seed);
+                    }
+                    Ok(false)
+                }),
+                finish_batch: Arc::new(move |pipe, sgd, losses| {
+                    if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                        finish_batch(concrete, sgd, losses)?;
+                    }
+                    Ok(())
+                }),
+                clear_batch: Arc::new(move |pipe| {
+                    if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                        clear_batch(concrete)?;
+                    }
+                    Ok(())
+                }),
+                is_initialized: Arc::new(move |pipe| {
+                    pipe.as_any()
+                        .downcast_ref::<T>()
+                        .is_some_and(&is_initialized)
+                }),
+            },
+        );
+    }
+
+    /// Return `true` if `pipe`'s concrete type has registered two-stage upstream batch hooks (`DQ-304`).
+    #[must_use]
+    pub fn has_upstream_batch(&self, pipe: &dyn Pipe) -> bool {
+        self.upstream_hooks.contains_key(&pipe.as_any().type_id())
+    }
+
+    /// Return `true` if `pipe` is a registered upstream publisher whose model is initialized (`DQ-304`).
+    #[must_use]
+    pub fn is_upstream_initialized(&self, pipe: &dyn Pipe) -> bool {
+        let Some(hooks) = self.upstream_hooks.get(&pipe.as_any().type_id()) else {
+            return false;
+        };
+        (hooks.is_initialized)(pipe)
+    }
+
+    /// Execute Stage 1 (`begin_batch`) for a registered upstream publisher, returning `Ok(None)`
+    /// when `pipe` is not registered as an upstream publisher (`DQ-304`).
+    pub fn begin_upstream_batch(
+        &self,
+        pipe: &mut dyn Pipe,
+        examples: &[Example],
+        drop: f32,
+        seed: u64,
+    ) -> Result<Option<bool>> {
+        let type_id = pipe.as_any().type_id();
+        let Some(hooks) = self.upstream_hooks.get(&type_id) else {
+            return Ok(None);
+        };
+        Ok(Some((hooks.begin_batch)(pipe, examples, drop, seed)?))
+    }
+
+    /// Execute Stage 2 (`finish_batch`) for a registered upstream publisher (`DQ-304`).
+    pub fn finish_upstream_batch(
+        &self,
+        pipe: &mut dyn Pipe,
+        sgd: Option<&mut Optimizer>,
+        losses: Option<&mut BTreeMap<String, f64>>,
+    ) -> Result<bool> {
+        let type_id = pipe.as_any().type_id();
+        let Some(hooks) = self.upstream_hooks.get(&type_id) else {
+            return Ok(false);
+        };
+        (hooks.finish_batch)(pipe, sgd, losses)?;
+        Ok(true)
+    }
+
+    /// Clear pending Stage 1/Stage 2 batch state on a registered upstream publisher (`DQ-304`).
+    pub fn clear_upstream_batch(&self, pipe: &mut dyn Pipe) -> Result<bool> {
+        let type_id = pipe.as_any().type_id();
+        let Some(hooks) = self.upstream_hooks.get(&type_id) else {
+            return Ok(false);
+        };
+        (hooks.clear_batch)(pipe)?;
+        Ok(true)
+    }
+
+    /// Register an explicit listener-wiring callback invoked alongside `connect_tok2vec_listeners_with`
+    /// during `initialize_with_options`, `resume_training_with_options`, and `init_nlp_with_options` (`DQ-304`).
+    pub fn register_listener_connector<F>(&mut self, connector: F)
+    where
+        F: Fn(&mut Language) -> Result<()> + Send + Sync + 'static,
+    {
+        self.listener_connectors.push(Arc::new(connector));
+    }
+
+    /// Invoke all registered listener connectors on `nlp` in deterministic registration order (`DQ-304`).
+    pub fn connect_listeners(&self, nlp: &mut Language) -> Result<()> {
+        for connector in &self.listener_connectors {
+            connector(nlp)?;
+        }
+        Ok(())
+    }
+
+    /// Register a custom `[initialize.components.<name>]` section handler for concrete type `T` (`DQ-304`).
+    pub fn register_component_init_section<T, F>(&mut self, handler: F)
+    where
+        T: Pipe + 'static,
+        F: Fn(&mut T, &ConfigSection, &RegistryHub) -> Result<()> + Send + Sync + 'static,
+    {
+        self.component_init_sections.insert(
+            TypeId::of::<T>(),
+            Arc::new(move |pipe, sec, hub| {
+                if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                    handler(concrete, sec, hub)?;
+                }
+                Ok(())
+            }),
+        );
+    }
+
+    /// Return `true` if `pipe`'s concrete type has a registered custom `[initialize.components.<name>]` handler (`DQ-304`).
+    #[must_use]
+    pub fn has_component_init_section(&self, pipe: &dyn Pipe) -> bool {
+        self.component_init_sections
+            .contains_key(&pipe.as_any().type_id())
+    }
+
+    /// Invoke the registered `[initialize.components.<name>]` handler for `pipe`, returning `Ok(true)` if handled (`DQ-304`).
+    pub fn apply_component_init_section(
+        &self,
+        pipe: &mut dyn Pipe,
+        sec: &ConfigSection,
+        hub: &RegistryHub,
+    ) -> Result<bool> {
+        let type_id = pipe.as_any().type_id();
+        let Some(handler) = self.component_init_sections.get(&type_id) else {
+            return Ok(false);
+        };
+        handler(pipe, sec, hub)?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -709,5 +899,108 @@ mod tests {
         assert!(concrete.initialized);
         assert_eq!(concrete.updates, 1);
         assert_eq!(losses.get("custom"), Some(&0.25));
+    }
+
+    #[test]
+    fn additive_upstream_connector_and_init_section_hooks_dispatch() {
+        use spacy_infra::config::{ConfigSection, ConfigValue};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let began = Arc::new(AtomicUsize::new(0));
+        let finished = Arc::new(AtomicUsize::new(0));
+        let cleared = Arc::new(AtomicUsize::new(0));
+        let connected = Arc::new(AtomicUsize::new(0));
+        let init_sections = Arc::new(AtomicUsize::new(0));
+
+        let mut reg = TrainingDispatchRegistry::new();
+        reg.register_trainable::<CustomTrainablePipe>();
+        {
+            let began_c = Arc::clone(&began);
+            let finished_c = Arc::clone(&finished);
+            let cleared_c = Arc::clone(&cleared);
+            reg.register_upstream_batch::<CustomTrainablePipe, _, _, _, _>(
+                move |_pipe, _exs, _drop, _seed| {
+                    began_c.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                },
+                move |_pipe, _sgd, _losses| {
+                    finished_c.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+                move |_pipe| {
+                    cleared_c.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+                |pipe| pipe.initialized,
+            );
+        }
+        {
+            let connected_c = Arc::clone(&connected);
+            reg.register_listener_connector(move |_nlp| {
+                connected_c.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            });
+        }
+        {
+            let init_c = Arc::clone(&init_sections);
+            reg.register_component_init_section::<CustomTrainablePipe, _>(
+                move |_pipe, sec, _hub| {
+                    if sec.get("custom_loader").is_some() {
+                        init_c.fetch_add(1, Ordering::SeqCst);
+                    }
+                    Ok(())
+                },
+            );
+        }
+
+        let mut nlp = blank("xx").unwrap();
+        let doc = nlp.make_doc("hello world").unwrap();
+        let ex = Example::new(doc.clone(), doc).unwrap();
+        let mut opt = Optimizer::adam(AdamConfig::default()).unwrap();
+        let mut losses = BTreeMap::new();
+
+        let mut boxed: Box<dyn Pipe> = Box::new(CustomTrainablePipe {
+            name: String::from("up"),
+            updates: 0,
+            initialized: true,
+        });
+        assert!(reg.has_upstream_batch(boxed.as_ref()));
+        assert!(reg.is_upstream_initialized(boxed.as_ref()));
+        assert_eq!(
+            reg.begin_upstream_batch(boxed.as_mut(), std::slice::from_ref(&ex), 0.1, 7)
+                .unwrap(),
+            Some(true)
+        );
+        assert!(
+            reg.finish_upstream_batch(boxed.as_mut(), Some(&mut opt), Some(&mut losses))
+                .unwrap()
+        );
+        assert!(reg.clear_upstream_batch(boxed.as_mut()).unwrap());
+        reg.connect_listeners(&mut nlp).unwrap();
+
+        let hub = spacy_infra::registry::RegistryHub::new();
+        let mut sec = ConfigSection::new();
+        sec.insert(
+            "custom_loader",
+            ConfigValue::String(String::from("my_loader")),
+        );
+        assert!(
+            reg.apply_component_init_section(boxed.as_mut(), &sec, &hub)
+                .unwrap()
+        );
+        assert_eq!(began.load(Ordering::SeqCst), 1);
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+        assert_eq!(cleared.load(Ordering::SeqCst), 1);
+        assert_eq!(connected.load(Ordering::SeqCst), 1);
+        assert_eq!(init_sections.load(Ordering::SeqCst), 1);
+
+        // Unregistered component returns Ok(false) so initialize.rs rejects unknown keys.
+        let empty_reg = TrainingDispatchRegistry::new();
+        assert!(!empty_reg.has_upstream_batch(boxed.as_ref()));
+        assert!(
+            !empty_reg
+                .apply_component_init_section(boxed.as_mut(), &sec, &hub)
+                .unwrap()
+        );
     }
 }

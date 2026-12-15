@@ -165,23 +165,89 @@ pub fn vjp_backward_tensor(
     d_output: &TrfTensor,
     store: &TrfVarStore,
 ) -> Result<TrfGradMap> {
-    if output.shape() != d_output.shape() {
+    vjp_backward_multi_tensors(
+        std::slice::from_ref(output),
+        std::slice::from_ref(d_output),
+        store,
+    )
+}
+
+/// Multi-layer 3D VJP bridge summing `(outputs[k] * d_outputs[k]).sum_all()` before executing a
+/// single `candle` autograd backward pass across all active layer outputs (`DQ-295`).
+pub fn vjp_backward_multi_3d(
+    outputs: &[TrfTensor],
+    d_outputs: &[Floats3d],
+    store: &TrfVarStore,
+) -> Result<TrfGradMap> {
+    if outputs.len() != d_outputs.len() {
         return Err(SpacyError::Tensor(format!(
-            "VJP shape mismatch: output {:?} vs d_output {:?}",
-            output.shape(),
-            d_output.shape()
+            "multi-layer VJP length mismatch: {} outputs vs {} d_outputs",
+            outputs.len(),
+            d_outputs.len()
         )));
     }
-    if !d_output.is_all_finite()? {
+    if outputs.is_empty() {
         return Err(SpacyError::Tensor(String::from(
-            "VJP received non-finite d_output tensor",
+            "multi-layer VJP requires at least one output tensor",
         )));
     }
-    let vjp_scalar = output
-        .inner()
-        .mul(&d_output.inner().detach())
-        .and_then(|t| t.sum_all())
-        .map_err(|err| map_candle_err("compute VJP scalar inner product", err))?;
+    let mut d_tensors = Vec::with_capacity(d_outputs.len());
+    for (out, d_arr) in outputs.iter().zip(d_outputs.iter()) {
+        d_tensors.push(floats3d_to_tensor(d_arr, out.device())?);
+    }
+    vjp_backward_multi_tensors(outputs, &d_tensors, store)
+}
+
+/// General multi-output VJP bridge summing inner products over `(outputs[k], d_outputs[k])`
+/// and extracting deterministic gradients for every variable in `store` (`DQ-295`).
+pub(crate) fn vjp_backward_multi_tensors(
+    outputs: &[TrfTensor],
+    d_outputs: &[TrfTensor],
+    store: &TrfVarStore,
+) -> Result<TrfGradMap> {
+    if outputs.len() != d_outputs.len() {
+        return Err(SpacyError::Tensor(format!(
+            "multi-output VJP length mismatch: {} outputs vs {} d_outputs",
+            outputs.len(),
+            d_outputs.len()
+        )));
+    }
+    if outputs.is_empty() {
+        return Err(SpacyError::Tensor(String::from(
+            "multi-output VJP requires at least one output tensor",
+        )));
+    }
+    let mut total_scalar: Option<candle_core::Tensor> = None;
+    for (idx, (output, d_output)) in outputs.iter().zip(d_outputs.iter()).enumerate() {
+        if output.shape() != d_output.shape() {
+            return Err(SpacyError::Tensor(format!(
+                "VJP shape mismatch at output {idx}: output {:?} vs d_output {:?}",
+                output.shape(),
+                d_output.shape()
+            )));
+        }
+        if !d_output.is_all_finite()? {
+            return Err(SpacyError::Tensor(format!(
+                "VJP received non-finite d_output tensor at output {idx}"
+            )));
+        }
+        let term = output
+            .inner()
+            .mul(&d_output.inner().detach())
+            .and_then(|t| t.sum_all())
+            .map_err(|err| map_candle_err("compute VJP scalar inner product", err))?;
+        total_scalar = match total_scalar {
+            None => Some(term),
+            Some(acc) => Some(
+                acc.add(&term)
+                    .map_err(|err| map_candle_err("sum multi-output VJP scalars", err))?,
+            ),
+        };
+    }
+
+    let vjp_scalar = total_scalar.ok_or_else(|| {
+        SpacyError::Internal(String::from("missing accumulated VJP scalar tensor"))
+    })?;
     let raw_grads = vjp_scalar
         .backward()
         .map_err(|err| map_candle_err("execute candle VJP backward", err))?;

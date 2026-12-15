@@ -337,6 +337,12 @@ impl TrfAdamW {
         self
     }
 
+    /// Return whether an explicit [`FloatSchedule`] is attached to this optimizer.
+    #[must_use]
+    pub const fn has_lr_schedule(&self) -> bool {
+        self.lr_schedule.is_some()
+    }
+
     /// Return the current active learning rate.
     #[must_use]
     pub const fn learning_rate(&self) -> f64 {

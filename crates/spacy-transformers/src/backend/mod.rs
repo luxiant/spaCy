@@ -24,7 +24,7 @@ pub use train::{
 };
 pub use vjp::{
     TrfGradMap, linear_forward, relu_forward, tanh_forward, vjp_backward_2d, vjp_backward_3d,
-    vjp_backward_tensor,
+    vjp_backward_multi_3d, vjp_backward_tensor,
 };
 
 #[cfg(test)]

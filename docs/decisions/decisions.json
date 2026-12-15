@@ -2353,6 +2353,102 @@
       "basis": "sat-transformers-1의 STOP-0 단계에서 원본 5개 저장소, candle·burn, 형제 저장소(../udpipe, ../stanza), 및 /tmp 격리 crates.io 환경을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-1 원본 호환성과 F-2 최소 의존성·피처 비상충 격리 기준을 명확히 유지하기 위함이다.",
       "source": "sat-transformers-1 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-295",
+      "title": "candle-core·candle-nn 0.11 직접 구현 기반 5종 인코더 백본(EncoderBackbone) 및 추론·학습 경로 분리 계약",
+      "statement": "sat-transformers-2에서는 candle-transformers를 신규 외부 의존성으로 편입하지 않고 기존 승인 의존성인 candle-core 및 candle-nn 0.11 위에 주요 인코더 백본 5종(EncoderArchitecture::{Bert, Roberta, Albert, XlmRoberta, Camembert})을 순수 안전 Rust(#![deny(unsafe_code)], 신규 외부 크레이트 0건)로 직접 구현한다. spacy_transformers::encoders에 외부 candle 타입을 은닉한 중립 설정 EncoderConfig와 불투명 백본 래퍼 EncoderBackbone을 정의하고, TrfEvalParams 기반 무락 &self Send + Sync 추론 경로(forward_eval)와 TrfVarStore·2D/3D VJP 역전파 핸들 기반 학습 경로(forward_train, 시드 기반 드롭아웃 포함)를 분리하며, 임베딩층을 포함한 전 층 은닉 상태(all_hidden_states: num_layers + 1개)·last_hidden_state·선택적 pooled_output을 반환한다.",
+      "basis": "외부 추론 전용 모델 크레이트에 결합하지 않고 ScalarWeight용 전 층 은닉 상태, 시드 기반 학습 드롭아웃, 무락 추론 분리, 및 ALBERT 파라미터 공유를 완전하게 통제하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-296",
+      "title": "3개 공통 아키텍처 계열(BERT·RoBERTa·ALBERT) 인코더 구조 및 엄격 하이퍼파라미터·마스크 검증 계약",
+      "statement": "5종 인코더 백본은 3개 공통 아키텍처 계열로 구현한다. 첫째, BERT 계열(Bert)은 0-based 위치 임베딩, 세그먼트 임베딩, LayerNorm, 다중 헤드 자기 어텐션·FFN 인코더 블록 스택, 및 선택적 Pooler를 구현한다. 둘째, RoBERTa 계열(Roberta, XlmRoberta, Camembert)은 padding_idx + 1 기반 위치 인덱스 오프셋(attention_mask 누적합 + pad_token_id)과 단일 세그먼트 기본 처리를 적용한다. 셋째, ALBERT 계열(Albert)은 인자 분해 임베딩 투영(embedding_size -> hidden_size, embedding_hidden_mapping_in)과 num_hidden_groups 기반 층간 가중치 공유(inner_group_num 반복)를 구현한다. 활성화 함수는 gelu, gelu_new, relu, silu/swish를 지원하고, 미지원 활성화, hidden_size % num_attention_heads != 0, vocab_size == 0, 및 범위 이탈 토큰 ID는 SpacyError::Config 또는 SpacyError::Tensor로 즉시 거부하며, 어텐션 패딩 마스크는 NaN 없는 안정적 음수 바이어스를 적용한다.",
+      "basis": "원본 curated-transformers와 Hugging Face 사전학습 체크포인트의 위치 인덱스·층간 가중치 공유·활성화 의미론을 1:1 호환시키면서 잘못된 설정과 입력 범위 이탈을 조용한 실패 없이 차단하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-297",
+      "title": "spacy_transformers::encoders::loader의 config.json·safetensors 정본 로더, pickle 거부, 및 합성·원격 경로 계약",
+      "statement": "spacy_transformers::encoders::loader에 로컬 모델 디렉터리(config.json, model.safetensors, 및 샤딩 model.safetensors.index.json) 정본 로더 EncoderLoader를 구현한다. rej:pickle-serialization에 따라 PyTorch pickle .bin 파일은 SpacyError::Serialization으로 거부하고, config.json의 model_type으로 5종 아키텍처를 판별·검증하며, 가중치 키 접두어 유무(bert.*/roberta.*/albert.* 대 무접두어)와 LayerNorm.gamma/beta 별칭을 정규화하되 필수 가중치 누락·형상 불일치·비유한(NaN/Inf) 값은 조용한 랜덤 초기화 폴백 없이 즉시 SpacyError::Tensor 또는 SpacyError::Serialization으로 거부한다(선택적 pooler 부재는 허용). 오프라인 CI 결정론 검증용 소형 합성 초기화 생성자 from_config_random(config, seed)을 제공하고, #[cfg(feature = \"hub\")] 아래에서는 backend::hub(hf-hub 0.4)를 통해 원격 파일을 로컬 캐시로 내려받은 뒤 동일 로컬 로더 경로로 위임한다.",
+      "basis": "안전한 safetensors 체크포인트 적재와 Hugging Face 키 변형 호환성(F-1)을 확보하면서 pickle 실행 위험과 손상 가중치의 조용한 초기화를 구조적으로 차단하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-298",
+      "title": "spacy_transformers::pipeline::transformer의 Transformer(\"transformer\") 파이프라인 컴포넌트 및 동시성 계약",
+      "statement": "spacy_transformers::pipeline::transformer에 상류 문맥 인코더 컴포넌트 Transformer(팩토리 \"transformer\", Pipe: Send + Sync, is_trainable() == true, is_serializable() == true, assigns = [\"doc._.trf_data\"], requires = [], retokenizes = false)를 구현한다. SubwordTokenizer, EncoderBackbone, SpanGetter, max_batch_items(0 지정 시 SpacyError::InvalidInput 거부), max_length, TruncationPolicy, trf_attr_name(기본 \"trf_data\"), AnnotationSetter, 및 cfg를 소유하며, 추론 경로(call, pipe_batch, predict, set_annotations)는 &self 무락 Send + Sync 공유 실행으로, 상태·가중치 변경(set_span_getter, set_max_batch_items, var_store_mut, sync_eval_params, from_bytes, from_disk)은 &mut self 외부 가변성으로 분리한다. 실행 시 span_getter 추출 후 max_batch_items 청크 분할 -> SubwordTokenizer -> EncoderBackbone::forward_eval -> align·split_by_doc 순으로 처리하여 ensure_trf_extensions 보장 후 doc._.trf_data를 기록하며, 빈 문서는 TransformerData::empty()로 안전 처리한다.",
+      "basis": "원본 spacy-transformers의 상류 Transformer 파이프라인 경험(F-1)을 본체 Pipe 동시성 규약(DQ-72, DQ-74, DQ-132)과 일관되게 제공하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-299",
+      "title": "spacy_transformers::pipeline::curated의 CuratedTransformer(\"curated_transformer\") 컴포넌트 및 다중 층 출력 계약",
+      "statement": "spacy_transformers::pipeline::curated에 원본 spacy-curated-transformers 대응 상류 컴포넌트 CuratedTransformer(팩토리 \"curated_transformer\", Pipe: Send + Sync, is_trainable() == true, is_serializable() == true, assigns = [\"doc._.trf_data\"], requires = [], retokenizes = false)를 구현한다. SubwordTokenizer와 EncoderBackbone 위에 StridedSpans(with_strided_spans), with_non_ws_tokens, strip_bos_eos, all_layer_outputs: bool, 및 frozen: bool 설정을 결합하여, all_layer_outputs == true이면 임베딩층 포함 전체 num_layers + 1개 층 출력을 DocTransformerOutput 및 TransformerData에 보관하고 false이면 마지막 은닉층만 유지한다. 추론(&self 무락 Send + Sync)과 변경(&mut self·sync_eval_params) 분리 경계는 Transformer와 동일하게 유지한다.",
+      "basis": "원본 spacy-curated-transformers의 전 층 가중 결합 및 스트라이드·비공백·BOS/EOS 처리 파이프라인(F-1)을 단일 크레이트 내부의 일관된 동시성 계약 위에서 제공하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-300",
+      "title": "spacy_transformers::architectures의 spacy-transformers·spacy-curated-transformers 양대 Model 아키텍처군 계약",
+      "statement": "spacy_transformers::architectures에 기존 본체 및 위성 하류 신경망 컴포넌트가 tok2vec 자리에 그대로 결합할 수 있도록 spacy_ml::thinc::model::Model·LayerOp 계약 기반의 양대 아키텍처군을 구현한다. spacy-transformers 라인은 TransformerListener.v1(추론 무락 doc._.trf_data -> trfs2arrays + PoolingKind, trf_data 부재 시 E203·폭 불일치 시 SpacyError::Tensor 엄격 차단), TransformerModel.v1~v3, 및 Tok2VecTransformer.v1~v3(독립 내장형)를 제공하며, spacy-curated-transformers 라인은 5종 인코더 아키텍처(Bert/Roberta/Albert/Xlmr/CamembertTransformer.v1), WithStridedSpans.v1, ScalarWeight.v1, 및 리스너 아키텍처군(LastHiddenListener.v1, ScalarWeightListener.v1 등; 단일 층 출력에 다중 층 ScalarWeight 요구 시 SpacyError::Tensor 거부)을 제공한다.",
+      "basis": "본체 tagger·ner·parser·textcat·spancat·morphologizer·senter·trainable_lemmatizer 및 위성 신경망 컴포넌트가 별도 수정 없이 트랜스포머 표현을 소비하게 하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-301",
+      "title": "Transformer·CuratedTransformer의 5종 exclude 기반 결정론적 직렬화 및 역직렬화 자동 동기화 계약",
+      "statement": "Transformer와 CuratedTransformer의 to_bytes, from_bytes, to_disk, from_disk는 DQ-41·DQ-72·DQ-80·DQ-132 규약을 따라 \"cfg\", \"vocab\", \"tokenizer\", \"encoder_config\", \"model\"(TrfVarStore 결정론적 정렬 safetensors) 5종 항목의 exclude 기반 결정론적 직렬화를 수행한다. SpanGetter::Custom 또는 비직렬화 AnnotationSetter::Custom이 설정된 상태에서의 직렬화는 SpacyError::Serialization을 반환하고, 역직렬화 시 미제외 필수 항목 누락·손상 페이로드·encoder_config와 safetensors 형상 불일치는 명시적 SpacyError로 거부하며 복원 완료 직후 TrfEvalParams 추론 스냅샷을 자동 동기화한다. 리스너 Model 상태(ScalarWeight 파라미터 포함)는 기존 Model::to_bytes/from_bytes 경로로 무손실 왕복 보존한다.",
+      "basis": "본체 파이프라인 직렬화 규약(DQ-41, DQ-80, DQ-132)과 일관된 왕복 복원을 보장하고 비직렬화 콜백 유실 및 손상 체크포인트 로드를 차단하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-302",
+      "title": "TrfListenerChannel 2단계 게시/수거 역전파 프로토콜 및 추론 무락·학습 분리 계약",
+      "statement": "TransformerListener 및 CuratedTransformer 리스너의 학습·미세조정 역전파는 리스너 내부에 공유 가변 TrfVarStore 락을 두지 않고 DQ-134·DQ-191 선례를 계승한 2단계 게시/수거 프로토콜(TrfListenerChannel: Arc<RwLock<TrfListenerCache>>, 락 포이즈닝 시 SpacyError::Internal 전파)로 구현한다. 추론 모드(ctx.is_train == false)에서는 락 없이 doc._.trf_data를 직접 읽고, 학습 모드(ctx.is_train == true)에서는 (1) 상류 Transformer·CuratedTransformer가 EncoderBackbone::forward_train으로 생성한 활성 VJP 핸들을 단독 소유(&mut self)하고 (batch_id, Vec<TransformerData>)와 빈 기울기 누적 슬롯을 TrfListenerChannel에 게시 -> (2) 하류 컴포넌트 리스너가 grad_factor가 곱해진 d_hidden_states를 채널에 누적 가산(ScalarWeightListener의 layer_weights·scale 기울기는 하류 Model::grads에 기록) -> (3) 상류 finish_batch_update가 누적 기울기 합계를 수거해 2D/3D VJP 역전파·GradAccumulator 누적·선택적 TrfAdamW 갱신·sync_eval_params() 및 채널 초기화를 수행한다. 단독 호출이나 frozen == true에서는 역전파와 갱신을 생략해 안전 정리하며, 배치 ID 불일치·비유한(NaN/Inf) 기울기·미초기화 상태는 SpacyError::Tensor 또는 SpacyError::Domain으로 즉시 거부한다.",
+      "basis": "멀티스레드 추론의 무락 병렬성을 유지하면서도 다중 하류 컴포넌트가 단일 상류 트랜스포머 백본을 공유 미세조정하는 원본 프로토콜(F-1)을 순환 참조와 교착 위험 없이 구현하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-303",
+      "title": "connect_transformer_listeners 명시적 바인딩 및 TrfAdamW·TrainableComponent 협조 계약",
+      "statement": "전역 가변 싱글턴과 순환 Arc 참조를 배제하고 명시적 리스너 바인딩 함수 connect_transformer_listeners(&mut Language) -> Result<usize>(및 커스텀 모델 조회 클로저 수용 변형)를 제공한다. upstream == \"*\"이면 파이프라인 내 단일 상류 Transformer·CuratedTransformer에, 명시적 이름이면 해당 상류 컴포넌트에 TrfListenerChannel을 연결하며, 대상 부재 또는 \"*\" 다중 매칭 모호성은 명시적 SpacyError로 거부한다. 상류 컴포넌트의 candle 파라미터는 자체 소유 TrfAdamW(FloatSchedule·bias/LayerNorm 가중치 감쇠 제외 필터·피크 정규화 L2 클리핑 포함)가 accumulate_gradient 경계에 맞추어 하류 본체 Optimizer와 동기 갱신하며, TrainableComponent::initialize·update·rehearse·score(빈 ScoreMap 반환) 계약을 구현한다.",
+      "basis": "본체 connect_tok2vec_listeners(DQ-134, DQ-273)와 대칭되는 명시적 바인딩 경험을 제공하고 상류 candle 백본과 하류 spacy-ml 헤드의 학습률·누적 스텝 동기화를 보장하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-304",
+      "title": "상류 위성 트랜스포머 1급 미세조정을 위한 crates/spacy-training 최소 가산 훅 경계 및 나머지 본체 9종 무변경 계약",
+      "statement": "상류 위성 Transformer·CuratedTransformer와 하류 본체 컴포넌트가 결합된 파이프라인이 본체 init_nlp_with_options·update_language·train_with_options 안에서 1급으로 미세조정될 수 있도록, DQ-263·DQ-273 선례에 따라 STOP-0 실측에서 불가피한 경계가 확인되는 경우에만 기존 공개 API·직렬화·check-isolation(본체 10종·외부 81종)을 100% 보존하는 최소 가산 훅(TrainingDispatchRegistry의 2단계 상류 완료 콜백 finish_batch_update 등록 및 update/train 루프 연동 등)을 crates/spacy-training에 허용한다. 나머지 본체 9개 크레이트(spacy-infra, spacy-tensor, spacy-alignments, spacy-core, spacy-language, spacy-rules, spacy-ml, spacy-displacy, 루트 spacy), crates/spacy-cli, crates/xtask, 및 기존 위성 4종은 sat-transformers-2에서 무변경을 유지한다.",
+      "basis": "본체 순수 MIT 의존성 트리 격리(DQ-236, DQ-237)와 기존 공개 API 하위 호환을 훼손하지 않으면서도 위성 상류 인코더가 본체 정본 학습 루프에 매끄럽게 참여할 수 있게 하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-305",
+      "title": "spacy_transformers 명시적 레지스트리 3종(FactoryRegistry·RegistryHub·TrainingDispatchRegistry) 및 편의 진입점 계약",
+      "statement": "rej:catalogue-entry-points와 전역 가변 싱글턴 배제 원칙(DQ-236, DQ-262)에 따라 spacy_transformers::registry에 3종 명시적 등록 함수 및 사전 조립 빌더(register_transformers_factories/transformers_factory_registry [\"transformer\", \"curated_transformer\"], register_transformers_registries/transformers_registry_hub [\"misc\", \"span_getters\", \"layers\", \"architectures\", \"annotation_setters\", 및 STOP-0 실측 필수 콜백·로더], register_transformers_dispatch/transformers_dispatch_registry [Transformer·CuratedTransformer 7계층 학습·평가·2단계 상류 수거 등록])를 구축한다. 중복 등록은 SpacyError::Registry로, 미등록 이름·필수 설정 키 누락·타입 불일치는 SpacyError::Registry 또는 SpacyError::Config로 즉시 거부하며, crates/spacy-transformers/src/lib.rs에 3종 레지스트리가 기본 주입되고 조립·복원 직후 connect_transformer_listeners 및 connect_tok2vec_listeners를 자동 호출하는 편의 진입점(blank, blank_with_options, from_config, from_config_with_options, load_from_disk; 호출자 커스텀 레지스트리 우선)을 제공한다.",
+      "basis": "전역 가변 상태와 동적 entry_points 스캔을 배제하면서도 사용자가 config.cfg와 로컬 디렉터리에서 트랜스포머 파이프라인을 단일 호출로 조립·복원할 수 있게 하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-306",
+      "title": "sat-transformers-2 3축 오프라인 통합 검증 체계, 6단계 CI·피처 3종 통과, README 갱신, 및 docs/architecture.md 일괄 갱신 경계 계약",
+      "statement": "sat-transformers-2의 품질 검증을 3축 오프라인 통합 검증(1축: 5종 인코더 백본 합성 초기화·config.json/safetensors/샤딩 인덱스 왕복·접두어 및 LayerNorm.gamma/beta 정규화·.bin pickle 거부·forward_eval 대 forward_train 패리티·RoBERTa 위치 오프셋 및 ALBERT 층간 가중치 공유·3계열 VJP 중심 유한 차분 검증 / 2축: Transformer·CuratedTransformer 청크 분할·빈 문서·all_layer_outputs·5종 exclude 직렬화·Custom 거부·멀티스레드 결정론·리스너 아키텍처군 E203/폭/층수 검증 / 3축: config.cfg 조립 [\"transformer\", \"tagger\", \"ner\"] 및 [\"curated_transformer\", \"tagger\", \"parser\", \"textcat\", \"spancat\"] 파이프라인의 init_nlp_with_options·train_with_options [accumulate_gradient > 1·EMA 체크포인팅]·to_disk/load_from_disk·evaluate_with_options E2E 및 frozen=false 미세조정 대 frozen=true 동결 가중치 대조 검증)과 cargo xtask ci 6단계(신규 외부 크레이트 0건, check-isolation 루트 spacy 본체 10종·외부 81종 불변 증명)·선택적 가속 피처 2종(--features cuda, --features apple-accelerate)·--features hub --offline 경고·오류 0건 통과로 강제한다. crates/spacy-transformers/README.md를 2차 페이즈 기준으로 갱신하며, docs/architecture.md는 sat-transformers-2에서 수정하지 않고 sat-transformers-3에서 17개 멤버 전체를 일괄 갱신한다.",
+      "basis": "오프라인 재현 가능 CI(DQ-6) 안에서 5종 인코더 백본, 양대 컴포넌트, 리스너 역전파 미세조정, 및 본체 다단 파이프라인 연동의 수치·학습·직렬화 정합성을 검증하고 본체 순수 MIT 격리 불변을 기계적으로 증명하기 위함이다.",
+      "source": "sat-transformers-2 (2026-12-16)",
+      "status": "active"
     }
   ]
 }

@@ -1236,6 +1236,12 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
                 )));
             };
 
+            let has_custom_init = options.dispatch_registry.is_some_and(|reg| {
+                nlp.get_pipe(comp_name)
+                    .is_ok_and(|pipe| reg.has_component_init_section(pipe))
+            });
+            let mut custom_init_sec = ConfigSection::new();
+
             for (key, val) in comp_sec.entries() {
                 match key.as_str() {
                     "labels" | "init_labels" => {
@@ -1317,11 +1323,22 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
                         component_init_tok2vecs.push((comp_name.clone(), PathBuf::from(p)));
                     }
                     unknown => {
-                        return Err(SpacyError::Config(format!(
-                            "unsupported setting '{unknown}' in [initialize.components.{comp_name}]"
-                        )));
+                        if has_custom_init {
+                            custom_init_sec.insert(unknown, val.clone());
+                        } else {
+                            return Err(SpacyError::Config(format!(
+                                "unsupported setting '{unknown}' in [initialize.components.{comp_name}]"
+                            )));
+                        }
                     }
                 }
+            }
+
+            if !custom_init_sec.is_empty()
+                && let Some(reg) = options.dispatch_registry
+            {
+                let pipe = nlp.get_pipe_mut(comp_name)?;
+                let _ = reg.apply_component_init_section(pipe, &custom_init_sec, effective_hub)?;
             }
         }
     }
@@ -1365,22 +1382,28 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
         resume_training_pipe_dispatched(pipe, seed, options.dispatch_registry)?;
     }
 
-    // If a frozen Tok2Vec is already initialized, pre-populate sample doc.tensor before initializing
-    // non-frozen downstream listeners so they don't hit E203 when Tok2Vec is disabled during init.
+    // If a frozen Tok2Vec or registered upstream publisher is already initialized, pre-populate
+    // sample docs before initializing non-frozen downstream listeners so they don't hit E203 (DQ-203, DQ-304).
     if !examples.is_empty() {
         let sample_n = examples.len().min(10);
         for name in &frozen_components {
-            if let Ok(pipe) = nlp.get_pipe(name)
-                && let Some(t2v) = pipe.as_any().downcast_ref::<Tok2Vec>()
-                && t2v.model().is_initialized()
-            {
-                let mut docs: Vec<Doc> = examples[..sample_n]
-                    .iter()
-                    .map(|eg| eg.predicted.clone())
-                    .collect();
-                t2v.pipe_batch(&mut docs)?;
-                for (eg, d) in examples[..sample_n].iter_mut().zip(docs) {
-                    eg.predicted = d;
+            if let Ok(pipe) = nlp.get_pipe(name) {
+                let ready_tok2vec = pipe
+                    .as_any()
+                    .downcast_ref::<Tok2Vec>()
+                    .is_some_and(|t2v| t2v.model().is_initialized());
+                let ready_upstream = options
+                    .dispatch_registry
+                    .is_some_and(|reg| reg.is_upstream_initialized(pipe));
+                if ready_tok2vec || ready_upstream {
+                    let mut docs: Vec<Doc> = examples[..sample_n]
+                        .iter()
+                        .map(|eg| eg.predicted.clone())
+                        .collect();
+                    pipe.pipe_batch(&mut docs)?;
+                    for (eg, d) in examples[..sample_n].iter_mut().zip(docs) {
+                        eg.predicted = d;
+                    }
                 }
             }
         }
@@ -1443,6 +1466,9 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
             .dispatch_registry
             .and_then(|reg| reg.model_ref(pipe))
     })?;
+    if let Some(reg) = options.dispatch_registry {
+        reg.connect_listeners(&mut nlp)?;
+    }
     warn_frozen_listener_mismatches(
         &nlp,
         &frozen_set,

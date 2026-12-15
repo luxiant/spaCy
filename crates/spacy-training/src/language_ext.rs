@@ -54,6 +54,21 @@ fn clear_all_pending_tok2vecs(
     Ok(())
 }
 
+fn clear_all_pending_upstreams(
+    nlp: &mut Language,
+    pending_upstreams: &[String],
+    dispatch: Option<&TrainingDispatchRegistry>,
+) -> Result<()> {
+    let Some(reg) = dispatch else {
+        return Ok(());
+    };
+    for name in pending_upstreams {
+        let pipe = nlp.get_pipe_mut(name)?;
+        let _ = reg.clear_upstream_batch(pipe)?;
+    }
+    Ok(())
+}
+
 fn extract_component_drop(options: &UpdateOptions<'_>, comp_name: &str) -> Result<f32> {
     if let Some(sec) = options.component_cfg.get(comp_name)
         && let Some(val) = sec.get("drop")
@@ -132,19 +147,26 @@ impl LanguageTrainingExt for Language {
         connect_tok2vec_listeners_with(self, |pipe| {
             options.dispatch.and_then(|reg| reg.model_ref(pipe))
         })?;
+        if let Some(reg) = options.dispatch {
+            reg.connect_listeners(self)?;
+        }
 
         let active_names: Vec<String> = self.pipe_names().into_iter().map(str::to_string).collect();
         let mut work_examples: Vec<Example> = examples.to_vec();
         let mut lookups = options.lookups;
 
         for name in &active_names {
-            let is_tok2vec_builtin = {
+            let (is_tok2vec_builtin, is_dispatched_upstream) = {
                 let pipe = self.get_pipe(name)?;
                 let overridden = options.dispatch.is_some_and(|reg| reg.has_trainable(pipe));
-                !overridden && pipe.as_any().downcast_ref::<Tok2Vec>().is_some()
+                let t2v = !overridden && pipe.as_any().downcast_ref::<Tok2Vec>().is_some();
+                let up = options
+                    .dispatch
+                    .is_some_and(|reg| reg.has_upstream_batch(pipe));
+                (t2v, up)
             };
 
-            let pipe_lookups = if !is_tok2vec_builtin {
+            let pipe_lookups = if !is_tok2vec_builtin && !is_dispatched_upstream {
                 let pipe = self.get_pipe(name)?;
                 if pipe
                     .as_any()
@@ -172,21 +194,28 @@ impl LanguageTrainingExt for Language {
                 )?;
             }
 
-            // Populate sample doc.tensor from initialized upstream Tok2Vec so downstream
-            // Tok2VecListener components can initialize cleanly without hitting E203.
-            if is_tok2vec_builtin && !work_examples.is_empty() {
+            // Populate sample doc representations from initialized upstream Tok2Vec or registered
+            // upstream publisher (e.g. Transformer/CuratedTransformer) so downstream listeners
+            // can initialize cleanly without hitting E203 (DQ-199, DQ-304).
+            if (is_tok2vec_builtin || is_dispatched_upstream) && !work_examples.is_empty() {
                 let sample_count = work_examples.len().min(10);
                 let pipe = self.get_pipe(name)?;
                 annotate_examples_with_pipe(pipe, &mut work_examples[..sample_count])?;
                 connect_tok2vec_listeners_with(self, |pipe| {
                     options.dispatch.and_then(|reg| reg.model_ref(pipe))
                 })?;
+                if let Some(reg) = options.dispatch {
+                    reg.connect_listeners(self)?;
+                }
             }
         }
 
         connect_tok2vec_listeners_with(self, |pipe| {
             options.dispatch.and_then(|reg| reg.model_ref(pipe))
         })?;
+        if let Some(reg) = options.dispatch {
+            reg.connect_listeners(self)?;
+        }
         match options.sgd {
             Some(opt) => Ok(opt),
             None => self.create_optimizer(),
@@ -204,6 +233,9 @@ impl LanguageTrainingExt for Language {
         dispatch: Option<&TrainingDispatchRegistry>,
     ) -> Result<Optimizer> {
         connect_tok2vec_listeners_with(self, |pipe| dispatch.and_then(|reg| reg.model_ref(pipe)))?;
+        if let Some(reg) = dispatch {
+            reg.connect_listeners(self)?;
+        }
         let active_names: Vec<String> = self.pipe_names().into_iter().map(str::to_string).collect();
         for name in &active_names {
             let pipe = self.get_pipe_mut(name)?;
@@ -253,6 +285,7 @@ impl LanguageTrainingExt for Language {
 
         let mut work_examples: Vec<Example> = examples.to_vec();
         let mut pending_tok2vecs: Vec<(String, Tok2VecBatchHandle)> = Vec::new();
+        let mut pending_upstreams: Vec<String> = Vec::new();
 
         for name in &active_names {
             let is_excluded = exclude_set.contains(name.as_str());
@@ -263,6 +296,7 @@ impl LanguageTrainingExt for Language {
                     let pipe = self.get_pipe(name)?;
                     if let Err(err) = annotate_examples_with_pipe(pipe, &mut work_examples) {
                         clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                         return Err(err);
                     }
                 }
@@ -273,14 +307,19 @@ impl LanguageTrainingExt for Language {
                 Ok(d) => d,
                 Err(err) => {
                     clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                    clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                     return Err(err);
                 }
             };
 
-            let is_builtin_tok2vec = {
+            let (is_builtin_tok2vec, is_dispatched_upstream) = {
                 let pipe = self.get_pipe(name)?;
                 let overridden = options.dispatch.is_some_and(|reg| reg.has_trainable(pipe));
-                !overridden && pipe.as_any().downcast_ref::<Tok2Vec>().is_some()
+                let t2v = !overridden && pipe.as_any().downcast_ref::<Tok2Vec>().is_some();
+                let up = options
+                    .dispatch
+                    .is_some_and(|reg| reg.has_upstream_batch(pipe));
+                (t2v, up)
             };
 
             if is_builtin_tok2vec {
@@ -303,6 +342,7 @@ impl LanguageTrainingExt for Language {
                     Ok(None) => {}
                     Err(err) => {
                         clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                         return Err(err);
                     }
                 }
@@ -310,6 +350,42 @@ impl LanguageTrainingExt for Language {
                     let pipe = self.get_pipe(name)?;
                     if let Err(err) = annotate_examples_with_pipe(pipe, &mut work_examples) {
                         clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
+                        return Err(err);
+                    }
+                }
+            } else if is_dispatched_upstream {
+                // DD:DQ-304 — Run Stage 1 publish for registered satellite upstream publishers.
+                let pred_docs: Vec<Doc> = work_examples
+                    .iter()
+                    .map(|eg| eg.predicted.clone())
+                    .collect();
+                let seed = derive_step_seed(options.seed, name, &pred_docs, sgd.as_deref());
+                let res = {
+                    let pipe = self.get_pipe_mut(name)?;
+                    match options.dispatch {
+                        Some(reg) => {
+                            reg.begin_upstream_batch(pipe, &work_examples, comp_drop, seed)
+                        }
+                        None => Ok(None),
+                    }
+                };
+                match res {
+                    Ok(Some(true)) => {
+                        pending_upstreams.push(name.clone());
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
+                        return Err(err);
+                    }
+                }
+                if is_annotating {
+                    let pipe = self.get_pipe(name)?;
+                    if let Err(err) = annotate_examples_with_pipe(pipe, &mut work_examples) {
+                        clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                         return Err(err);
                     }
                 }
@@ -327,12 +403,14 @@ impl LanguageTrainingExt for Language {
                 };
                 if let Err(err) = step_res {
                     clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                    clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                     return Err(err);
                 }
                 if is_annotating {
                     let pipe = self.get_pipe(name)?;
                     if let Err(err) = annotate_examples_with_pipe(pipe, &mut work_examples) {
                         clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                        clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                         return Err(err);
                     }
                 }
@@ -347,7 +425,21 @@ impl LanguageTrainingExt for Language {
                     finish_tok2vec_batch(t2v, handle, sgd.as_deref_mut(), losses.as_deref_mut())
             {
                 clear_all_pending_tok2vecs(self, &pending_tok2vecs)?;
+                clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
                 return Err(err);
+            }
+        }
+
+        // Stage 2b: collect listener gradients and backpropagate through registered upstream publishers (DQ-304).
+        if let Some(reg) = options.dispatch {
+            while let Some(up_name) = pending_upstreams.pop() {
+                let pipe = self.get_pipe_mut(&up_name)?;
+                if let Err(err) =
+                    reg.finish_upstream_batch(pipe, sgd.as_deref_mut(), losses.as_deref_mut())
+                {
+                    clear_all_pending_upstreams(self, &pending_upstreams, options.dispatch)?;
+                    return Err(err);
+                }
             }
         }
 
@@ -388,11 +480,13 @@ impl LanguageTrainingExt for Language {
         let mut work_examples: Vec<Example> = examples.to_vec();
 
         for name in &active_names {
-            let is_tok2vec = self
-                .get_pipe(name)?
-                .as_any()
-                .downcast_ref::<Tok2Vec>()
-                .is_some();
+            let is_upstream = {
+                let pipe = self.get_pipe(name)?;
+                pipe.as_any().downcast_ref::<Tok2Vec>().is_some()
+                    || options
+                        .dispatch
+                        .is_some_and(|reg| reg.has_upstream_batch(pipe))
+            };
 
             if !exclude_set.contains(name.as_str()) {
                 let pipe = self.get_pipe_mut(name)?;
@@ -405,8 +499,8 @@ impl LanguageTrainingExt for Language {
                 )?;
             }
 
-            // Populate doc.tensor on work_examples after Tok2Vec so downstream listeners can rehearse.
-            if is_tok2vec {
+            // Populate doc representations on work_examples after upstream Tok2Vec/Transformer so downstream listeners can rehearse.
+            if is_upstream {
                 let pipe = self.get_pipe(name)?;
                 annotate_examples_with_pipe(pipe, &mut work_examples)?;
             }
