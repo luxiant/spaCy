@@ -2249,6 +2249,14 @@
       "basis": "sat-experimental 아크 2개 페이즈의 모든 아키텍처 변경과 16개 워크스페이스 멤버 구성을 상주 설계 문서에 단일 기준으로 정합화하여 후속 위성 아크의 정확한 기준선을 확립하기 위함이다.",
       "source": "sat-experimental-2 (2026-12-15)",
       "status": "active"
+    },
+    {
+      "id": "DQ-282",
+      "title": "sat-experimental-2의 STOP-0 원본 coref/ 실측 기반 호환 세칙(단방향 LSTM·Conv1d 패딩·스코어러 정합·SpanCleaner 비직렬화·엄격 접두 검증·gradcheck 래퍼)",
+      "statement": "sat-experimental-2의 crates/spacy-experimental 상호참조·스팬 복원·유틸리티 계층은 ../spacy-original/spacy-experimental/spacy_experimental/coref/ 12개 파일의 내부 모듈 의존성 지도·원문 실측 대조와 STOP-0 사후 판정에 따라 다음 다섯 가지 세부 호환 규약을 적용한다. 첫째, spacy-experimental.Coref.v1은 원본 pytorch_coref_model.py 정본과 일치하게 단방향 단일 계층 LSTM(dim -> dim), 9버킷 거리 임베딩(0..=8), 하삼각 마스크(0.0/-inf) 및 결정론적 topk 기반 RoughScorer, 그리고 antecedent_batch_size 청크·LeakyReLU(0.01)·add_dummy(1e-7) 기반 AnaphoricityScorer로 구현하고, spacy-experimental.SpanResolver.v1은 BiLSTM 없이 3단 FFNN(ReLU+Dropout)과 길이 보존 2단 Conv1d(kernel_size = 2 * window_size + 1, padding = window_size; 기본 window_size = 1에서 원본 padding = 1과 일치) 및 문장 외부 -inf·추론 시 start <= head <= end 마스킹으로 구현하며, 두 레이어 모두 model.attrs[\"dropout_rate\"] 노출(Model::set_dropout_rate 연동)과 다중 문서 Tok2VecListener 배칭을 지원한다. 둘째, span_resolver_scorer.v1의 출력 키는 원본 정본 f\"span_{output_prefix}_accuracy\"를 유지하되 SpanResolver의 FactoryMeta::default_score_weights를 {\"span_coref_clusters_accuracy\": 1.0}으로 정합화하고 예측 doc.spans 누락 키는 0점으로 안전 집계하며, coref_scorer.v1의 LEA 지표는 빈 클러스터(len == 0) 스킵과 0 분모 0.0 방어로 NaN과 0 나눗셈을 차단하고 crates/spacy-experimental/README.md에 LEA 원출처인 coval(MIT, Copyright 2018 Nafise Sadat Moosavi) 제3자 라이선스 고지를 명시한다. 셋째, SpanCleaner(experimental_span_cleaner)는 본체 MergeSubtokens(DQ-100)와 대칭되게 is_trainable() == false, is_serializable() == false, cfg() == Some({\"prefix\": self.prefix})로 구현하여 config.cfg만으로 prefix를 왕복 보존하고, 빈 문자열·공백 전용 prefix는 SpacyError::InvalidInput으로 거부하며 실행 시 key.starts_with(&self.prefix)로 결정론적 제거를 수행한다. 넷째, experimental_coref는 assigns = [\"doc.spans\"], requires = []로 선언하고(experimental_span_resolver는 requires = [\"doc.spans\"], assigns = [\"doc.spans\"] 유지), matches_coref_prefix는 key.strip_prefix(prefix)?.strip_prefix('_') 이후 ASCII 비음수 정수(usize) 파싱으로 엄격 검증하며, CoreferenceResolver::get_loss는 원문·공백 불일치 및 char_span 미정렬과 기존 doc.spans 키 충돌을 명시적 SpacyError::InvalidInput으로 거부하는 반면 SpanResolver::get_loss는 원본 규약대로 미정렬 참조 스팬을 tracing::warn! 발행 후 건너뛴다. 다섯째, 본체 10개 크레이트와 루트 Cargo.toml 무변경 원칙(DQ-274)을 유지하기 위해 Coref.v1 기울기 검증은 단위 레이어별 gradcheck와 테스트 내부의 얇은 softmax 래퍼(-inf -> 0.0 매끄러운 사상)로 수행하고, 통합 테스트용 spacy-displacy = { workspace = true }는 crates/spacy-experimental/Cargo.toml의 [dev-dependencies]에만 단독 연결한다.",
+      "basis": "sat-experimental-2의 STOP-0 단계에서 원본 coref/ 12개 파일의 내부 모듈 의존성 지도와 현행 워크스페이스 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-1 원본 호환성과 본체 10개 크레이트 무변경 격리 및 무-NaN·엄격 오류 기준을 명확히 유지하기 위함이다.",
+      "source": "sat-experimental-2 (2026-12-15)",
+      "status": "active"
     }
   ]
 }
