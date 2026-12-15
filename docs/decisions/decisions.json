@@ -2345,6 +2345,14 @@
       "basis": "네트워크와 대용량 사전학습 모델 없이 재현 가능한 오프라인 CI(DQ-6) 안에서 트랜스포머 기반 계층의 수치·정렬·직렬화·동시성 정합성을 검증하고, 17개 멤버 확장 이후에도 루트 spacy 순수 MIT 격리(DQ-236, DQ-237)가 유지됨을 기계적으로 증명하기 위함이다.",
       "source": "sat-transformers-1 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-294",
+      "title": "sat-transformers-1의 STOP-0 원본·격리 실측 기반 호환 세칙(hf-hub 0.4·최소 의존성 5종·병행 네임스페이스·순수 Rust SentencePiece .model 판독·비상충 가속 피처 및 원본 세칙)",
+      "statement": "sat-transformers-1의 crates/spacy-transformers 계층과 crates/xtask 격리 검사는 ../spacy-original/ 7개 저장소, 형제 저장소(../udpipe, ../stanza), 및 /tmp 격리 crates.io 실측 대조와 STOP-0 사후 판정에 따라 다음 다섯 가지 세부 호환 규약을 적용한다. 첫째, 선택 피처 hub용 원격 로더는 루트 [workspace.dependencies]에 hf-hub = { version = \"0.4\", default-features = false, features = [\"ureq\"] }로 단일 선언하여 동기 ureq·rustls·기존 락의 ring 조합으로 tokio·reqwest·openssl-sys·aws-lc-sys·cmake 유입을 0건으로 유지한다. 둘째, sat-transformers-1의 루트 [workspace.dependencies]에는 실사용 5종(candle-core = { version = \"0.11\", default-features = false }, candle-nn = { version = \"0.11\", default-features = false }, tokenizers = { version = \"0.23\", default-features = false, features = [\"fancy-regex\"] }, safetensors = { version = \"0.8\", default-features = false, features = [\"std\"] }, hf-hub = { version = \"0.4\", default-features = false, features = [\"ureq\"] })만 선언하여 C/C++·onig·OpenSSL 유입과 Cargo.lock 버전 중복을 0건으로 유지하며, candle-transformers는 실제 인코더 어댑터가 도입되는 sat-transformers-2에서 필요 시 편입하되 crates/xtask의 FORBIDDEN_EXTERNAL_CRATES에는 선제 등록한다. 셋째, register_transformers_registries(&mut RegistryHub)는 내장 SpanGetter 3종(\"spacy-transformers.doc_spans.v1\", \"spacy-transformers.sent_spans.v1\", \"spacy-transformers.strided_spans.v1\")을 \"misc\"와 원본 config.cfg 호환 \"span_getters\" 네임스페이스 양쪽에 병행 등록하고, 풀링 팩토리(reduce_mean.v1, reduce_max.v1, reduce_last.v1, reduce_first.v1, ScalarWeight)는 \"layers\" 네임스페이스에 등록한다. 넷째, SubwordTokenizer의 SentencePiece/Unigram 로더는 HF tokenizer.json Unigram과 curated-tokenizers 호환 (piece, score) 어휘·Metaspace·Fairseq(XLM-R/CamemBERT) 어댑터에 더해 외부 크레이트 없는 순수 안전 Rust 최소 protobuf wire 판독기로 실제 .model 바이너리(ModelProto의 pieces 및 trainer_spec)를 직접 로드·직렬화한다. 다섯째, crates/spacy-transformers/Cargo.toml의 피처는 default = [], hub = [\"dep:hf-hub\"], candle-cuda, candle-metal, candle-accelerate로 배치하여 워크스페이스 공용 cuda·apple-accelerate 피처와의 충돌을 원천 차단하고, 원본 실측 세칙(span_getters.py 잔여 말미 창 경계 공식, align.pyx의 offset_mapping 일반/후행 공백 테이블 분리 및 특수 토큰 치환, ScalarWeight의 초기 weights = zeros·scale = 1.0·dropout_prob = 0.1·-10000.0 마스크, remove_bos_eos·with_non_ws_tokens 역전파 규약, 피크 정규화 오버플로우 안전 글로벌 L2 클리핑, 및 원자적 safetensors I/O)과 3D broadcast_matmul VJP 경로를 정합 적용한다.",
+      "basis": "sat-transformers-1의 STOP-0 단계에서 원본 5개 저장소, candle·burn, 형제 저장소(../udpipe, ../stanza), 및 /tmp 격리 crates.io 환경을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-1 원본 호환성과 F-2 최소 의존성·피처 비상충 격리 기준을 명확히 유지하기 위함이다.",
+      "source": "sat-transformers-1 (2026-12-16)",
+      "status": "active"
     }
   ]
 }
