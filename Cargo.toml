@@ -14,6 +14,7 @@ members = [
     "crates/spacy-cli",
     "crates/spacy-udpipe",
     "crates/spacy-stanza",
+    "crates/spacy-layout",
     "crates/xtask",
 ]
 
@@ -39,6 +40,7 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "2.6", default-features = false, features = ["deflate-flate2", "flate2"] }
 udpipe-resf = { version = "1.0", default-features = false }
 stanza-resf = { version = "1.0", default-features = false }
+docling = { version = "2.100", default-features = false }
 spacy-infra = { path = "crates/spacy-infra" }
 spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-alignments = { path = "crates/spacy-alignments" }

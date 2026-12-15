@@ -1993,6 +1993,86 @@
       "basis": "sat-bridge-2 STOP-0 단계에서 형제 저장소(../udpipe, ../stanza), crates.io 배포 해석, 및 현행 워크스페이스 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-1 실모델 호환성, F-2 피처 격리 안전성, 및 라이선스 고지 정확성을 명확히 유지하기 위함이다.",
       "source": "sat-bridge-2 (2026-12-15)",
       "status": "active"
+    },
+    {
+      "id": "DQ-250",
+      "title": "crates/spacy-layout 워크스페이스 편입, 단방향 3종 본체 의존성 한정, docling 단일 선언·피처 경계, 및 라이선스 고지 계약",
+      "statement": "독립 배포 MIT 위성 크레이트 crates/spacy-layout을 워크스페이스 루트 Cargo.toml의 15번째 멤버로 편입한다(edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)]). 프로덕션 본체 내부 의존성은 spacy-language, spacy-core, spacy-infra 3종으로 단방향 한정하여 루트 spacy와 본체 10종·spacy-cli·xtask·spacy-udpipe·spacy-stanza에 역의존이나 변경이 생기지 않도록 격리한다(DQ-236, DQ-237). 외부 엔진 의존성은 최상위 파사드 크레이트 docling 1종만 루트 [workspace.dependencies]에 단일 선언하여 오직 crates/spacy-layout에서만 소비하되, 기본 빌드(default = [])는 ONNX Runtime 다운로드 없는 선언적 포맷·Docling JSON 경로로 유지하고 docling에서 PDF/ONNX 경로가 선택 피처로 분리된 경우 전용 선택 피처(pdf)로 격리하며(docling-rag, docling-serve, MCP, 원격 VLM, docling-asr, polars 등 비활성화), 워크스페이스 가속 피처(cuda, apple-accelerate)와 동명인 피처를 신설하지 않는다. crates/spacy-layout/README.md에 원본 explosion/spacy-layout(MIT) 출처, docling(MIT) 출처와 STOP-0 실측 라이선스·NOTICE 현황, 기본·선택 피처별 지원 포맷, 및 독립 설치 안내를 명시한다.",
+      "basis": "F-1·F-2·DQ-2·DQ-3·DQ-236·DQ-237·DQ-249의 순수 MIT 본체 의존성 트리 격리와 시점 중립성 및 워크스페이스 피처 비상충 규율을 지키면서 docling 문서 레이아웃 엔진을 독립 배포 위성 크레이트로 연결하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-251",
+      "title": "crates/spacy-layout의 docling 불투명 래퍼 격리, SpacyError 전파, 및 Send + Sync 공유 실행 계약",
+      "statement": "crates/spacy-layout의 공개 API 시그니처에는 docling의 어떤 타입이나 에러도 직접 노출하지 않고 내부 불투명 변환 래퍼, 중립 설정 타입, 및 워크스페이스 통합 SpacyError 뒤로 완전히 격리한다(DQ-3). 변환 실패, 미지원 포맷, 파일 부재, 손상된 Docling JSON, 또는 pdf 피처 미활성화 상태에서의 PDF/이미지 변환 요청은 빈 Doc으로 조용히 폴백하지 않고 Display 출력에 DD: 표지가 없는 SpacyError로 전파한다. 공개 SpacyLayout과 내부 변환 래퍼는 Send + Sync와 &self 공유 실행을 만족하며, 내부 동기화가 필요한 경우 std::sync::Mutex를 사용하고 락 포이즈닝 시 패닉하지 않고 SpacyError::Internal을 전파한다.",
+      "basis": "외부 엔진 크레이트의 버전 변경으로부터 공개 API를 보호하고 변환 실패의 조용한 폴백을 차단하며 멀티스레드 공유 실행 안전성(DQ-3, DQ-7, DQ-8, DQ-32)을 보장하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-252",
+      "title": "spacy_layout::types 순수 안전 Rust 레이아웃·표 데이터 모델 6종 및 ExtValue 상호 변환 계약",
+      "statement": "spacy_layout::types 모듈에 외부 데이터프레임 크레이트 없이 순수 안전 Rust 레이아웃·표 데이터 모델 6종(PageLayout, DocLayout, SpanLayout, TableCell, TableData, SpanRef)을 정의한다. TableData는 pandas.DataFrame을 대체하여 열 헤더·2차원 문자열 격자·병합 셀(row_span, col_span, 헤더 플래그) 메타데이터와 편의 조회·내보내기 메서드(is_empty, shape, cell, row, column, to_markdown, to_csv)를 함께 제공한다. 모든 데이터 모델은 Serialize, Deserialize, Clone, Debug, PartialEq, Send + Sync를 구현하고 ExtValue 상호 변환(to_ext_value, from_ext_value)을 제공하며 공개 API에 serde_json::Value를 노출하지 않는다.",
+      "basis": "외부 데이터프레임 크레이트 강결합과 외부 직렬화 타입 노출(DQ-3)을 피하면서도 원본 spacy-layout의 페이지·좌표·표 데이터 활용 경험(F-1)과 ExtValue 기반 직렬화 호환성(DQ-50)을 확보하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-253",
+      "title": "LayoutAttrs 설정 모델, 명시적 Vocab ExtensionRegistry 등록 2종, 및 저장 4종·계산 3종 확장 속성 분리 계약",
+      "statement": "사용자 정의 속성·스팬 그룹 이름 매핑 구조체 LayoutAttrs(기본 8종 키, 빈 문자열·공백 전용 이름 SpacyError::InvalidInput 거부)와 전역 싱글턴 없이 Vocab 내장 ExtensionRegistry에 레이아웃 확장을 등록하는 명시적 함수 2종(register_layout_extensions(vocab, attrs, headings, force) 및 멱등 ensure_layout_extensions(vocab, attrs, headings))을 제공한다. 확장은 doc.user_data에 ExtValue로 직접 저장되어 DocBin 왕복을 보존하는 저장 속성 4종(doc._.layout, doc._.markdown, span._.layout, span._.data)과 읽기 전용 ExtensionSpec::Property 게터로 등록하는 계산 속성 3종(doc._.pages, doc._.tables, span._.heading, 쓰기 시도 시 E119)으로 역할을 분리한다.",
+      "basis": "전역 가변 상태 배제 원칙(DQ-21, DQ-51, DQ-236)과 DocBin 직렬화 보존 규약(DQ-50, DQ-55)을 지키면서 원본 spacy-layout의 동적 확장 속성 인터페이스(F-1)를 안전하게 제공하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-254",
+      "title": "LayoutDocExt·LayoutSpanExt 강타입 확장 트레이트 병행 및 동적 Underscore 저장소 단일화 계약",
+      "statement": "동적 Underscore(doc.ext(), span.ext()) 경로와 함께 Rust 호출자가 컴파일 타임 타입 안전성으로 레이아웃·페이지·표 정보를 조회할 수 있도록 Doc용 LayoutDocExt(layout_info, layout_spans, layout_pages, layout_tables, layout_markdown 및 커스텀 *_with_attrs 변형)와 Span<'a>용 LayoutSpanExt(span_layout, span_heading, span_table 및 커스텀 *_with 변형) 확장 트레이트를 병행 제공한다. 두 트레이트는 doc.ext() 및 doc.spans와 동일한 내부 저장소를 직접 읽어 동적 확장 경로와 강타입 경로 사이의 결과 불일치를 원천 차단한다.",
+      "basis": "Python spaCy 확장 속성 관례(F-1)와 Rust 관용의 강타입 조회 경험을 단일 데이터 원천 위에서 충돌 없이 함께 제공하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-255",
+      "title": "'static + Send + Sync SpacyLayout 소유 구조, 실행 시점 &Language 주입, 및 LayoutOptions·DisplayTableFn 계약",
+      "statement": "SpacyLayout은 Language 참조를 장기 대여하지 않고 불투명 docling 변환 래퍼와 LayoutOptions만 소유하는 'static + Send + Sync 구조체(new, with_options)로 정의하고, 실행 시점에만 nlp: &Language를 불변 대여하여 호출하도록 확정한다. LayoutOptions는 separator: Option<String>, attrs: LayoutAttrs, headings: Vec<String>, 및 표 원문 표현 콜백 display_table: Option<DisplayTableFn>(Arc<dyn Fn(&TableData) -> String + Send + Sync>)을 보유하며 생성 시점에 attrs.validate()?를 선행 검증한다.",
+      "basis": "Language 가변 수정과의 라이프타임 충돌을 배제하고 DQ-47·DQ-74의 대여 안전성과 Arc<SpacyLayout> 멀티스레드 공유 실행을 함께 확보하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-256",
+      "title": "LayoutInput 5종 입력 열거형, 정본 call·편의 진입점, 및 엄격 오류 계약",
+      "statement": "단일 입력 열거형 LayoutInput<'a> 5종(Path(&'a Path), Bytes { data, filename }, Markdown(&'a str), Html(&'a str), DoclingJson(&'a str))과 정본 메서드 call(&self, nlp: &Language, input: LayoutInput<'_>) -> Result<Doc> 및 편의 메서드(call_path, call_bytes, call_docling_json, register_extensions)를 제공한다. 파일 부재는 SpacyError::Io, 빈 파일명·미지원 포맷·pdf 피처 미활성화 상태의 PDF/이미지 요청은 SpacyError::InvalidInput, 손상된 Docling JSON은 SpacyError::Serialization으로 즉시 거부한다.",
+      "basis": "파일·메모리 바이트·선언적 텍스트·기변환 Docling JSON을 일관된 단일 인터페이스로 수용하면서 잘못된 입력과 미지원 포맷의 조용한 실패를 차단하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-257",
+      "title": "SpacyLayout::call 읽기 순서 블록 조립, 빈 문서 처리, Language::make_doc 통과, 및 SpanGroup·ExtValue 매핑 불변식 계약",
+      "statement": "SpacyLayout::call은 읽기 순서로 추출한 텍스트·제목·목록·표 블록(표는 TableData 변환 및 display_table 또는 기본 표시 텍스트 적용)을 separator로 결합해 full_text와 문자 오프셋을 산출한다. 레이아웃 아이템이 0건인 빈 문서는 0토큰 빈 Doc과 빈 DocLayout·SpanGroup·마크다운을 생성하고, 비어 있지 않은 문서는 nlp.make_doc(&full_text)를 거쳐 현재 장착된 DocTokenizer(DQ-231)와 max_length 상한 검증(E088, DQ-84)을 통과시킨다. 이어서 ensure_layout_extensions로 확장을 보장하고, doc.char_span 정렬 기반의 SpanGroup 등록(DQ-47) 및 저장 속성 4종(doc._.layout, doc._.markdown, span._.layout, span._.data) 기록을 완료하여 원문 무손실 불변식(doc.text() == full_text, DQ-44)과 하류 nlp.process_doc(&mut doc) 연계 가능성을 보장한다.",
+      "basis": "docling 문서 레이아웃 산출물을 spacy::Doc의 원문 무손실·SpanGroup·확장 속성 불변식과 충돌 없이 매핑하고 기존 Language 파이프라인과 즉시 연계하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-258",
+      "title": "지연 배치 스트리밍(pipe·pipe_tuples), DocBin 왕복 직렬화, 및 비-Pipe 전처리기 경계 계약",
+      "statement": "지연 배치 스트리밍 pipe 및 pipe_tuples를 제공하여 입력 순서를 결정론적으로 보존하고 개별 실패를 조용히 건너뛰지 않고 Err(SpacyError)로 전파한다. DocBin::with_options(attrs, true)(store_user_data = true, DQ-55) 왕복 직렬화 후 ensure_layout_extensions를 적용하면 저장 속성 4종과 계산 속성 3종 및 LayoutDocExt·LayoutSpanExt 결과가 손실 없이 복원됨을 보장한다. SpacyLayout은 문서 전처리기이므로 Pipe 컴포넌트나 config.cfg [components.*] 팩토리 대상에는 편입하지 않는다.",
+      "basis": "대량 문서 스트리밍과 직렬화 왕복 보존을 Language::pipe(DQ-77) 및 DocBin(DQ-55) 규약과 일관되게 제공하면서 전처리기와 Pipe 컴포넌트의 책임을 명확히 구분하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-259",
+      "title": "sat-layout-1 2층 통합 검증 체계, 본체·기존 위성 무변경, 및 check-isolation 격리 증명 계약",
+      "statement": "sat-layout-1의 검증 체계를 2층 구조로 강제하고 본체·기존 위성 무변경 및 격리 경계를 유지한다. 1층(상시 오프라인 CI 단위·통합 테스트)은 crates/spacy-layout/Cargo.toml의 [dev-dependencies]에만 테스트용 본체 크레이트(spacy-rules, spacy-displacy, 필요 시 spacy-ml)를 최소 연결하여 ONNX 모델·네트워크 없이 Markdown·HTML·Bytes·DoclingJson 픽스처 변환의 원문 무손실·좌표·페이지·제목·TableData 매핑, 하류 본체 컴포넌트(Sentencizer, EntityRuler, Matcher, PhraseMatcher, spacy_displacy::render_doc) 연계, DocBin(store_user_data = true) 왕복 복원, Arc<SpacyLayout> 멀티스레드 결정론·pipe·pipe_tuples 순서 보존, 사용자 정의 LayoutAttrs·display_table 콜백, 및 오류 경로(Io, InvalidInput, Serialization, E119)를 검증한다. 2층(선택적 실 PDF/ONNX E2E #[ignore] 테스트)은 환경변수 SPACY_LAYOUT_TEST_PDF 기반 실 PDF 변환 및 하류 연계 테스트를 pdf 피처 게이트와 상시 컴파일 경계 아래 분리 제공한다. 기존 본체 라이브러리 10종, spacy-cli, xtask, spacy-udpipe, spacy-stanza, 및 .agents/rules/*는 원칙적으로 무변경을 유지하며, 15번째 멤버 편입 후에도 cargo xtask check-isolation이 루트 spacy 본체 10종·외부 81종(spacy-layout, docling, ort 유입 0건)을 통과함을 필수 관문으로 삼는다.",
+      "basis": "오프라인 재현 가능 CI(DQ-6) 안에서 spacy-layout의 정확성과 본체 파이프라인 호환성을 검증하고, 15개 멤버 확장 이후에도 루트 spacy 순수 MIT 의존성 트리 격리(DQ-236, DQ-237)가 깨지지 않음을 기계적으로 증명하기 위함이다.",
+      "source": "sat-layout-1 (2026-12-15)",
+      "status": "active"
     }
   ]
 }

@@ -1,12 +1,12 @@
 # spaCy Rust 포팅 아키텍처 (`docs/architecture.md`)
 
-이 문서는 Rust 기반 spaCy 포팅 프로젝트의 14개 멤버 워크스페이스 구조(루트 `spacy` 파사드와 내부 본체 라이브러리 9종, CLI 바이너리 1종, 검증 도구 1종, 그리고 독립 배포 MIT 위성 어댑터 2종)와 단방향 계층·격리 경계를 기술합니다. 본체 6개 아크(`infra`, `core`, `language`, `rules`, `ml`, `training`)가 구축한 `spacy-infra`, `spacy-tensor`, `spacy-core`, `spacy-language`, `spacy-rules`, `spacy-ml`, `spacy-training`, `spacy-displacy`, `spacy-cli`의 공개 계약에 더해, `sat-bridge` 아크(`sat-bridge-1`, `sat-bridge-2`)에서 확립한 `DocTokenizer` 다형 교체 경계, 독립 공용 크레이트 `spacy-alignments`, `xtask check-isolation` 본체 의존성 트리 격리 검사, 그리고 독립 배포 위성 어댑터 `spacy-udpipe`와 `spacy-stanza`를 통합 반영합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목(`F-1`~`F-2`, `DQ-1`~`DQ-248`, `O-1`~`O-4`, 기각 3종)과 일치합니다.
+이 문서는 Rust 기반 spaCy 포팅 프로젝트의 15개 멤버 워크스페이스 구조(루트 `spacy` 파사드와 내부 본체 라이브러리 9종, CLI 바이너리 1종, 검증 도구 1종, 그리고 독립 배포 MIT 위성 크레이트 3종)와 단방향 계층·격리 경계를 기술합니다. 본체 6개 아크(`infra`, `core`, `language`, `rules`, `ml`, `training`)가 구축한 `spacy-infra`, `spacy-tensor`, `spacy-core`, `spacy-language`, `spacy-rules`, `spacy-ml`, `spacy-training`, `spacy-displacy`, `spacy-cli`의 공개 계약에 더해, `sat-bridge` 아크(`sat-bridge-1`, `sat-bridge-2`)에서 확립한 `DocTokenizer` 다형 교체 경계, 독립 공용 크레이트 `spacy-alignments`, `xtask check-isolation` 본체 의존성 트리 격리 검사, 독립 배포 위성 어댑터 `spacy-udpipe`와 `spacy-stanza`, 그리고 `sat-layout` 아크(`sat-layout-1`)에서 구축한 독립 배포 문서 레이아웃 전처리기 `spacy-layout`을 통합 반영합니다. 본 문서의 모든 설계 근거는 `docs/decisions/` 아래 결정 원장의 확정 항목(`F-1`~`F-2`, `DQ-1`~`DQ-259`, `O-1`~`O-4`, 기각 3종)과 일치합니다.
 
 ---
 
-## 1. 워크스페이스 및 14개 크레이트 단방향 계층·격리 구조 (`DQ-1`, `DQ-4`, `DQ-28`, `DQ-58`, `DQ-85`, `DQ-112`, `DQ-125`, `DQ-160`, `DQ-175`, `DQ-216`, `DQ-219`, `DQ-227`, `DQ-234`, `DQ-236`, `DQ-240`, `DQ-244`)
+## 1. 워크스페이스 및 15개 크레이트 단방향 계층·격리 구조 (`DQ-1`, `DQ-4`, `DQ-28`, `DQ-58`, `DQ-85`, `DQ-112`, `DQ-125`, `DQ-160`, `DQ-175`, `DQ-216`, `DQ-219`, `DQ-227`, `DQ-234`, `DQ-236`, `DQ-240`, `DQ-244`, `DQ-250`)
 
-프로젝트는 멀티 크레이트 Cargo Workspace 구조를 채택하며(`DQ-1`), 루트 `Cargo.toml`의 `members = [".", "crates/spacy-infra", "crates/spacy-tensor", "crates/spacy-alignments", "crates/spacy-core", "crates/spacy-language", "crates/spacy-rules", "crates/spacy-ml", "crates/spacy-training", "crates/spacy-displacy", "crates/spacy-cli", "crates/spacy-udpipe", "crates/spacy-stanza", "crates/xtask"]`로 총 14개 크레이트(본체 라이브러리 10종, CLI 바이너리 1종, 독립 배포 위성 어댑터 2종, 개발·검증 도구 1종)를 관리합니다. 리포지토리 루트 패키지는 워크스페이스 루트이자 최상위 파사드 크레이트 `spacy`(`src/lib.rs`)를 겸합니다(`DQ-4`).
+프로젝트는 멀티 크레이트 Cargo Workspace 구조를 채택하며(`DQ-1`), 루트 `Cargo.toml`의 `members = [".", "crates/spacy-infra", "crates/spacy-tensor", "crates/spacy-alignments", "crates/spacy-core", "crates/spacy-language", "crates/spacy-rules", "crates/spacy-ml", "crates/spacy-training", "crates/spacy-displacy", "crates/spacy-cli", "crates/spacy-udpipe", "crates/spacy-stanza", "crates/spacy-layout", "crates/xtask"]`로 총 15개 크레이트(본체 라이브러리 10종, CLI 바이너리 1종, 독립 배포 위성 크레이트 3종, 개발·검증 도구 1종)를 관리합니다. 리포지토리 루트 패키지는 워크스페이스 루트이자 최상위 파사드 크레이트 `spacy`(`src/lib.rs`)를 겸합니다(`DQ-4`).
 
 - `crates/spacy-infra`: 에러, MurmurHash, `PreshMap`/`BloomFilter`, 직렬화, 레지스트리, `.cfg` 설정 해석기 (`infra` 아크)
 - `crates/spacy-tensor`: 고정 랭크 텐서·`NdArray`·`Ragged`·`Padded`, `msgpack_numpy` 및 순수 Rust `.npy` 코덱, `Ops: Send + Sync`, `faer` 내부 격리 `CpuOps`, 수치 패리티 하네스, 및 선택적 CUDA·Apple Accelerate 가속 백엔드 (`ml-1`~`ml-4`)
@@ -20,6 +20,7 @@
 - `crates/spacy-cli`: `[[bin]] name = "spacy"` 바이너리 및 테스트 가능한 `run_cli_from_args`/`CliIo` 엔진, 16종 CLI 서브커맨드(`init`, `convert`, `debug`, `find-threshold`, `info`, `train`, `pretrain`, `evaluate`, `assemble`, `apply`, `benchmark`, `package`, `download`), 및 외부 CLI·HTTP·아카이브 의존성 단독 격리 계층 (`training-4`)
 - `crates/spacy-udpipe`: `udpipe-resf = "1.0"`(`default-features = false`, MPL-2.0) 추론 엔진을 `UDPipeTokenizer`(`DocTokenizer`) 뒤로 격리하는 독립 배포 MIT 위성 어댑터 크레이트 (`sat-bridge-2`)
 - `crates/spacy-stanza`: `stanza-resf = "1.0"`(`default-features = false`, Apache-2.0) CPU 추론 파이프라인을 `StanzaTokenizer`(`DocTokenizer`) 뒤로 격리하는 독립 배포 MIT 위성 어댑터 크레이트 (`sat-bridge-2`)
+- `crates/spacy-layout`: `docling = "2.100"`(`default-features = false`, MIT; 선택적 `pdf = ["docling/pdf"]`) 문서 변환기를 비공개 불투명 `DoclingAdapter` 뒤로 격리하고 순수 Rust 레이아웃·표 데이터 모델과 `Vocab` `ExtensionRegistry` 확장·`SpacyLayout` 전처리기를 제공하는 독립 배포 MIT 위성 크레이트 (`sat-layout-1`)
 - `crates/xtask`: 저장소 결정 원장(`docs/decisions/`)·`DD:` 표지 검증, 루트 `spacy` 본체 의존성 트리 격리 검사(`check-isolation`), 및 통합 6단계 품질 게이트(`cargo xtask ci`) 전담 순수 Rust 도구 (`DQ-6`, `DQ-237`, `DQ-239`)
 
 ### 단방향 계층 및 위성 격리 의존성 다이어그램
@@ -39,8 +40,9 @@ flowchart TD
     infra["crates/spacy-infra (기반 6개 모듈: error · hash · map · serde · registry · config)"]
     udpipe["crates/spacy-udpipe (독립 MIT 위성 · udpipe-resf 1.0 추론 피처 격리)"]
     stanza["crates/spacy-stanza (독립 MIT 위성 · stanza-resf 1.0 CPU 피처 격리)"]
+    layout["crates/spacy-layout (독립 MIT 위성 · docling 2.100 선언적 기본 + 선택적 pdf 피처 격리)"]
     xtask["crates/xtask (원장 검증 · check-isolation · 6단계 CI 실행기)"]
-    future["후속 위성 확장 경계: sat-layout · sat-experimental · sat-transformers · sat-llm"]
+    future["후속 위성 확장 경계: sat-experimental · sat-transformers · sat-llm"]
 
     cli --> spacy
     cli --> displacy
@@ -87,21 +89,24 @@ flowchart TD
     stanza --> language
     stanza --> core
     stanza --> infra
+    layout --> language
+    layout --> core
+    layout --> infra
     future -. "단방향 위성 소비" .-> language
     future -. "단방향 정렬 소비" .-> alignments
     xtask -. "원장 · DD: 표지 · check-isolation 검증" .-> spacy
 ```
 
-### 계층 경계, 안전성 규율, 및 승인 외부 의존성 통제 (`DQ-3`, `DQ-58`, `DQ-112`, `DQ-160`, `DQ-161`, `DQ-163`, `DQ-216`, `DQ-219`, `DQ-225`, `DQ-234`, `DQ-236`, `DQ-237`, `DQ-240`, `DQ-244`)
+### 계층 경계, 안전성 규율, 및 승인 외부 의존성 통제 (`DQ-3`, `DQ-58`, `DQ-112`, `DQ-160`, `DQ-161`, `DQ-163`, `DQ-216`, `DQ-219`, `DQ-225`, `DQ-234`, `DQ-236`, `DQ-237`, `DQ-240`, `DQ-244`, `DQ-250`)
 
-1. **단방향 본체 계층 및 `위성 -> 본체` 단방향 격리**: 본체 라이브러리 10종과 CLI 1종은 `spacy-cli -> spacy -> (spacy-training, spacy-displacy) -> spacy-ml -> spacy-rules -> spacy-language -> spacy-core -> spacy-tensor -> spacy-infra`와 독립 경량 공용 경로 `spacy-alignments -> spacy-tensor -> spacy-infra`의 단방향 의존성만 허용합니다. 독립 배포 위성 크레이트(`crates/spacy-udpipe`, `crates/spacy-stanza`)는 오직 본체 라이브러리(`spacy-rules`, `spacy-language`, `spacy-core`, `spacy-infra`)를 단방향으로만 소비하며, 루트 `spacy`와 본체 10종은 어떤 위성 크레이트에도 의존하지 않습니다(`DQ-236`, `DQ-240`, `DQ-244`). 이 경계는 `cargo xtask check-isolation`이 `cargo tree -p spacy --prefix none --edges normal` 출력에서 본체 10종 화이트리스트와 외부 9종 블랙리스트를 매 CI 실행마다 기계적으로 증명합니다(`DQ-237`). 선택적 가속 피처(`cuda`, `apple-accelerate`) 역시 `spacy-cli -> spacy -> spacy-training -> spacy-ml -> spacy-tensor` 방향으로만 단방향 전달되며, `crates/spacy-alignments`와 `crates/spacy-stanza`는 별도 가속 피처를 선언하지 않아 워크스페이스 가속 체크와 충돌하지 않습니다.
-2. **안전성 및 국소 FFI 격리 경계 (`DQ-161`, `DQ-236`)**: 워크스페이스 14개 멤버의 모든 크레이트 루트(총 15개 루트 파일)는 `#![deny(unsafe_code)]`를 유지합니다. 기본 빌드(`default = []`)는 위성 어댑터 2종을 포함한 전 크레이트에서 프로덕션 `unsafe` 코드 0건의 순수 안전 Rust로 컴파일되고 실행됩니다. 선택적 하드웨어 가속 피처(`cuda` 또는 `apple-accelerate`)를 명시적으로 활성화한 경우에만 `crates/spacy-tensor/src/cuda.rs`와 `crates/spacy-tensor/src/apple.rs` 내부의 최소 FFI 호출 함수에 한해 국소 `#[allow(unsafe_code)]`와 사전 안전 가드 및 `// SAFETY:` 주석을 허용합니다.
-3. **승인 외부 의존성 통제 및 백엔드·CLI·위성 격리 (`DQ-3`, `DQ-117`, `DQ-163`, `DQ-219`, `DQ-225`, `DQ-240`, `DQ-244`)**: 모든 외부 크레이트는 워크스페이스 루트 `[workspace.dependencies]` 한 곳에서만 `crates.io` 배포 버전으로 선언하며(로컬 상대 경로 의존 금지), 외부 크레이트의 타입과 에러는 공개 API 시그니처 밖으로 노출하지 않고 내부 래퍼와 `SpacyError` 뒤로 완전히 격리합니다. 루트 `spacy` 본체 라이브러리는 기본 빌드에서 9종(전이적 일반 외부 크레이트 81종, `cuda` 피처 활성 시 선택적 `cudarc` 포함)의 순수 MIT 호환 의존성 트리만 유지합니다. `clap`·`ureq`·`tar`·`zip` 4종은 `crates/spacy-cli` 내부로만, `udpipe-resf`는 `crates/spacy-udpipe` 내부로만, `stanza-resf`는 `crates/spacy-stanza` 내부로만 격리 소비합니다.
+1. **단방향 본체 계층 및 `위성 -> 본체` 단방향 격리**: 본체 라이브러리 10종과 CLI 1종은 `spacy-cli -> spacy -> (spacy-training, spacy-displacy) -> spacy-ml -> spacy-rules -> spacy-language -> spacy-core -> spacy-tensor -> spacy-infra`와 독립 경량 공용 경로 `spacy-alignments -> spacy-tensor -> spacy-infra`의 단방향 의존성만 허용합니다. 독립 배포 위성 크레이트 3종(`crates/spacy-udpipe`, `crates/spacy-stanza`, `crates/spacy-layout`)은 오직 본체 라이브러리(`spacy-udpipe`/`spacy-stanza`는 `spacy-rules`·`spacy-language`·`spacy-core`·`spacy-infra` 4종, `spacy-layout`은 `spacy-language`·`spacy-core`·`spacy-infra` 3종)를 단방향으로만 소비하며, 루트 `spacy`와 본체 10종은 어떤 위성 크레이트에도 의존하지 않습니다(`DQ-236`, `DQ-240`, `DQ-244`, `DQ-250`). 이 경계는 `cargo xtask check-isolation`이 `cargo tree -p spacy --prefix none --edges normal` 출력에서 본체 10종 화이트리스트와 외부 9종 블랙리스트(`docling`, `ort` 포함)를 매 CI 실행마다 기계적으로 증명합니다(`DQ-237`, `DQ-259`). 선택적 가속 피처(`cuda`, `apple-accelerate`) 역시 `spacy-cli -> spacy -> spacy-training -> spacy-ml -> spacy-tensor` 방향으로만 단방향 전달되며, `crates/spacy-alignments`, `crates/spacy-stanza`, `crates/spacy-layout`은 별도의 동명 가속 피처를 선언하지 않아 워크스페이스 가속 체크와 충돌하지 않습니다.
+2. **안전성 및 국소 FFI 격리 경계 (`DQ-161`, `DQ-236`, `DQ-250`)**: 워크스페이스 15개 멤버의 모든 크레이트 루트(총 16개 루트 파일)는 `#![deny(unsafe_code)]`를 유지합니다. 기본 빌드(`default = []`)는 독립 위성 3종을 포함한 전 크레이트에서 프로덕션 `unsafe` 코드 0건의 순수 안전 Rust로 컴파일되고 실행됩니다. 선택적 하드웨어 가속 피처(`cuda` 또는 `apple-accelerate`)를 명시적으로 활성화한 경우에만 `crates/spacy-tensor/src/cuda.rs`와 `crates/spacy-tensor/src/apple.rs` 내부의 최소 FFI 호출 함수에 한해 국소 `#[allow(unsafe_code)]`와 사전 안전 가드 및 `// SAFETY:` 주석을 허용합니다.
+3. **승인 외부 의존성 통제 및 백엔드·CLI·위성 격리 (`DQ-3`, `DQ-117`, `DQ-163`, `DQ-219`, `DQ-225`, `DQ-240`, `DQ-244`, `DQ-250`)**: 모든 외부 크레이트는 워크스페이스 루트 `[workspace.dependencies]` 한 곳에서만 `crates.io` 배포 버전으로 선언하며(로컬 상대 경로 의존 금지), 외부 크레이트의 타입과 에러는 공개 API 시그니처 밖으로 노출하지 않고 내부 래퍼와 `SpacyError` 뒤로 완전히 격리합니다. 루트 `spacy` 본체 라이브러리는 기본 빌드에서 9종(전이적 일반 외부 크레이트 81종, `cuda` 피처 활성 시 선택적 `cudarc` 포함)의 순수 MIT 호환 의존성 트리만 유지합니다. `clap`·`ureq`·`tar`·`zip` 4종은 `crates/spacy-cli` 내부로만, `udpipe-resf`는 `crates/spacy-udpipe` 내부로만, `stanza-resf`는 `crates/spacy-stanza` 내부로만, `docling`은 `crates/spacy-layout` 내부로만 격리 소비합니다.
 
 | 외부 크레이트 | 사용 크레이트 및 활성화 조건 | 용도 및 격리 경계 | 관련 원장 항목 |
 |---|---|---|---|
 | `thiserror` | `spacy-infra` (상시) | `SpacyError` 통합 에러 열거형의 `Display` 및 `Error` 구현 | `DQ-7`, `DQ-8` |
-| `serde` | `spacy-infra`, `spacy-tensor`, `spacy-core`, `spacy-language`, `spacy-rules`, `spacy-ml`, `spacy-training`, `spacy-displacy`, `spacy-cli`, `spacy-udpipe`, `spacy-stanza` (상시) | 워크스페이스 전역 직렬화 트레이트(`Serialize`, `Deserialize`) | `DQ-15`, `DQ-25`, `DQ-85`, `DQ-112`, `DQ-216`, `DQ-240`, `DQ-244` |
+| `serde` | `spacy-infra`, `spacy-tensor`, `spacy-core`, `spacy-language`, `spacy-rules`, `spacy-ml`, `spacy-training`, `spacy-displacy`, `spacy-cli`, `spacy-udpipe`, `spacy-stanza`, `spacy-layout` (상시) | 워크스페이스 전역 직렬화 트레이트(`Serialize`, `Deserialize`) | `DQ-15`, `DQ-25`, `DQ-85`, `DQ-112`, `DQ-216`, `DQ-240`, `DQ-244`, `DQ-250` |
 | `serde_json` | `spacy-infra` (상시) | JSON·JSONL 직렬화 및 `.cfg` 리터럴 파싱(`SpacyError::Serialization`/`Config` 뒤로 격리) | `DQ-15`, `DQ-16`, `DQ-24` |
 | `rmp-serde` | `spacy-infra`, `spacy-tensor` (상시) | MessagePack 직렬화 및 `msgpack_numpy` 바이너리 코덱(`SpacyError::Serialization` 뒤로 격리) | `DQ-15`, `DQ-16`, `DQ-115` |
 | `serde-saphyr` | `spacy-infra` (상시) | YAML 직렬화(`SpacyError::Serialization` 뒤로 격리) | `DQ-15`, `DQ-16` |
@@ -116,8 +121,9 @@ flowchart TD
 | `zip` | `spacy-cli` (**CLI 전용**, `2.6`, `default-features = false, features = ["deflate-flate2", "flate2"]`) | `download` `.whl` Zip 아카이브 보안 해제(`archive.rs` 내부 격리, 기존 `flate2` 재사용) | `DQ-225` |
 | `udpipe-resf` | `spacy-udpipe` (**위성 전용**, `1.0`, `default-features = false`, MPL-2.0) | 순수 안전 Rust UDPipe 1/2 추론 엔진(`UDPipeTokenizer` 및 `SpacyError` 뒤로 완전 격리, `train`·`candle-core` 비활성화) | `DQ-240`, `DQ-241` |
 | `stanza-resf` | `spacy-stanza` (**위성 전용**, `1.0`, `default-features = false`, Apache-2.0) | 순수 안전 Rust Stanza CPU 추론·리소스 엔진(`StanzaTokenizer` 및 `SpacyError` 뒤로 완전 격리, `cli`·`cuda`·`metal` 비활성화) | `DQ-244`, `DQ-245` |
+| `docling` | `spacy-layout` (**위성 전용**, `2.100`, `default-features = false`, MIT; 선택적 `pdf` 피처 시 `docling-pdf` `MIT AND BSD-3-Clause`·`docling-onnx` MIT·`ort` 포함) | 문서 레이아웃·표 파싱 엔진(`DoclingAdapter` 및 `SpacyError` 뒤로 완전 격리, 기본 빌드 `ort`·`tokio` 유입 0건) | `DQ-250`, `DQ-251` |
 
-4. **최상위 파사드 최종 표면 (`DQ-4`, `DQ-124`, `DQ-140`, `DQ-157`, `DQ-172`, `DQ-186`, `DQ-200`, `DQ-214`, `DQ-227`, `DQ-238`)**: 외부 라이브러리 소비자는 루트 `spacy` 크레이트 하나만 의존하면 별도의 `spacy::prelude` 모듈 없이 본체 전 계층 공개 API를 일관된 경로로 사용할 수 있습니다. `src/lib.rs`는 `spacy_infra`(6개 모듈), `spacy_tensor`(`spacy::tensor` 및 핵심 텐서·가속 선택 함수), `spacy_alignments`(`pub mod alignments`), `spacy_core`(1~3계층 모듈), `spacy_language`(4계층 모듈과 `DocTokenizer`, `DocTokenizerFactory`), `spacy_rules`(`kb`, `lang`, `lookups`, `matcher`), `spacy_ml`(`thinc`, `ml`, `parser_internals`, `pipeline`, `util`[5단계 `default_models_dir()` 포함], `blank`, `from_config`, `load_from_disk`, `load`, `load_with_options`, `set_pipeline_ops`), `spacy_training`(`training`, `scorer`, `Alignment`·`Example`·`Corpus`·`Scorer`·`Schedule`·`Optimizer`·`GoldState`·`TrainingDispatchRegistry`·`LanguageTrainingExt`·자유 함수 6종·`init_nlp`·`train`·`pretrain`·`TrainingLogger`·`ConsoleLogger`), 그리고 `spacy_displacy`(`displacy` 모듈과 `DisplacyStyle`, `RenderOptions`, `ManualRenderData`, `DepRenderer`, `EntRenderer`, `SpanRenderer`, `render_doc`, `render_docs`, `render_span`, `render_manual`, `render_manual_json`, 및 `#[cfg(not(target_arch = "wasm32"))]` `ServeOptions`, `DisplacyServer`, `serve`, `serve_manual`)를 단일 표면으로 재노출합니다. 반면 위성 어댑터 크레이트(`spacy-udpipe`, `spacy-stanza`)는 순수 MIT 본체 의존성 트리 격리를 유지하기 위해 루트 `spacy`에 재노출하지 않고 독립 크레이트로 직접 소비합니다(`DQ-236`, `DQ-237`).
+4. **최상위 파사드 최종 표면 (`DQ-4`, `DQ-124`, `DQ-140`, `DQ-157`, `DQ-172`, `DQ-186`, `DQ-200`, `DQ-214`, `DQ-227`, `DQ-238`)**: 외부 라이브러리 소비자는 루트 `spacy` 크레이트 하나만 의존하면 별도의 `spacy::prelude` 모듈 없이 본체 전 계층 공개 API를 일관된 경로로 사용할 수 있습니다. `src/lib.rs`는 `spacy_infra`(6개 모듈), `spacy_tensor`(`spacy::tensor` 및 핵심 텐서·가속 선택 함수), `spacy_alignments`(`pub mod alignments`), `spacy_core`(1~3계층 모듈), `spacy_language`(4계층 모듈과 `DocTokenizer`, `DocTokenizerFactory`), `spacy_rules`(`kb`, `lang`, `lookups`, `matcher`), `spacy_ml`(`thinc`, `ml`, `parser_internals`, `pipeline`, `util`[5단계 `default_models_dir()` 포함], `blank`, `from_config`, `load_from_disk`, `load`, `load_with_options`, `set_pipeline_ops`), `spacy_training`(`training`, `scorer`, `Alignment`·`Example`·`Corpus`·`Scorer`·`Schedule`·`Optimizer`·`GoldState`·`TrainingDispatchRegistry`·`LanguageTrainingExt`·자유 함수 6종·`init_nlp`·`train`·`pretrain`·`TrainingLogger`·`ConsoleLogger`), 그리고 `spacy_displacy`(`displacy` 모듈과 `DisplacyStyle`, `RenderOptions`, `ManualRenderData`, `DepRenderer`, `EntRenderer`, `SpanRenderer`, `render_doc`, `render_docs`, `render_span`, `render_manual`, `render_manual_json`, 및 `#[cfg(not(target_arch = "wasm32"))]` `ServeOptions`, `DisplacyServer`, `serve`, `serve_manual`)를 단일 표면으로 재노출합니다. 반면 독립 위성 크레이트 3종(`spacy-udpipe`, `spacy-stanza`, `spacy-layout`)은 순수 MIT 본체 의존성 트리 격리를 유지하기 위해 루트 `spacy`에 재노출하지 않고 독립 크레이트로 직접 소비합니다(`DQ-236`, `DQ-237`, `DQ-250`).
 
 ---
 
@@ -145,11 +151,12 @@ flowchart TD
 | `spacy-alignments` | `sat-bridge-1` 완료 | `crates/spacy-alignments`로 순수 안전 Rust 양방향 토큰 정렬(`get_alignments`, `get_alignments_strict`, `Alignment`)을 독립 경량 크레이트로 분리하고 `spacy-training::alignment` 및 `spacy::alignments`로 재노출합니다. | `DQ-234`, `DQ-235`, `DQ-238` |
 | `TakeLab/spacy-udpipe` | `sat-bridge-2` 완료 | `crates/spacy-udpipe`에 `udpipe-resf = "1.0"`(추론 전용 피처, MPL-2.0)을 `UDPipeTokenizer`(`DocTokenizer`) 뒤로 격리한 독립 MIT 위성 어댑터를 구현합니다. | `DQ-240`~`DQ-243`, `DQ-248` |
 | `explosion/spacy-stanza` | `sat-bridge-2` 완료 | `crates/spacy-stanza`에 `stanza-resf = "1.0"`(CPU 전용 피처, Apache-2.0)을 `StanzaTokenizer`(`DocTokenizer`) 뒤로 격리한 독립 MIT 위성 어댑터를 구현합니다. | `DQ-244`~`DQ-248` |
+| `explosion/spacy-layout` | `sat-layout-1` 완료 | `crates/spacy-layout`에 `docling = "2.100"`(`default-features = false`, 선택적 `pdf = ["docling/pdf"]`)을 불투명 `DoclingAdapter` 뒤로 격리하고 순수 Rust 레이아웃·표 데이터 모델 6종, `Vocab` `ExtensionRegistry` 확장(저장 4종·계산 3종), 강타입 트레이트 2종, 및 `SpacyLayout` 전처리기를 구현합니다. | `DQ-250`~`DQ-259` |
 | Python `pickle` | 기각 | 임의 바이트코드 실행에 따른 보안 위험과 Rust 런타임 부적합성 때문에 지원을 기각합니다. | `rej:pickle-serialization` |
 | `catalogue` `entry_points` | 기각 | 외부 패키지 런타임 자동 스캔은 정적 링크 중심의 Rust 크레이트 구조와 맞지 않으므로 기각합니다. | `rej:catalogue-entry-points` |
 | 리플렉션 기반 `fill_config` | 기각 | Rust는 런타임 함수 시그니처 리플렉션을 지원하지 않으므로 `Default + Serialize` 구조체, `LanguageDefaults`, `FactoryMeta::default_config`, `Config::merge` 조합과 `init fill-config` 정적 병합으로 대체합니다. | `rej:reflection-fill-config`, `DQ-221` |
 | `weasel`, `spacy-loggers`, `wasabi` | 본체 범위 밖 | 별도 워크플로·외부 로거 생태계·터미널 장식 패키지는 본체 범위에서 제외하고 표준 `ConsoleLogger` 및 `CliIo`로 대체합니다. | `DQ-208`, `DQ-219` |
-| 후속 위성 패키지(`spacy-layout`, `spacy-experimental`, `spacy-transformers`, `spacy-llm`) 및 추가 언어팩 | 향후 확장 경계 | `sat-bridge`가 확립한 `DocTokenizer`, `spacy-alignments`, `check-isolation` 규약 위에서 문서 레이아웃·실험 파이프·트랜스포머·LLM 위성과 추가 언어팩을 단계적으로 확장합니다. | `DQ-112`, `DQ-135`, `DQ-221`, `DQ-236` |
+| 후속 위성 패키지(`spacy-experimental`, `spacy-transformers`, `spacy-llm`) 및 추가 언어팩 | 향후 확장 경계 | `sat-bridge`와 `sat-layout`이 확립한 `DocTokenizer`, `spacy-alignments`, `Underscore`/`SpanGroup`, `check-isolation` 규약 위에서 실험 파이프·트랜스포머·LLM 위성과 추가 언어팩을 단계적으로 확장합니다. | `DQ-112`, `DQ-135`, `DQ-221`, `DQ-236`, `DQ-250` |
 
 ---
 
@@ -359,9 +366,9 @@ flowchart TD
 
 ---
 
-## 12. 공통 위성 인프라 및 독립 배포 위성 어댑터 (`sat-bridge`, `DQ-230`~`DQ-248`)
+## 12. 공통 위성 인프라 및 독립 배포 위성 크레이트 (`sat-bridge` · `sat-layout`, `DQ-230`~`DQ-259`)
 
-`sat-bridge` 아크는 spaCy 본체 6개 아크 완결 이후 첫 위성 확장 아크로서, 본체의 순수 MIT 의존성 트리 격리를 기계적으로 보장하는 공통 위성 인프라(`sat-bridge-1`)와 외부 Rust NLP 엔진을 연결하는 독립 배포 MIT 위성 어댑터 2종(`sat-bridge-2`)을 구축합니다.
+`sat-bridge`와 `sat-layout` 아크는 spaCy 본체 6개 아크 완결 이후의 위성 확장 아크로서, 본체의 순수 MIT 의존성 트리 격리를 기계적으로 보장하는 공통 위성 인프라(`sat-bridge-1`), 외부 Rust NLP 엔진을 연결하는 독립 배포 MIT 위성 어댑터 2종(`sat-bridge-2`: `spacy-udpipe`, `spacy-stanza`), 그리고 `docling` 기반 독립 배포 MIT 문서 레이아웃 전처리기(`sat-layout-1`: `spacy-layout`)를 구축합니다.
 
 ### 12-1. 공통 위성 인프라 및 본체 의존성 격리 체계 (`sat-bridge-1`, `DQ-230`~`DQ-239`)
 
@@ -381,14 +388,21 @@ flowchart TD
 - **불투명 래퍼, 실모델·오프라인 경로, 및 다운로드 래퍼 (`DQ-245`, `DQ-247`)**: `stanza_resf` 타입과 에러를 공개 시그니처 밖으로 노출하지 않고 `StanzaDownloadMethod`(`#[non_exhaustive]` 3종 `None`, `ReuseResources`[`#[default]`], `DownloadResources`; `snake_case` 직렬화 및 `Display`/`FromStr`), `StanzaOptions`(`lang`, `dir`, `package`, `processors`, `tokenize_pretokenized`, `download_method`), `StanzaDownloadSummary`, `StanzaTokenizer`(`DocTokenizer + Send + Sync`, 무락 `&self` `tokenize`·`bulk_process` 기반 `tokenize_batch`, `is_serializable() == false`, 기본 `explain()` 오류), 및 `SpacyError` 뒤로 격리합니다. 실모델 조립은 `stanza_resf::default_pipeline_options(lang)`에서 출발해 신경망 프로세서 레지스트리를 포함시키고, 오프라인 결정론 경로로 실제 `PretokenizedTokenizer`·`IdentityLemmatizer` 기반 `from_offline_pretokenized`·`load_offline_pretokenized`와 `ConllReadOptions::new().with_reconstruct_text(true)` 기반 `conllu_to_doc`(소문자 `ner=`와 대문자 `NER=` 모두 수용)을 제공합니다. 편의 진입점 `load_pipeline`, `load_pipeline_with_options`, 명시적 등록 함수 `register_stanza_registries`(`"spacy_stanza.PipelineAsTokenizer.v1"`), 및 추가 HTTP 크레이트 없이 `stanza-resf` 내장 다운로더를 감싸는 얇은 `download_model` 래퍼를 제공합니다.
 - **UD 및 개체명(`doc.ents`) 4단계 매핑 (`DQ-246`)**: 빈·공백 전용 입력을 0토큰 `Doc`으로 처리하고, `SpaceAfter=No`·문자 오프셋 간격·MWT 규칙으로 `Doc::from_words`를 생성한 뒤 `(1) sent_start 선행 기록 -> (2) UPOS/XPOS/UFeats/LEMMA 기록 -> (3) depparse HEAD/DEPREL 후행 기록 -> (4) 문장별 sentence.ents()의 Span::token_range()를 MWT 확장 뒤 spacy::Doc 워드 구간으로 사상해 DQ-46·DQ-57 엄격 검증 하에 Doc::set_ents 반영` 순서를 고정합니다. 확장 태스크(`sentiment`, `constituency`, `coref`)의 강제 확장은 제외합니다.
 
-### 12-4. 2층 하류 파이프라인 연계 통합 검증 (`DQ-248`)
+### 12-4. `sat-bridge` 2층 하류 파이프라인 연계 통합 검증 (`DQ-248`)
 
 - **1층 (상시 오프라인 CI 하류 연계 통합 테스트)**: `crates/spacy-udpipe/tests/integration.rs`와 `crates/spacy-stanza/tests/integration.rs`는 `[dev-dependencies]`에만 테스트용 본체 크레이트(`spacy-displacy`, `spacy-training`, `spacy-ml`)를 최소 연결하여 두 위성이 산출한 `Doc`에 대해 `Matcher`·`DependencyMatcher`·`PhraseMatcher` 질의, 하류 `EntityRuler`(기존 `doc.ents` 보존 `overwrite = false`와 덮어쓰기 `overwrite = true` 정책)·`SpanRuler` 연계, `spacy_displacy::render_doc`(`Dep` SVG 및 `Ent` HTML), `DocBin` 왕복 직렬화, `TokenizerScoringExt::score`, `Language::pipe` 및 `Arc<Language>` 멀티스레드 결정론, 그리고 `to_disk` -> `Language::load_from_disk`·`spacy_ml::load_with_options`(`register_*_registries` 주입 `RegistryHub` 전달) 왕복 복원을 상시 검증합니다.
 - **2층 (선택적 실모델 E2E `#[ignore]` 테스트)**: `SPACY_UDPIPE_MODEL_PATH`와 `SPACY_STANZA_MODEL_DIR` 환경변수로 실제 로컬 모델을 적재해 추론과 하류 연계를 검증하는 `#[ignore]` 테스트를 상시 컴파일 보장 상태로 분리 제공합니다.
 
+### 12-5. `crates/spacy-layout` 독립 배포 문서 레이아웃 전처리기 (`sat-layout-1`, `DQ-250`~`DQ-259`)
+
+- **단방향 3종 본체 의존성, `docling` 피처 격리, 불투명 래퍼, 및 라이선스 고지 (`DQ-250`, `DQ-251`)**: `crates/spacy-layout`은 워크스페이스 15번째 멤버이자 독립 배포 MIT 크레이트로 `#![deny(unsafe_code)]` 아래 프로덕션 본체 의존성을 `spacy-language`, `spacy-core`, `spacy-infra` 3종으로 단방향 한정합니다(루트 `spacy` 본체 10종·외부 81종 의존성 트리 격리 불변, `DQ-236`, `DQ-237`). 외부 엔진은 루트 `[workspace.dependencies]`에 최상위 파사드 `docling = { version = "2.100", default-features = false }` 1종만 단일 선언하며, 기본 빌드(`default = []`)는 ONNX Runtime(`ort`)과 `tokio` 유입 0건의 선언적 포맷·Docling JSON 경로를 유지하고 PDF·이미지 ML 파이프라인은 선택적 `pdf = ["docling/pdf"]` 피처 1종으로만 분리합니다(`cuda`·`apple-accelerate` 동명 피처 미신설). `docling::DocumentConverter`, `DoclingDocument`, `ConversionError`는 크레이트 비공개 `Send + Sync` 불투명 `DoclingAdapter`와 `SpacyError` 뒤로 완전히 격리하며, `LayoutInput::DoclingJson` 경로에서는 `spacy_infra::serde::json_loads` 기반 프로브로 유효 JSON 객체 및 `schema_name == "DoclingDocument"` 또는 `body` 객체 존재를 선행 검증해 손상·비-Docling JSON의 일반 코드 블록 폴백을 차단합니다. `crates/spacy-layout/README.md`에 원본 `explosion/spacy-layout`(MIT) 출처, `docling 2.100.1`(MIT, `crates.io` 아카이브 내 별도 `LICENSE`·`NOTICE` 미동봉 실측), 및 `pdf` 피처 활성화 시 포함되는 `docling-pdf`(`MIT AND BSD-3-Clause`)·`docling-onnx`(MIT)·`ort`(`download-binaries`) 현황을 명시합니다.
+- **순수 Rust 데이터 모델 6종, `Vocab` `ExtensionRegistry` 확장 7종, 및 강타입 트레이트 2종 (`DQ-252`~`DQ-254`)**: 외부 데이터프레임 크레이트와 `serde_json::Value` 노출 없이 `spacy_layout::types`에 `PageLayout`, `DocLayout`, `SpanLayout`, `TableCell`, `TableData`(`is_empty`, `shape`, `cell`, `row`, `column`, `to_markdown`, `to_csv`; `table.cells` 우선 및 `table.derive_cells()`·`header_row_count()` 병합 셀·헤더 복원), `SpanRef` 6종과 `to_ext_value`/`from_ext_value`를 제공합니다. `LayoutAttrs`(기본 8종 키 및 빈/공백·중복 검증 `validate()`)와 전역 싱글턴 없는 명시적 등록 함수 `register_layout_extensions`(`force == false` 시 원자적 `E090`) 및 멱등 `ensure_layout_extensions`를 통해 `Vocab` 내장 `ExtensionRegistry`에 저장 속성 4종(`doc._.layout`, `doc._.markdown`, `span._.layout`, `span._.data`)과 읽기 전용 계산 속성 3종(`doc._.pages`, `doc._.tables`, `span._.heading`, 쓰기 시 `E119`)을 등록합니다. 동적 `Underscore` 경로와 단일 내부 저장소를 공유하는 강타입 트레이트 `LayoutDocExt`·`LayoutSpanExt`를 병행 제공하여 동적·정적 조회 결과의 1:1 일치를 보장합니다.
+- **`SpacyLayout` 소유 구조, `LayoutInput` 5종, 읽기 순서 `Doc`·`SpanGroup` 매핑, 및 스트리밍·`DocBin` 왕복 (`DQ-255`~`DQ-258`)**: `SpacyLayout`은 `Language`를 장기 대여하지 않는 `'static + Send + Sync` 전처리기로 정의하고 실행 시점에만 `nlp: &Language`를 불변 대여합니다. `LayoutOptions`(`separator = Some("\n\n")`, `attrs`, `headings = ["section_header", "page_header", "title"]`, `display_table: Option<DisplayTableFn>` 기본 `"TABLE"`)와 `LayoutInput<'a>` 5종(`Path`, `Bytes`, `Markdown`, `Html`, `DoclingJson`)을 제공하며, 파일 부재는 `SpacyError::Io`, 빈 파일명·미지원 확장자·`pdf` 미활성화 PDF/이미지 요청은 `SpacyError::InvalidInput`, 손상·비-Docling JSON은 `SpacyError::Serialization`으로 거부합니다. `SpacyLayout::call`은 읽기 순서 블록(`Node::PageInfo`·`Node::Prov` `BOTTOMLEFT`/`TOPLEFT` 좌상단 변환·`Node::Located` 512 역정규화·본문 라벨 매핑·비본문 가구 제외)을 결합해 빈 문서는 0토큰 빈 `Doc`으로, 비어 있지 않은 문서는 `nlp.make_doc(&full_text)`(`DocTokenizer` 및 `E088` 통과)와 `doc.char_span`(`Strict` → `Expand` → 빈 표시 텍스트 토큰 경계 `(tok, tok)`) 정렬 기반 `SpanGroup` 및 저장 속성 4종으로 매핑하여 `doc.text() == full_text` 무손실 불변식을 유지합니다. 지연 스트리밍 `pipe`·`pipe_tuples`와 `DocBin::with_options(attrs, true)` 새 `Vocab` 왕복 복원을 보장하며, 전처리기 책임을 지키기 위해 `Pipe` 컴포넌트나 `[components.*]` 팩토리에는 편입하지 않습니다.
+- **2층 통합 검증 체계 (`DQ-259`)**: 1층(상시 오프라인 CI)은 `[dev-dependencies]`에만 `spacy-rules`·`spacy-displacy`를 최소 연결해 `crates/spacy-layout/tests/integration.rs`에서 다중 페이지 `DoclingJson`·Markdown·HTML·`Bytes`·`Path`·빈 문서, 동적 대 강타입 1:1 일치, 커스텀 `LayoutAttrs`·`display_table`, `DocBin(store_user_data = true)` 새 `Vocab` 왕복, 하류 `Sentencizer`·`EntityRuler`·`Matcher`·`PhraseMatcher`·`nlp.process_doc`·`spacy_displacy::render_doc` 연계, `Arc<SpacyLayout>`+`Arc<Language>` 멀티스레드 결정론 및 `pipe`/`pipe_tuples`, 그리고 오류 경로를 검증합니다. 2층(선택적 실 PDF `#[ignore]`)은 `SPACY_LAYOUT_TEST_PDF` 환경변수 기반 실 PDF 변환 및 하류 연계를 `pdf` 피처 미활성화 기본 빌드에서도 상시 컴파일되는 경계 아래 분리 제공합니다(워크스페이스 총계 `337 passed; 0 failed; 14 ignored`, `DD:` 표지 `585`건).
+
 ---
 
-## 13. 전역 아키텍처 불변식 및 다층 품질·가속·격리·호환 검증 체계 (`DQ-173`, `DQ-228`, `DQ-237`, `DQ-248`)
+## 13. 전역 아키텍처 불변식 및 다층 품질·가속·격리·호환 검증 체계 (`DQ-173`, `DQ-228`, `DQ-237`, `DQ-248`, `DQ-259`)
 
 ### 전역 불변식
 
@@ -405,7 +419,7 @@ flowchart TD
    ```bash
    cargo xtask ci
    ```
-   `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`, `cargo xtask check-ledger`, 그리고 `cargo xtask check-isolation`(루트 `spacy` 본체 10종 화이트리스트 및 외부 9종 블랙리스트 검증) 6단계를 경고와 오류 0건으로 검증합니다. 이 단계에는 `crates/spacy-displacy`의 3종 렌더러·XSS/스킴 차단·`DisplacyServer` HTTP 왕복 테스트, `crates/spacy-cli/tests/cli_e2e.rs`의 16종 서브커맨드 전 생애주기 E2E, 그리고 `crates/spacy-udpipe/tests/integration.rs`·`crates/spacy-stanza/tests/integration.rs`의 1층 오프라인 하류 연계 통합 테스트가 포함됩니다.
+   `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`, `cargo xtask check-ledger`, 그리고 `cargo xtask check-isolation`(루트 `spacy` 본체 10종 화이트리스트 및 외부 9종 블랙리스트 검증) 6단계를 경고와 오류 0건으로 검증합니다. 이 단계에는 `crates/spacy-displacy`의 3종 렌더러·XSS/스킴 차단·`DisplacyServer` HTTP 왕복 테스트, `crates/spacy-cli/tests/cli_e2e.rs`의 16종 서브커맨드 전 생애주기 E2E, `crates/spacy-udpipe/tests/integration.rs`·`crates/spacy-stanza/tests/integration.rs`의 1층 오프라인 하류 연계 통합 테스트, 그리고 `crates/spacy-layout/tests/integration.rs`의 1층 오프라인 레이아웃·`DocBin`·하류 연계 통합 테스트가 포함됩니다.
 2. **2층 — 가속 피처 3종 조합 및 오프라인 포맷·와이어 감사**:
    ```bash
    for f in "cuda" "apple-accelerate" "cuda,apple-accelerate"; do
@@ -443,22 +457,25 @@ flowchart TD
      # Python spaCy와 Rust spacy 간 모델 디렉터리·DocBin 양방향 교차 로드 검증
      SPACY_PYTHON=/path/to/python3 cargo test -p spacy-cli --test external_compat tier3_python_spacy_bidirectional_serialization_cross_load -- --ignored --nocapture
      ```
-   - **위성 어댑터 실모델 E2E 검증 (`crates/spacy-udpipe/tests/integration.rs`, `crates/spacy-stanza/tests/integration.rs`, `DQ-248`)**:
+   - **위성 크레이트 실모델·실 PDF E2E 검증 (`crates/spacy-udpipe/tests/integration.rs`, `crates/spacy-stanza/tests/integration.rs`, `crates/spacy-layout/tests/integration.rs`, `DQ-248`, `DQ-259`)**:
      ```bash
      # 실제 .udpipe/.udpipe2 로컬 모델 추론 및 하류 연계 검증
      SPACY_UDPIPE_MODEL_PATH=/path/to/model.udpipe2 cargo test -p spacy-udpipe --test integration tier2_real_udpipe_model_end_to_end -- --ignored --nocapture
 
      # 실제 Stanza 로컬 모델 디렉터리 추론 및 하류 연계 검증
      SPACY_STANZA_MODEL_DIR=/path/to/stanza_resources cargo test -p spacy-stanza --test integration tier2_real_stanza_model_end_to_end -- --ignored --nocapture
+
+     # 실제 PDF 변환 및 하류 연계 검증 (`pdf` 피처 활성화 필요)
+     SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf cargo test -p spacy-layout --features pdf --test integration tier2_real_pdf_conversion_and_downstream_pipeline -- --ignored --nocapture
      ```
 
 ---
 
 ## 14. 본체·위성 완결 현황, 이연 항목 종결, 및 후속 위성 진입 경계
 
-### 14-1. spaCy 본체 6개 아크 및 `sat-bridge` 아크 완결 현황
+### 14-1. spaCy 본체 6개 아크 및 위성 아크(`sat-bridge`, `sat-layout`) 완결 현황
 
-프로젝트는 spaCy 본체 6개 아크(총 16개 페이즈)에 걸쳐 기반 계층부터 텐서·핵심 문서 컨테이너·언어/토크나이저·규칙 매칭/파이프라인·경량 `thinc` 및 신경망 추론/가속·7계층 학습/평가/사전학습·`displacy` 시각화·순수 Rust `spacy` CLI까지 본체 전 계층을 단방향 안전 Rust 아키텍처로 완결했으며, 이어서 `sat-bridge` 아크(`sat-bridge-1`, `sat-bridge-2`)로 공통 위성 인프라와 독립 배포 위성 어댑터 2종(`spacy-udpipe`, `spacy-stanza`)을 구축했습니다.
+프로젝트는 spaCy 본체 6개 아크(총 16개 페이즈)에 걸쳐 기반 계층부터 텐서·핵심 문서 컨테이너·언어/토크나이저·규칙 매칭/파이프라인·경량 `thinc` 및 신경망 추론/가속·7계층 학습/평가/사전학습·`displacy` 시각화·순수 Rust `spacy` CLI까지 본체 전 계층을 단방향 안전 Rust 아키텍처로 완결했으며, 이어서 `sat-bridge` 아크(`sat-bridge-1`, `sat-bridge-2`)로 공통 위성 인프라와 위성 어댑터 2종(`spacy-udpipe`, `spacy-stanza`)을, `sat-layout` 아크(`sat-layout-1`)로 독립 배포 문서 레이아웃 전처리기(`spacy-layout`)를 구축했습니다.
 
 | 아크 | 페이즈 구성 | 핵심 크레이트 및 산출물 | 관련 원장 범위 | 상태 |
 |---|---|---|---|---|
@@ -468,7 +485,8 @@ flowchart TD
 | `rules` | `rules-1`, `rules-2` | `spacy-rules`, `Matcher`/`PhraseMatcher`/`DependencyMatcher`, `KnowledgeBase`/`InMemoryLookupKB`, 규칙 파이프 7종, `lookups`, `LANG_ALIASES`·`en` | `DQ-85`~`DQ-111` | 완료 |
 | `ml` | `ml-1`~`ml-4` | `spacy-tensor`(`msgpack_numpy`/`.npy`/`Ops`/`CpuOps`/`CudaOps`/`AppleOps`), `spacy-ml`(`thinc` 코어, `spacy.ml`, 상태 전이 엔진, 21종 내장 팩토리, `spacy::load`, `set_pipeline_ops`) | `DQ-112`~`DQ-174`, `O-3(닫힘)`, `O-4(닫힘)` | 완료 |
 | `training` | `training-1`~`training-4` | `spacy-training`(확장 트레이트 5종, `Alignment`/`Example`/`Corpus`/`Scorer`, `Schedule`/`Optimizer`, 21종 학습·동적 오라클, `init_nlp`/`train`/`ConsoleLogger`/`pretrain`), `spacy-displacy`, `spacy-cli` 16종, 5단계 `spacy::load` | `DQ-175`~`DQ-229` | 완료 |
-| `sat-bridge` | `sat-bridge-1`, `sat-bridge-2` | `DocTokenizer` 교체 경계, `spacy-alignments`, `xtask check-isolation` 6단계 CI, 독립 MIT 위성 `spacy-udpipe`(`udpipe-resf 1.0`) 및 `spacy-stanza`(`stanza-resf 1.0`), 2층 하류 연계 통합 검증 | `DQ-230`~`DQ-248` | 완료 |
+| `sat-bridge` | `sat-bridge-1`, `sat-bridge-2` | `DocTokenizer` 교체 경계, `spacy-alignments`, `xtask check-isolation` 6단계 CI, 독립 MIT 위성 `spacy-udpipe`(`udpipe-resf 1.0`) 및 `spacy-stanza`(`stanza-resf 1.0`), 2층 하류 연계 통합 검증 | `DQ-230`~`DQ-249` | 완료 |
+| `sat-layout` | `sat-layout-1` | 독립 MIT 위성 `spacy-layout`(`docling 2.100`, 기본 선언적 + 선택적 `pdf`), 순수 Rust 레이아웃·표 모델 6종, `Vocab` `ExtensionRegistry` 7종 및 `LayoutDocExt`/`LayoutSpanExt`, `SpacyLayout`·`pipe`·`DocBin` 왕복, 2층 통합 검증 | `DQ-250`~`DQ-259` | 완료 |
 
 ### 14-2. 이연 항목 전량 종결 현황 (`docs/decisions/deferred.json`)
 
@@ -481,18 +499,15 @@ flowchart TD
 | `O-3` | 외부 아레나 할당기(`bumpalo` 등) 도입 여부 재검토 | **닫힘** | `core-2`(`4.21M tok/s`, `DQ-56`)와 `ml-3` 상태 전이 릴리스 벤치마크(`ArcEager` `5.98M tok/s`·`BiluoPushDown` `5.88M tok/s`, 탐욕 `w=1` 할당 비중 `0.73%`, `DQ-145`) 실측이 기준치를 크게 상회함에 따라 외부 아레나 할당기 미도입으로 공식 종결했습니다. |
 | `O-4` | `srsly` `msgpack_numpy` 바이너리 확장 타입 지원 | **닫힘 (소비)** | `ml-1`에서 `spacy_tensor::msgpack_numpy`와 순수 Rust `.npy` 코덱(`DQ-115`, `DQ-116`)으로 소비하여 `Vectors`, `Doc`/`DocBin` 텐서, `InMemoryLookupKB` 엔티티 벡터, 및 Thinc 모델 가중치 직렬화를 완결했습니다. |
 
-### 14-3. 후속 위성 확장 진입 경계 (`sat-layout`, `sat-experimental`, `sat-transformers`, `sat-llm`)
+### 14-3. 후속 위성 확장 진입 경계 (`sat-experimental`, `sat-transformers`, `sat-llm`)
 
-`sat-bridge` 아크가 확립한 `DocTokenizer`, `crates/spacy-alignments`, 위성 공통 거버넌스(`DQ-236`), 그리고 `cargo xtask check-isolation`(`DQ-237`) 기반 위에서, 본체 10종의 순수 MIT 의존성 트리를 침범하지 않고 다음 후속 위성 아크와 다국어 규칙팩을 독립적으로 확장할 수 있습니다.
+`sat-bridge`와 `sat-layout` 아크가 확립한 `DocTokenizer`, `crates/spacy-alignments`, `Vocab` `ExtensionRegistry`·`SpanGroup` 기반 전처리기 패턴, 위성 공통 거버넌스(`DQ-236`), 그리고 `cargo xtask check-isolation`(`DQ-237`) 기반 위에서, 본체 10종의 순수 MIT 의존성 트리를 침범하지 않고 다음 후속 위성 아크와 다국어 규칙팩을 독립적으로 확장할 수 있습니다.
 
-1. **`sat-layout` (문서 레이아웃·구조화 문서 파싱 위성 `crates/spacy-layout`)**:
-   - 대상 범위: `docling` 기반의 PDF·문서 레이아웃 파서를 `crates/spacy-layout` 독립 MIT 위성 크레이트로 격리하고, 표·섹션·좌표 정보를 `Doc`/`Span`의 `Underscore` 확장과 `SpanGroup`으로 매핑합니다.
-   - 기확보 확장 경계: `spacy-core`의 `Underscore`/`SpanGroup`, `spacy-alignments`의 토큰 정렬, `crates/xtask`의 `check-isolation`(`docling` 블랙리스트 기등록) 격리 관문을 그대로 재사용합니다.
-2. **`sat-experimental` (실험 파이프라인 위성 `crates/spacy-experimental`)**:
+1. **`sat-experimental` (실험 파이프라인 위성 `crates/spacy-experimental`)**:
    - 대상 범위: 상호참조 해결(`coref`), 스팬 리졸버(`span_resolver`), 스팬 파인더(`span_finder`) 등 실험적 6~7계층 컴포넌트를 독립 위성 크레이트로 구축합니다.
    - 기확보 확장 경계: `spacy-ml`의 `TrainablePipe`·`RegistryHub`, `spacy-training`의 `TrainingDispatchRegistry`·`Scorer`, 그리고 `spacy-alignments`를 재사용합니다.
-3. **`sat-transformers` (트랜스포머 백본 위성 `crates/spacy-transformers`)**:
+2. **`sat-transformers` (트랜스포머 백본 위성 `crates/spacy-transformers`)**:
    - 대상 범위: 트랜스포머 인코더, 서브워드-토큰 정렬(`crates/spacy-alignments` 및 `Ragged`), 문서별 `TransformerData` 확장 저장(`Underscore`/`user_data`), 및 `TransformerListener`를 독립 위성 크레이트로 분리 구축합니다.
    - 기확보 확장 경계: `spacy_ml::pipeline::tok2vec::ListenerChannel`, `TrainablePipe`·`RegistryHub`, `TrainingDispatchRegistry`, `spacy::load_with_options`, 및 `check-isolation`(`candle-core`·`ort` 본체 유입 차단)을 그대로 재사용합니다.
-4. **`sat-llm` (구조화 LLM 파이프라인 위성 `crates/spacy-llm`) 및 다국어 규칙팩 확장**:
+3. **`sat-llm` (구조화 LLM 파이프라인 위성 `crates/spacy-llm`) 및 다국어 규칙팩 확장**:
    - 대상 범위: 선언적 프롬프트 태스크·캐시·외부 LLM 백엔드 어댑터를 `crates/spacy-llm` 독립 위성으로 격리하고, `spacy_rules::lang::LANG_ALIASES`에 정의된 73개 정규 언어 코드의 토크나이저 예외·불용어·표제어·구문 반복자를 `LanguageDefaults`/`LanguageRegistry` 주입 경로로 확장합니다.

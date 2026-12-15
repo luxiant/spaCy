@@ -1,0 +1,21 @@
+[package]
+name = "spacy-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Independent MIT document layout preprocessing satellite crate backed by docling for the Rust spaCy workspace."
+
+[features]
+default = []
+pdf = ["docling/pdf"]
+
+[dependencies]
+spacy-infra = { workspace = true }
+spacy-core = { workspace = true }
+spacy-language = { workspace = true }
+serde = { workspace = true }
+docling = { workspace = true }
+
+[dev-dependencies]
+spacy-rules = { workspace = true }
+spacy-displacy = { workspace = true }
