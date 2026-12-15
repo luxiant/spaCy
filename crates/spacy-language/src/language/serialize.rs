@@ -19,6 +19,7 @@ use super::meta::LanguageMeta;
 // DD:DQ-80 — Serialize Language deterministically with exclude filtering, restore vocab before tokenizer/components, and reject missing required entries.
 // DD:DQ-41 — Follow exclude-filtered key matching semantics (exact key or stem before '.').
 // DD:DQ-122 — Propagate meta.json vectors.name onto Vocab::vectors after disk/bytes restoration.
+// DD:DQ-233 — Skip tokenizer state serialization and restoration when DocTokenizer::is_serializable() is false.
 
 const SERIALIZATION_FORMAT: &str = "msgpack";
 
@@ -30,7 +31,9 @@ fn is_excluded(key: &str, exclude: &[&str]) -> bool {
 pub(crate) fn language_to_bytes(nlp: &Language, exclude: &[&str]) -> Result<Vec<u8>> {
     let mut getters: BTreeMap<&str, BytesGetter<'_>> = BTreeMap::new();
     getters.insert("vocab", Box::new(|| nlp.vocab.to_bytes(exclude)));
-    getters.insert("tokenizer", Box::new(|| nlp.tokenizer.to_bytes(&["vocab"])));
+    if nlp.tokenizer.is_serializable() {
+        getters.insert("tokenizer", Box::new(|| nlp.tokenizer.to_bytes(&["vocab"])));
+    }
     getters.insert(
         "meta.json",
         Box::new(|| Ok(json_dumps(&nlp.meta)?.into_bytes())),
@@ -108,7 +111,7 @@ pub(crate) fn language_from_bytes(
             .with_vectors_mut(|vecs| vecs.set_name(Some(meta_vec_name)))?;
     }
 
-    if !is_excluded("tokenizer", exclude) {
+    if nlp.tokenizer.is_serializable() && !is_excluded("tokenizer", exclude) {
         let payload = bundle
             .get("tokenizer")
             .ok_or_else(|| SpacyError::Serialization {
@@ -155,8 +158,8 @@ pub(crate) fn language_to_disk(
     if !is_excluded("config.cfg", exclude) {
         nlp.config.to_file(dir.join("config.cfg"))?;
     }
-    if !is_excluded("tokenizer", exclude) {
-        nlp.tokenizer.to_disk(dir.join("tokenizer"), &["vocab"])?;
+    if nlp.tokenizer.is_serializable() && !is_excluded("tokenizer", exclude) {
+        nlp.tokenizer.to_disk(&dir.join("tokenizer"), &["vocab"])?;
     }
     for entry in &nlp.components {
         if !entry.pipe.is_serializable() || is_excluded(&entry.name, exclude) {
@@ -220,7 +223,7 @@ pub(crate) fn language_from_disk(
             .with_vectors_mut(|vecs| vecs.set_name(Some(meta_vec_name)))?;
     }
 
-    if !is_excluded("tokenizer", exclude) {
+    if nlp.tokenizer.is_serializable() && !is_excluded("tokenizer", exclude) {
         let tok_path = dir.join("tokenizer");
         if !tok_path.exists() {
             return Err(SpacyError::domain(

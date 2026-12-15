@@ -38,9 +38,10 @@ pub use defaults::{
 };
 pub use lang::{LanguageRegistry, XxLanguage, builtin_language_spec};
 pub use language::{
-    AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, DEFAULT_MAX_LENGTH, ErrorHandler,
-    FromConfigOptions, Language, LanguageCallback, LanguageMeta, PipeIter, PipeOptions,
-    PipePosition, PipeTarget, PipeTuplesIter, TokenizerFactory, VectorsFactory, VectorsMetaInfo,
+    AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, DEFAULT_MAX_LENGTH,
+    DocTokenizerFactory, ErrorHandler, FromConfigOptions, Language, LanguageCallback, LanguageMeta,
+    PipeIter, PipeOptions, PipePosition, PipeTarget, PipeTuplesIter, TokenizerFactory,
+    VectorsFactory, VectorsMetaInfo,
 };
 pub use pipe_analysis::{
     AttrAnalysis, DOC_ATTRS, PipeAnalysisReport, PipeSummary, TOKEN_ATTRS, analyze_pipes,
@@ -48,7 +49,8 @@ pub use pipe_analysis::{
 };
 pub use pipeline::{FactoryContext, FactoryMeta, FactoryRegistry, FunctionPipe, Pipe};
 pub use tokenizer::{
-    DEFAULT_MAX_CACHE_SIZE, FindIterMatcher, SearchMatcher, SpecialCaseToken, Tokenizer,
+    DEFAULT_MAX_CACHE_SIZE, DocTokenizer, FindIterMatcher, SearchMatcher, SpecialCaseToken,
+    Tokenizer,
 };
 
 /// Options configuring [`blank_with_options`].

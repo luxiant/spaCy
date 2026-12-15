@@ -26,7 +26,13 @@
 // DD:DQ-200 — Re-export training-2 orchestration types, option structs, GoldState, TrainingDispatchRegistry, and free-function entry points through top-level spacy facade without spacy::prelude.
 // DD:DQ-214 — Re-export training-3 init_nlp, train, pretrain, summaries, and TrainingLogger/ConsoleLogger through top-level spacy facade without spacy::prelude.
 // DD:DQ-227 — Re-export spacy::displacy, core visualization symbols, and util::default_models_dir through the top-level spacy facade without spacy::prelude.
+// DD:DQ-235 — Re-export spacy_alignments as spacy::alignments while preserving spacy::training::alignment and spacy::Alignment backward compatibility.
+// DD:DQ-238 — Expose spacy::alignments, DocTokenizer, and DocTokenizerFactory through the top-level spacy facade without spacy::prelude.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
+pub mod alignments {
+    //! Pure safe Rust bidirectional token alignment surface re-exported from `spacy_alignments` (`DQ-235`, `DQ-238`).
+    pub use spacy_alignments::*;
+}
 pub mod displacy {
     //! Pure safe Rust displaCy visualization surface re-exported from `spacy_displacy` (`DQ-227`).
     pub use spacy_displacy::*;
@@ -55,12 +61,12 @@ pub use spacy_infra::registry::{FactoryFn, FactoryOutput, Registry, RegistryHub}
 pub use spacy_infra::serde::{zlib_compress, zlib_decompress};
 pub use spacy_infra::{config, error, hash, map, registry, serde};
 pub use spacy_language::{
-    AddPipeOptions, BeforeCreationCallback, BlankOptions, ErrorHandler, FactoryContext,
-    FactoryMeta, FactoryRegistry, FindIterMatcher, FromConfigOptions, FunctionPipe, Language,
-    LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry, LanguageSpec, Pipe,
-    PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher, SpecialCaseToken,
-    Tokenizer, TokenizerFactory, VectorsFactory, VectorsMetaInfo, XxLanguage, defaults, language,
-    pipe_analysis, tokenizer,
+    AddPipeOptions, BeforeCreationCallback, BlankOptions, DocTokenizer, DocTokenizerFactory,
+    ErrorHandler, FactoryContext, FactoryMeta, FactoryRegistry, FindIterMatcher, FromConfigOptions,
+    FunctionPipe, Language, LanguageCallback, LanguageDefaults, LanguageMeta, LanguageRegistry,
+    LanguageSpec, Pipe, PipeAnalysisReport, PipeOptions, PipePosition, PipeTarget, SearchMatcher,
+    SpecialCaseToken, Tokenizer, TokenizerFactory, VectorsFactory, VectorsMetaInfo, XxLanguage,
+    defaults, language, pipe_analysis, tokenizer,
 };
 pub use spacy_ml::models as ml;
 pub use spacy_ml::{
@@ -2301,5 +2307,118 @@ after_init = null
             util::default_models_dir(),
             training::util::default_models_dir()
         );
+    }
+
+    #[test]
+    fn facade_end_to_end_sat_bridge_1_alignments_and_doc_tokenizer() {
+        use std::any::Any;
+        use std::sync::Arc;
+
+        // 1. Verify spacy::alignments re-export and type identity with spacy::Alignment / spacy::training::alignment.
+        let (a2b, b2a) = alignments::get_alignments(&["a", "bc"], &["ab", "c"]);
+        assert_eq!(a2b, vec![vec![0], vec![0, 1]]);
+        assert_eq!(b2a, vec![vec![0, 1], vec![1]]);
+        let strict: Alignment =
+            alignments::Alignment::from_strings_strict(&["a", "b"], &["ab"]).unwrap();
+        let compat: training::alignment::Alignment = strict.clone();
+        assert_eq!(compat.x2y_at(0), &[0]);
+        assert_eq!(compat.y2x_at(0), &[0, 1]);
+        assert_eq!(
+            alignments::get_alignments_strict(&["foo"], &["bar"])
+                .unwrap_err()
+                .code(),
+            Some("E949")
+        );
+
+        // 2. Verify custom non-serializable DocTokenizer + DocTokenizerFactory via top-level facade & load_with_options.
+        struct FacadeMockTokenizer {
+            vocab: Arc<Vocab>,
+        }
+
+        impl DocTokenizer for FacadeMockTokenizer {
+            fn tokenize(&self, text: &str) -> Result<Doc> {
+                if text.is_empty() {
+                    return Ok(Doc::new(Arc::clone(&self.vocab)));
+                }
+                let words: Vec<&str> = text.split('-').filter(|s| !s.is_empty()).collect();
+                let spaces = vec![false; words.len()];
+                Doc::from_words(Arc::clone(&self.vocab), &words, Some(&spaces))
+            }
+
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            fn as_any_mut(&mut self) -> &mut dyn Any {
+                self
+            }
+        }
+
+        let mut hub = builtin_registry_hub().unwrap();
+        hub.register("tokenizers", "facade.hyphen.v1", |_| {
+            Ok(Box::new(DocTokenizerFactory::new(|_, vocab| {
+                Ok(Box::new(FacadeMockTokenizer { vocab }))
+            })))
+        })
+        .unwrap();
+
+        let cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "en"
+pipeline = ["sentencizer"]
+
+[nlp.tokenizer]
+@tokenizers = "facade.hyphen.v1"
+
+[components]
+
+[components.sentencizer]
+factory = "sentencizer"
+"#,
+        )
+        .unwrap();
+
+        let nlp = from_config_with_options(
+            &cfg,
+            FromConfigOptions {
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(nlp.default_tokenizer().is_none());
+        assert!(nlp.tokenizer_as::<FacadeMockTokenizer>().is_some());
+        assert!(!nlp.tokenizer().is_serializable());
+
+        let doc = nlp.call("rust-spacy-bridge").unwrap();
+        assert_eq!(doc.len(), 3);
+        let ex = Example::new(doc.clone(), doc).unwrap();
+        let tok_scores = nlp.tokenizer().score(std::slice::from_ref(&ex)).unwrap();
+        assert_eq!(
+            tok_scores.get("token_acc").and_then(ScoreValue::as_f64),
+            Some(1.0)
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("spacy_facade_sat_bridge_1_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        nlp.to_disk(&dir, &[]).unwrap();
+        assert!(!dir.join("tokenizer").exists());
+
+        let reloaded = load_with_options(
+            &dir,
+            LoadOptions {
+                registry_hub: Some(&hub),
+                ..LoadOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(reloaded.tokenizer_as::<FacadeMockTokenizer>().is_some());
+        assert_eq!(reloaded.call("one-two").unwrap().len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

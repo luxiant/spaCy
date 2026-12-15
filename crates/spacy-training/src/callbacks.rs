@@ -15,6 +15,7 @@ use spacy_ml::{LoadOptions, load_with_options};
 
 // DD:DQ-204 — Reuse LanguageCallback for @callbacks lifecycle hooks and implement spacy.copy_from_base_model.v1 with E872 tokenizer config check.
 // DD:DQ-205 — Provide BeforeUpdateCallback preserving the upstream (nlp, epoch, step) training step callback contract.
+// DD:DQ-233 — Respect DocTokenizer::is_serializable() when copying tokenizer state in spacy.copy_from_base_model.v1.
 
 type BeforeUpdateFn = Arc<dyn Fn(&mut Language, usize, usize) -> Result<()> + Send + Sync>;
 
@@ -92,8 +93,7 @@ pub fn create_copy_from_base_model(
                     ),
                 ));
             }
-            let tok_bytes = base_nlp.tokenizer().to_bytes(&["vocab"])?;
-            nlp.tokenizer_mut().from_bytes(&tok_bytes, &["vocab"])?;
+            copy_tokenizer_state(&base_nlp, &mut nlp)?;
             cached_base = Some((tok_path.clone(), base_nlp));
         }
 
@@ -113,6 +113,26 @@ pub fn create_copy_from_base_model(
 
         Ok(nlp)
     }))
+}
+
+fn copy_tokenizer_state(base_nlp: &Language, nlp: &mut Language) -> Result<()> {
+    match (
+        base_nlp.tokenizer().is_serializable(),
+        nlp.tokenizer().is_serializable(),
+    ) {
+        (true, true) => {
+            let tok_bytes = base_nlp.tokenizer().to_bytes(&["vocab"])?;
+            nlp.tokenizer_mut().from_bytes(&tok_bytes, &["vocab"])?;
+            Ok(())
+        }
+        (false, false) => Ok(()),
+        (base_serializable, current_serializable) => Err(SpacyError::Serialization {
+            format: "msgpack",
+            message: format!(
+                "cannot copy tokenizer state with mismatched serializable status (base is_serializable={base_serializable}, current is_serializable={current_serializable})"
+            ),
+        }),
+    }
 }
 
 /// Resolve a [`LanguageCallback`] from an `@callbacks` [`ConfigSection`] using `hub` (`DQ-204`).
@@ -229,7 +249,8 @@ mod tests {
 
         let dir = temp_dir("base_model");
         let mut base = blank("en").unwrap();
-        base.tokenizer_mut()
+        base.default_tokenizer_mut()
+            .unwrap()
             .add_special_case(
                 "rusty!",
                 vec![
@@ -289,6 +310,53 @@ mod tests {
         }
         let err = cb.call(mismatched).unwrap_err();
         assert_eq!(err.code(), Some("E872"));
+
+        // Mismatched serializable status fails with SpacyError::Serialization.
+        #[derive(Debug)]
+        struct NonSerTok {
+            vocab: Arc<spacy_core::vocab::Vocab>,
+        }
+        impl spacy_language::tokenizer::DocTokenizer for NonSerTok {
+            fn tokenize(&self, text: &str) -> Result<spacy_core::tokens::doc::Doc> {
+                if text.is_empty() {
+                    return Ok(spacy_core::tokens::doc::Doc::new(Arc::clone(&self.vocab)));
+                }
+                spacy_core::tokens::doc::Doc::from_words(
+                    Arc::clone(&self.vocab),
+                    &[text],
+                    Some(&[false]),
+                )
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+        }
+
+        let mut non_ser_target = blank("en").unwrap();
+        let tv = Arc::clone(non_ser_target.vocab());
+        non_ser_target.set_doc_tokenizer(Box::new(NonSerTok { vocab: tv }));
+        assert!(matches!(
+            cb.call(non_ser_target),
+            Err(SpacyError::Serialization { .. })
+        ));
+
+        // Direct copy_tokenizer_state: (false, false) skips cleanly, (false, true) errors.
+        let mut non_ser_base = blank("en").unwrap();
+        let bv = Arc::clone(non_ser_base.vocab());
+        non_ser_base.set_doc_tokenizer(Box::new(NonSerTok { vocab: bv }));
+        let mut non_ser_dst = blank("en").unwrap();
+        let dv = Arc::clone(non_ser_dst.vocab());
+        non_ser_dst.set_doc_tokenizer(Box::new(NonSerTok { vocab: dv }));
+        copy_tokenizer_state(&non_ser_base, &mut non_ser_dst).unwrap();
+
+        let mut ser_dst = blank("en").unwrap();
+        assert!(matches!(
+            copy_tokenizer_state(&non_ser_base, &mut ser_dst),
+            Err(SpacyError::Serialization { .. })
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -22,7 +22,7 @@ use crate::defaults::LanguageDefaults;
 use crate::diag::{emit_debug, emit_warning};
 use crate::pipe_analysis::{PipeAnalysisReport, analyze_pipes, validate_attrs};
 use crate::pipeline::{FactoryMeta, FactoryRegistry, Pipe};
-use crate::tokenizer::Tokenizer;
+use crate::tokenizer::{DocTokenizer, Tokenizer};
 
 pub use config::FromConfigOptions;
 pub use meta::{LanguageMeta, VectorsMetaInfo};
@@ -33,6 +33,8 @@ pub use pipe_iter::{PipeIter, PipeOptions, PipeTuplesIter};
 // DD:DQ-76 — Expose PipePosition/AddPipeOptions dynamic pipeline CRUD while keeping Layer 7 training methods out of Layer 4.
 // DD:DQ-79 — Synchronize Language.config and LanguageMeta automatically on every pipeline mutation and restore on scope exit.
 // DD:DQ-122 — Expose VectorsFactory wrapper for [nlp.vectors] registry resolution and live VectorsMetaInfo sync.
+// DD:DQ-231 — Store Language tokenizer as Box<dyn DocTokenizer> with polymorphic accessors, downcast helpers, and set_doc_tokenizer.
+// DD:DQ-232 — Expose DocTokenizerFactory alongside TokenizerFactory for polymorphic [nlp.tokenizer] resolution.
 
 /// Default maximum input character length (`1_000_000`) enforced by [`Language::make_doc`].
 pub const DEFAULT_MAX_LENGTH: usize = 1_000_000;
@@ -187,6 +189,44 @@ impl TokenizerFactory {
     }
 }
 
+/// Public newtype wrapper registered in `RegistryHub` under `"tokenizers"` for polymorphic
+/// `[nlp.tokenizer]` `@tokenizers` resolution (`DQ-232`).
+// Preserves the exact public tuple signature required by DQ-232.
+#[allow(clippy::type_complexity)]
+#[derive(Clone)]
+pub struct DocTokenizerFactory(
+    pub Arc<dyn Fn(&LanguageDefaults, Arc<Vocab>) -> Result<Box<dyn DocTokenizer>> + Send + Sync>,
+);
+
+impl fmt::Debug for DocTokenizerFactory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DocTokenizerFactory(<fn>)")
+    }
+}
+
+impl DocTokenizerFactory {
+    /// Wrap a polymorphic [`DocTokenizer`] constructor closure for `RegistryHub` registration.
+    #[must_use]
+    pub fn new<F>(func: F) -> Self
+    where
+        F: Fn(&LanguageDefaults, Arc<Vocab>) -> Result<Box<dyn DocTokenizer>>
+            + Send
+            + Sync
+            + 'static,
+    {
+        Self(Arc::new(func))
+    }
+
+    /// Invoke the wrapped polymorphic tokenizer constructor.
+    pub fn call(
+        &self,
+        defaults: &LanguageDefaults,
+        vocab: Arc<Vocab>,
+    ) -> Result<Box<dyn DocTokenizer>> {
+        (self.0)(defaults, vocab)
+    }
+}
+
 type VectorsFactoryFn = Arc<dyn Fn(&Arc<Vocab>) -> Result<Vectors> + Send + Sync>;
 
 /// Public newtype wrapper registered in `RegistryHub` under `"vectors"` for custom
@@ -305,7 +345,7 @@ impl Drop for SelectPipesGuard<'_> {
 pub struct Language {
     pub(crate) lang: String,
     pub(crate) vocab: Arc<Vocab>,
-    pub(crate) tokenizer: Tokenizer,
+    pub(crate) tokenizer: Box<dyn DocTokenizer>,
     pub(crate) components: Vec<PipeEntry>,
     pub(crate) disabled: BTreeSet<String>,
     pub(crate) config: Config,
@@ -359,7 +399,8 @@ impl Language {
         } else {
             vocab.lang().to_string()
         };
-        let tokenizer = defaults.create_tokenizer(Arc::clone(&vocab))?;
+        let tokenizer: Box<dyn DocTokenizer> =
+            Box::new(defaults.create_tokenizer(Arc::clone(&vocab))?);
         let meta = LanguageMeta::for_lang(&lang_code);
 
         let mut nlp = Self::from_parts(
@@ -378,7 +419,7 @@ impl Language {
     pub(crate) fn from_parts(
         lang: String,
         vocab: Arc<Vocab>,
-        tokenizer: Tokenizer,
+        tokenizer: Box<dyn DocTokenizer>,
         config: Config,
         meta: LanguageMeta,
         batch_size: usize,
@@ -436,10 +477,22 @@ impl Language {
         &self.vocab
     }
 
-    /// Return a shared reference to the [`Tokenizer`].
+    /// Return a shared reference to the active [`DocTokenizer`] (`DQ-231`).
     #[must_use]
-    pub const fn tokenizer(&self) -> &Tokenizer {
-        &self.tokenizer
+    pub fn tokenizer(&self) -> &dyn DocTokenizer {
+        self.tokenizer.as_ref()
+    }
+
+    /// Return a shared reference to the built-in [`Tokenizer`] if currently installed (`DQ-231`).
+    #[must_use]
+    pub fn default_tokenizer(&self) -> Option<&Tokenizer> {
+        self.tokenizer.as_any().downcast_ref::<Tokenizer>()
+    }
+
+    /// Downcast the active tokenizer to concrete type `&T` (`DQ-231`).
+    #[must_use]
+    pub fn tokenizer_as<T: 'static>(&self) -> Option<&T> {
+        self.tokenizer.as_any().downcast_ref::<T>()
     }
 
     /// Return a shared reference to the synchronized [`LanguageMeta`].
@@ -593,13 +646,28 @@ impl Language {
     // Mutable accessors (&mut self)
     // -------------------------------------------------------------------------
 
-    /// Return a mutable reference to the [`Tokenizer`].
-    pub fn tokenizer_mut(&mut self) -> &mut Tokenizer {
-        &mut self.tokenizer
+    /// Return a mutable reference to the active [`DocTokenizer`] (`DQ-231`).
+    pub fn tokenizer_mut(&mut self) -> &mut dyn DocTokenizer {
+        self.tokenizer.as_mut()
     }
 
-    /// Replace the [`Tokenizer`] on this pipeline.
+    /// Return a mutable reference to the built-in [`Tokenizer`] if currently installed (`DQ-231`).
+    pub fn default_tokenizer_mut(&mut self) -> Option<&mut Tokenizer> {
+        self.tokenizer.as_any_mut().downcast_mut::<Tokenizer>()
+    }
+
+    /// Downcast the active tokenizer to concrete mutable type `&mut T` (`DQ-231`).
+    pub fn tokenizer_mut_as<T: 'static>(&mut self) -> Option<&mut T> {
+        self.tokenizer.as_any_mut().downcast_mut::<T>()
+    }
+
+    /// Replace the active tokenizer with a concrete built-in [`Tokenizer`].
     pub fn set_tokenizer(&mut self, tokenizer: Tokenizer) {
+        self.tokenizer = Box::new(tokenizer);
+    }
+
+    /// Replace the active tokenizer with any [`DocTokenizer`] implementation (`DQ-231`).
+    pub fn set_doc_tokenizer(&mut self, tokenizer: Box<dyn DocTokenizer>) {
         self.tokenizer = tokenizer;
     }
 
@@ -1450,6 +1518,7 @@ mod tests {
         assert_send_sync::<LanguageMeta>();
         assert_send_sync::<ErrorHandler>();
         assert_send_sync::<TokenizerFactory>();
+        assert_send_sync::<DocTokenizerFactory>();
         assert_send_sync::<BeforeCreationCallback>();
         assert_send_sync::<LanguageCallback>();
     }
@@ -1850,7 +1919,7 @@ factory = "fn_mark"
 
         assert_eq!(nlp.batch_size(), 64);
         assert!(nlp.vocab().is_stop_word("customstop").unwrap());
-        assert!(!nlp.tokenizer().faster_heuristics());
+        assert!(!nlp.default_tokenizer().unwrap().faster_heuristics());
         assert_eq!(nlp.component_names(), vec!["scorer", "fn_mark"]);
         assert_eq!(nlp.pipe_names(), vec!["scorer"]);
         assert_eq!(nlp.disabled(), vec!["fn_mark"]);
@@ -2085,5 +2154,452 @@ component = "scorer"
         assert_eq!(sourced_doc.cats().get("TOPIC_A"), Some(&0.9));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Debug)]
+    struct NonSerializableMockTokenizer {
+        vocab: Arc<Vocab>,
+        delimiter: char,
+        batch_calls: Arc<AtomicUsize>,
+    }
+
+    impl DocTokenizer for NonSerializableMockTokenizer {
+        fn tokenize(&self, text: &str) -> Result<Doc> {
+            if text.is_empty() {
+                return Ok(Doc::new(Arc::clone(&self.vocab)));
+            }
+            let parts: Vec<&str> = text.split(self.delimiter).collect();
+            let mut words = Vec::with_capacity(parts.len() * 2);
+            let mut spaces = Vec::with_capacity(parts.len() * 2);
+            let delim_str = self.delimiter.to_string();
+            for (idx, part) in parts.iter().enumerate() {
+                if !part.is_empty() {
+                    words.push((*part).to_string());
+                    spaces.push(false);
+                }
+                if idx + 1 < parts.len() {
+                    if self.delimiter == ' ' {
+                        if let Some(last_space) = spaces.last_mut() {
+                            *last_space = true;
+                        } else {
+                            words.push(String::from(" "));
+                            spaces.push(false);
+                        }
+                    } else {
+                        words.push(delim_str.clone());
+                        spaces.push(false);
+                    }
+                }
+            }
+            let word_refs: Vec<&str> = words.iter().map(String::as_str).collect();
+            Doc::from_words(Arc::clone(&self.vocab), &word_refs, Some(&spaces))
+        }
+
+        fn tokenize_batch(&self, texts: &[&str]) -> Result<Vec<Doc>> {
+            self.batch_calls.fetch_add(1, Ordering::Relaxed);
+            let mut out = Vec::with_capacity(texts.len());
+            for &text in texts {
+                out.push(self.tokenize(text)?);
+            }
+            Ok(out)
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    #[derive(Debug)]
+    struct SerializableMockTokenizer {
+        vocab: Arc<Vocab>,
+        tag: String,
+    }
+
+    impl DocTokenizer for SerializableMockTokenizer {
+        fn tokenize(&self, text: &str) -> Result<Doc> {
+            let mut doc = if text.is_empty() {
+                Doc::new(Arc::clone(&self.vocab))
+            } else {
+                let words: Vec<&str> = text.split_whitespace().collect();
+                let spaces: Vec<bool> = (0..words.len()).map(|idx| idx + 1 < words.len()).collect();
+                Doc::from_words(Arc::clone(&self.vocab), &words, Some(&spaces))?
+            };
+            doc.cats_mut().insert(self.tag.clone(), 1.0);
+            Ok(doc)
+        }
+
+        fn is_serializable(&self) -> bool {
+            true
+        }
+
+        fn to_bytes(&self, exclude: &[&str]) -> Result<Vec<u8>> {
+            let mut getters: BTreeMap<&str, BytesGetter<'_>> = BTreeMap::new();
+            getters.insert("tag", Box::new(|| msgpack_dumps(&self.tag)));
+            to_bytes_map(&getters, exclude)
+        }
+
+        fn from_bytes(&mut self, data: &[u8], exclude: &[&str]) -> Result<()> {
+            let bundle: BTreeMap<String, Vec<u8>> = msgpack_loads(data)?;
+            if !exclude.contains(&"tag")
+                && let Some(raw) = bundle.get("tag")
+            {
+                self.tag = msgpack_loads(raw)?;
+            }
+            Ok(())
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    #[test]
+    fn doc_tokenizer_polymorphic_slot_factories_batch_pipe_and_serialization() {
+        let mut nlp = Language::new(&XxLanguage.defaults()).unwrap();
+        assert!(nlp.default_tokenizer().is_some());
+        assert!(nlp.default_tokenizer_mut().is_some());
+        assert!(nlp.tokenizer().is_serializable());
+
+        // Replace with non-serializable mock DocTokenizer.
+        let batch_calls = Arc::new(AtomicUsize::new(0));
+        let mock = NonSerializableMockTokenizer {
+            vocab: Arc::clone(nlp.vocab()),
+            delimiter: '|',
+            batch_calls: Arc::clone(&batch_calls),
+        };
+        nlp.set_doc_tokenizer(Box::new(mock));
+        assert!(nlp.default_tokenizer().is_none());
+        assert!(nlp.default_tokenizer_mut().is_none());
+        assert!(!nlp.tokenizer().is_serializable());
+        assert_eq!(
+            nlp.tokenizer_as::<NonSerializableMockTokenizer>()
+                .unwrap()
+                .delimiter,
+            '|'
+        );
+        nlp.tokenizer_mut_as::<NonSerializableMockTokenizer>()
+            .unwrap()
+            .delimiter = ':';
+        assert_eq!(
+            nlp.tokenizer_as::<NonSerializableMockTokenizer>()
+                .unwrap()
+                .delimiter,
+            ':'
+        );
+
+        // Non-serializable defaults return explicit errors without silent fallback.
+        assert!(matches!(
+            nlp.tokenizer().explain("a:b"),
+            Err(SpacyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            nlp.tokenizer().to_bytes(&[]),
+            Err(SpacyError::Serialization { .. })
+        ));
+        assert!(matches!(
+            nlp.tokenizer_mut().from_bytes(&[], &[]),
+            Err(SpacyError::Serialization { .. })
+        ));
+        let tmp_tok = temp_dir("non_ser_tok_file").join("tok");
+        assert!(matches!(
+            nlp.tokenizer().to_disk(&tmp_tok, &[]),
+            Err(SpacyError::Serialization { .. })
+        ));
+        assert!(matches!(
+            nlp.tokenizer_mut().from_disk(&tmp_tok, &[]),
+            Err(SpacyError::Serialization { .. })
+        ));
+
+        // make_doc / call / parallel pipe invoke tokenize_batch and preserve E088 order.
+        let single_doc = nlp.call("alpha:beta").unwrap();
+        assert_eq!(single_doc.text(), "alpha:beta");
+        assert_eq!(single_doc.len(), 3);
+
+        nlp.set_max_length(10);
+        let inputs = ["a:b", "0123456789X", "c:d", "e:f", "g:h"];
+        let pipe_res: Vec<Result<Doc>> = nlp
+            .pipe_with_options(
+                inputs,
+                PipeOptions::new().with_batch_size(2).with_n_process(2),
+            )
+            .collect();
+        assert_eq!(pipe_res.len(), 5);
+        assert_eq!(pipe_res[0].as_ref().unwrap().text(), "a:b");
+        assert_eq!(pipe_res[1].as_ref().unwrap_err().code(), Some("E088"));
+        assert_eq!(pipe_res[2].as_ref().unwrap().text(), "c:d");
+        assert_eq!(pipe_res[3].as_ref().unwrap().text(), "e:f");
+        assert_eq!(pipe_res[4].as_ref().unwrap().text(), "g:h");
+        assert!(batch_calls.load(Ordering::Relaxed) >= 3);
+
+        // RegistryHub DocTokenizerFactory + legacy TokenizerFactory + spacy.Tokenizer.v1 override.
+        let mut factories = FactoryRegistry::with_builtins();
+        register_tag_score_factory(&mut factories);
+        let mut hub = RegistryHub::new();
+        let hub_batch_calls = Arc::new(AtomicUsize::new(0));
+        let hub_batch_calls_clone = Arc::clone(&hub_batch_calls);
+        hub.register("tokenizers", "mock.non_serializable.v1", move |_| {
+            let counter = Arc::clone(&hub_batch_calls_clone);
+            Ok(Box::new(DocTokenizerFactory::new(move |_, vocab| {
+                Ok(Box::new(NonSerializableMockTokenizer {
+                    vocab,
+                    delimiter: '/',
+                    batch_calls: Arc::clone(&counter),
+                }))
+            })))
+        })
+        .unwrap();
+        hub.register("tokenizers", "mock.serializable.v1", |args| {
+            let tag = match args.get_value("tag") {
+                Some(ConfigValue::String(s)) => s.clone(),
+                _ => String::from("INIT_TAG"),
+            };
+            Ok(Box::new(DocTokenizerFactory::new(move |_, vocab| {
+                Ok(Box::new(SerializableMockTokenizer {
+                    vocab,
+                    tag: tag.clone(),
+                }))
+            })))
+        })
+        .unwrap();
+        hub.register("tokenizers", "mock.wrong_type.v1", |_| {
+            Ok(Box::new(String::from("not-a-factory")))
+        })
+        .unwrap();
+
+        // Non-serializable DocTokenizer disk & bytes roundtrip skips "tokenizer" while restoring vocab + pipes.
+        let non_ser_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["scorer"]
+
+[nlp.tokenizer]
+@tokenizers = "mock.non_serializable.v1"
+
+[components]
+
+[components.scorer]
+factory = "tag_score"
+label = "CUSTOM_NONSER"
+score = 0.85
+"#,
+        )
+        .unwrap();
+        let non_ser_nlp = Language::from_config_with_options(
+            &non_ser_cfg,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        non_ser_nlp.vocab().strings().add("persisted_sym").unwrap();
+
+        let non_ser_bytes = non_ser_nlp.to_bytes(&[]).unwrap();
+        let mut non_ser_target = Language::from_config_with_options(
+            &non_ser_cfg,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        non_ser_target.from_bytes(&non_ser_bytes, &[]).unwrap();
+        assert!(
+            non_ser_target
+                .vocab()
+                .strings()
+                .contains_id(spacy_core::strings::get_string_id("persisted_sym"))
+                .unwrap()
+        );
+
+        let non_ser_dir = temp_dir("non_ser_disk");
+        non_ser_nlp.to_disk(&non_ser_dir, &[]).unwrap();
+        assert!(non_ser_dir.join("meta.json").is_file());
+        assert!(non_ser_dir.join("config.cfg").is_file());
+        assert!(!non_ser_dir.join("tokenizer").exists());
+        assert!(non_ser_dir.join("vocab").is_dir());
+        assert!(non_ser_dir.join("scorer").is_file());
+
+        let loaded_non_ser = Language::load_from_disk(
+            &non_ser_dir,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(!loaded_non_ser.tokenizer().is_serializable());
+        assert!(
+            loaded_non_ser
+                .vocab()
+                .strings()
+                .contains_id(spacy_core::strings::get_string_id("persisted_sym"))
+                .unwrap()
+        );
+        let doc = loaded_non_ser.call("foo/bar").unwrap();
+        assert_eq!(doc.len(), 3);
+        assert_eq!(doc.cats().get("CUSTOM_NONSER"), Some(&0.85));
+        let _ = std::fs::remove_dir_all(&non_ser_dir);
+
+        // Serializable mock DocTokenizer persists and restores state via to_bytes/from_bytes & to_disk/load_from_disk.
+        let ser_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = []
+
+[nlp.tokenizer]
+@tokenizers = "mock.serializable.v1"
+tag = "DEFAULT_TAG"
+"#,
+        )
+        .unwrap();
+        let mut ser_nlp = Language::from_config_with_options(
+            &ser_cfg,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(ser_nlp.tokenizer().is_serializable());
+        ser_nlp
+            .tokenizer_mut_as::<SerializableMockTokenizer>()
+            .unwrap()
+            .tag = String::from("UPDATED_TAG");
+
+        let ser_bytes = ser_nlp.to_bytes(&[]).unwrap();
+        let mut ser_target = Language::from_config_with_options(
+            &ser_cfg,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        ser_target.from_bytes(&ser_bytes, &[]).unwrap();
+        assert_eq!(
+            ser_target
+                .tokenizer_as::<SerializableMockTokenizer>()
+                .unwrap()
+                .tag,
+            "UPDATED_TAG"
+        );
+
+        let ser_dir = temp_dir("ser_disk");
+        ser_nlp.to_disk(&ser_dir, &[]).unwrap();
+        assert!(ser_dir.join("tokenizer").is_file());
+        let loaded_ser = Language::load_from_disk(
+            &ser_dir,
+            FromConfigOptions {
+                factory_registry: Some(&factories),
+                registry_hub: Some(&hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            loaded_ser
+                .tokenizer_as::<SerializableMockTokenizer>()
+                .unwrap()
+                .tag,
+            "UPDATED_TAG"
+        );
+        let _ = std::fs::remove_dir_all(&ser_dir);
+
+        // Unregistered and wrong-type @tokenizers fail explicitly with SpacyError::Registry.
+        let unreg_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+
+[nlp.tokenizer]
+@tokenizers = "mock.does_not_exist.v1"
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            Language::from_config_with_options(
+                &unreg_cfg,
+                FromConfigOptions {
+                    registry_hub: Some(&hub),
+                    ..FromConfigOptions::default()
+                }
+            ),
+            Err(SpacyError::Registry(_))
+        ));
+
+        let wrong_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+
+[nlp.tokenizer]
+@tokenizers = "mock.wrong_type.v1"
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            Language::from_config_with_options(
+                &wrong_cfg,
+                FromConfigOptions {
+                    registry_hub: Some(&hub),
+                    ..FromConfigOptions::default()
+                }
+            ),
+            Err(SpacyError::Registry(_))
+        ));
+
+        // Hub override for "spacy.Tokenizer.v1" resolves DocTokenizerFactory consistently.
+        let mut override_hub = RegistryHub::new();
+        override_hub
+            .register("tokenizers", "spacy.Tokenizer.v1", |_| {
+                Ok(Box::new(DocTokenizerFactory::new(|_, vocab| {
+                    Ok(Box::new(SerializableMockTokenizer {
+                        vocab,
+                        tag: String::from("HUB_OVERRIDE"),
+                    }))
+                })))
+            })
+            .unwrap();
+        let default_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+
+[nlp.tokenizer]
+@tokenizers = "spacy.Tokenizer.v1"
+"#,
+        )
+        .unwrap();
+        let overridden_nlp = Language::from_config_with_options(
+            &default_cfg,
+            FromConfigOptions {
+                registry_hub: Some(&override_hub),
+                ..FromConfigOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            overridden_nlp
+                .tokenizer_as::<SerializableMockTokenizer>()
+                .unwrap()
+                .tag,
+            "HUB_OVERRIDE"
+        );
     }
 }

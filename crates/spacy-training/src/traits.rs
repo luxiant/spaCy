@@ -10,7 +10,7 @@ use spacy_infra::config::ConfigSection;
 use spacy_infra::error::Result;
 use spacy_language::language::Language;
 use spacy_language::pipeline::Pipe;
-use spacy_language::tokenizer::Tokenizer;
+use spacy_language::tokenizer::DocTokenizer;
 use spacy_ml::parser_internals::{StateClass, TransitionSystem};
 use spacy_ml::thinc::model::ThincValue;
 use spacy_rules::lookups::Lookups;
@@ -22,6 +22,7 @@ use crate::scorer::{ScoreMap, score_tokenization};
 
 // DD:DQ-176 — Define 5 Layer 7 extension traits and explicit TrainingDispatchRegistry using Pipe::as_any/as_any_mut without global singletons.
 // DD:DQ-181 — Return neutral Result<ScoreMap> from ScorablePipe, TokenizerScoringExt, and LanguageTrainingExt::evaluate.
+// DD:DQ-231 — Generalize TokenizerScoringExt and score_tokenizer over all DocTokenizer implementations.
 
 /// Layer 7 scoring extension trait for pipeline components (`DQ-176`, `DQ-181`).
 pub trait ScorablePipe: Send + Sync {
@@ -88,20 +89,23 @@ pub trait TransitionOracle: TransitionSystem {
     ) -> Result<f32>;
 }
 
-/// Layer 7 tokenization scoring extension trait for [`Tokenizer`] (`DQ-176`, `DQ-181`).
+/// Layer 7 tokenization scoring extension trait for any [`DocTokenizer`] (`DQ-176`, `DQ-181`, `DQ-231`).
 pub trait TokenizerScoringExt {
     /// Compute tokenization accuracy and character-span PRF over `examples`.
     fn score(&self, examples: &[Example]) -> Result<ScoreMap>;
 }
 
-impl TokenizerScoringExt for Tokenizer {
+impl<T: DocTokenizer + ?Sized> TokenizerScoringExt for T {
     fn score(&self, examples: &[Example]) -> Result<ScoreMap> {
         score_tokenizer(self, examples)
     }
 }
 
-/// Free-function entry point mirroring [`TokenizerScoringExt::score`].
-pub fn score_tokenizer(_tokenizer: &Tokenizer, examples: &[Example]) -> Result<ScoreMap> {
+/// Free-function entry point mirroring [`TokenizerScoringExt::score`] (`DQ-231`).
+pub fn score_tokenizer<T: DocTokenizer + ?Sized>(
+    _tokenizer: &T,
+    examples: &[Example],
+) -> Result<ScoreMap> {
     Ok(score_tokenization(examples))
 }
 
@@ -543,10 +547,21 @@ mod tests {
         let doc = nlp.make_doc("hello world").unwrap();
         let ex = Example::new(doc.clone(), doc).unwrap();
 
-        // TokenizerScoringExt works on Tokenizer directly.
+        // TokenizerScoringExt and score_tokenizer work on &dyn DocTokenizer and concrete Tokenizer.
         let tok_scores = nlp.tokenizer().score(std::slice::from_ref(&ex)).unwrap();
         assert_eq!(
             tok_scores.get("token_acc").and_then(ScoreValue::as_f64),
+            Some(1.0)
+        );
+        let free_dyn = score_tokenizer(nlp.tokenizer(), std::slice::from_ref(&ex)).unwrap();
+        assert_eq!(
+            free_dyn.get("token_acc").and_then(ScoreValue::as_f64),
+            Some(1.0)
+        );
+        let free_concrete =
+            score_tokenizer(nlp.default_tokenizer().unwrap(), std::slice::from_ref(&ex)).unwrap();
+        assert_eq!(
+            free_concrete.get("token_acc").and_then(ScoreValue::as_f64),
             Some(1.0)
         );
 

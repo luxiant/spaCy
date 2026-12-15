@@ -1,8 +1,10 @@
-//! Workspace automation tasks for ledger validation and unified CI execution.
+//! Workspace automation tasks for ledger validation, core dependency isolation checks,
+//! and unified CI execution.
 //!
 //! Supported commands:
 //! - `cargo xtask check-ledger`: validates `docs/decisions/` registers and `// DD:` markers.
-//! - `cargo xtask ci`: runs formatting, lints, tests, docs, and ledger checks sequentially.
+//! - `cargo xtask check-isolation`: verifies root `spacy` normal dependencies exclude satellite and CLI crates.
+//! - `cargo xtask ci`: runs formatting, lints, tests, docs, ledger, and isolation checks sequentially.
 
 #![deny(unsafe_code)]
 
@@ -16,6 +18,8 @@ use serde_json::Value;
 
 // DD:DQ-5 — Enforce minimal core field schema across all five decision ledger registers.
 // DD:DQ-6 — Implement ledger validation and unified CI runner in pure Rust xtask.
+// DD:DQ-236 — Enforce unidirectional satellite-to-core isolation boundary in workspace checks.
+// DD:DQ-237 — Add cargo xtask check-isolation using cargo tree and integrate it as Step 6/6 of cargo xtask ci.
 
 const EXPECTED_SCHEMA_VERSION: &str = "1.0";
 const ALLOWED_DECISION_STATUSES: &[&str] = &["active", "superseded", "deprecated"];
@@ -28,6 +32,29 @@ const REGISTERS: &[&str] = &[
     "glossary",
 ];
 const SCAN_ROOTS: &[&str] = &["src", "crates"];
+const ALLOWED_CORE_WORKSPACE_CRATES: &[&str] = &[
+    "spacy",
+    "spacy-infra",
+    "spacy-tensor",
+    "spacy-alignments",
+    "spacy-core",
+    "spacy-language",
+    "spacy-rules",
+    "spacy-ml",
+    "spacy-training",
+    "spacy-displacy",
+];
+const FORBIDDEN_EXTERNAL_CRATES: &[&str] = &[
+    "udpipe-resf",
+    "stanza-resf",
+    "docling",
+    "candle-core",
+    "ort",
+    "clap",
+    "ureq",
+    "tar",
+    "zip",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LedgerReport {
@@ -37,16 +64,28 @@ struct LedgerReport {
     matched_dd_ids: BTreeMap<String, usize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedTreePackages {
+    workspace_crates: BTreeSet<String>,
+    external_crates: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct IsolationReport {
+    workspace_crates: BTreeSet<String>,
+    external_crate_count: usize,
+}
+
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let Some(subcommand) = args.next() else {
-        eprintln!("Usage: cargo xtask <check-ledger|ci>");
+        eprintln!("Usage: cargo xtask <check-ledger|check-isolation|ci>");
         return ExitCode::FAILURE;
     };
 
     if let Some(extra) = args.next() {
         eprintln!("Unexpected extra argument: {extra}");
-        eprintln!("Usage: cargo xtask <check-ledger|ci>");
+        eprintln!("Usage: cargo xtask <check-ledger|check-isolation|ci>");
         return ExitCode::FAILURE;
     }
 
@@ -71,9 +110,20 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        "ci" => match run_ci(&workspace_root) {
+        "check-isolation" => match run_check_isolation(&workspace_root) {
             Ok(report) => {
-                print_ledger_report(&report);
+                print_isolation_report(&report);
+                ExitCode::SUCCESS
+            }
+            Err(errors) => {
+                for err in &errors {
+                    eprintln!("check-isolation error: {err}");
+                }
+                ExitCode::FAILURE
+            }
+        },
+        "ci" => match run_ci(&workspace_root) {
+            Ok(()) => {
                 println!("\nAll CI gates passed.");
                 ExitCode::SUCCESS
             }
@@ -84,7 +134,7 @@ fn main() -> ExitCode {
         },
         other => {
             eprintln!("Unknown subcommand: {other}");
-            eprintln!("Usage: cargo xtask <check-ledger|ci>");
+            eprintln!("Usage: cargo xtask <check-ledger|check-isolation|ci>");
             ExitCode::FAILURE
         }
     }
@@ -118,7 +168,18 @@ fn print_ledger_report(report: &LedgerReport) {
     }
 }
 
-fn run_ci(workspace_root: &Path) -> Result<LedgerReport, String> {
+fn print_isolation_report(report: &IsolationReport) {
+    println!("check-isolation: OK");
+    let ws_list: Vec<&str> = report.workspace_crates.iter().map(String::as_str).collect();
+    println!(
+        "  workspace crates ({}): {}",
+        ws_list.len(),
+        ws_list.join(", ")
+    );
+    println!("  external normal crates: {}", report.external_crate_count);
+}
+
+fn run_ci(workspace_root: &Path) -> Result<(), String> {
     let cargo_bin = env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
 
     run_command(
@@ -126,7 +187,7 @@ fn run_ci(workspace_root: &Path) -> Result<LedgerReport, String> {
         &cargo_bin,
         &["fmt", "--all", "--", "--check"],
         &[],
-        "Step 1/5: cargo fmt --all -- --check",
+        "Step 1/6: cargo fmt --all -- --check",
     )?;
     run_command(
         workspace_root,
@@ -140,25 +201,133 @@ fn run_ci(workspace_root: &Path) -> Result<LedgerReport, String> {
             "warnings",
         ],
         &[],
-        "Step 2/5: cargo clippy --workspace --all-targets -- -D warnings",
+        "Step 2/6: cargo clippy --workspace --all-targets -- -D warnings",
     )?;
     run_command(
         workspace_root,
         &cargo_bin,
         &["test", "--workspace"],
         &[],
-        "Step 3/5: cargo test --workspace",
+        "Step 3/6: cargo test --workspace",
     )?;
     run_command(
         workspace_root,
         &cargo_bin,
         &["doc", "--workspace", "--no-deps"],
         &[("RUSTDOCFLAGS", "-D warnings")],
-        "Step 4/5: RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps",
+        "Step 4/6: RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps",
     )?;
 
-    println!("\n=== Step 5/5: check-ledger ===");
-    run_check_ledger(workspace_root).map_err(|errors| errors.join("\n"))
+    println!("\n=== Step 5/6: check-ledger ===");
+    let ledger_report = run_check_ledger(workspace_root).map_err(|errors| errors.join("\n"))?;
+    print_ledger_report(&ledger_report);
+
+    println!("\n=== Step 6/6: check-isolation ===");
+    let isolation_report =
+        run_check_isolation(workspace_root).map_err(|errors| errors.join("\n"))?;
+    print_isolation_report(&isolation_report);
+    Ok(())
+}
+
+fn run_check_isolation(workspace_root: &Path) -> Result<IsolationReport, Vec<String>> {
+    let cargo_bin = env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
+    let output = Command::new(&cargo_bin)
+        .current_dir(workspace_root)
+        .args([
+            "tree", "-p", "spacy", "--prefix", "none", "--edges", "normal",
+        ])
+        .output()
+        .map_err(|err| vec![format!("failed to execute `cargo tree`: {err}")])?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(vec![format!(
+            "`cargo tree -p spacy --prefix none --edges normal` exited with status {}: {}",
+            output.status,
+            stderr.trim()
+        )]);
+    }
+
+    let stdout = String::from_utf8(output.stdout)
+        .map_err(|err| vec![format!("invalid UTF-8 in `cargo tree` output: {err}")])?;
+    let canonical_root =
+        fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
+    let parsed = parse_cargo_tree_packages(&stdout, &canonical_root.to_string_lossy());
+    validate_spacy_isolation(&parsed)
+}
+
+fn parse_cargo_tree_packages(stdout: &str, workspace_root: &str) -> ParsedTreePackages {
+    let normalized_root = workspace_root.replace('\\', "/");
+    let trimmed_root = normalized_root.trim_end_matches('/');
+    let ws_prefix = format!("({trimmed_root}");
+
+    let mut workspace_crates = BTreeSet::new();
+    let mut external_crates = BTreeSet::new();
+
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some(pkg_name) = line.split_whitespace().next() else {
+            continue;
+        };
+        let normalized_line = line.replace('\\', "/");
+        let is_workspace = normalized_line.find(&ws_prefix).is_some_and(|idx| {
+            let after = &normalized_line[idx + ws_prefix.len()..];
+            after.starts_with(')') || after.starts_with('/')
+        });
+        if is_workspace {
+            workspace_crates.insert(pkg_name.to_string());
+        } else {
+            external_crates.insert(pkg_name.to_string());
+        }
+    }
+
+    ParsedTreePackages {
+        workspace_crates,
+        external_crates,
+    }
+}
+
+fn validate_spacy_isolation(parsed: &ParsedTreePackages) -> Result<IsolationReport, Vec<String>> {
+    let mut errors = Vec::new();
+
+    if !parsed.workspace_crates.contains("spacy") {
+        errors.push(String::from(
+            "cargo tree output did not contain root workspace package `spacy`",
+        ));
+    }
+
+    for pkg in &parsed.workspace_crates {
+        if !ALLOWED_CORE_WORKSPACE_CRATES.contains(&pkg.as_str()) {
+            errors.push(format!(
+                "unapproved workspace crate `{pkg}` found in `spacy` normal dependency tree (allowed: {})",
+                ALLOWED_CORE_WORKSPACE_CRATES.join(", ")
+            ));
+        }
+    }
+
+    for pkg in parsed
+        .external_crates
+        .iter()
+        .chain(parsed.workspace_crates.iter())
+    {
+        if FORBIDDEN_EXTERNAL_CRATES.contains(&pkg.as_str()) {
+            errors.push(format!(
+                "forbidden isolated crate `{pkg}` found in `spacy` normal dependency tree"
+            ));
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(IsolationReport {
+            workspace_crates: parsed.workspace_crates.clone(),
+            external_crate_count: parsed.external_crates.len(),
+        })
+    } else {
+        Err(errors)
+    }
 }
 
 fn run_command(
@@ -472,16 +641,23 @@ fn is_valid_source(source: &str) -> bool {
     let Some(date) = rest.strip_suffix(')') else {
         return false;
     };
-    let Some((arc, num)) = phase.split_once('-') else {
+    let Some((arc, num)) = phase.rsplit_once('-') else {
         return false;
     };
-    if arc.is_empty() || !arc.bytes().all(|b| b.is_ascii_lowercase()) {
+    if !is_lowercase_kebab_arc(arc) {
         return false;
     }
     if !is_positive_int_no_leading_zero(num) {
         return false;
     }
     is_valid_iso_date(date)
+}
+
+fn is_lowercase_kebab_arc(arc: &str) -> bool {
+    !arc.is_empty()
+        && arc
+            .split('-')
+            .all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 fn is_valid_iso_date(date: &str) -> bool {
@@ -739,5 +915,85 @@ mod tests {
         let markers = extract_dd_markers("let msg = \"// DD:DQ-999\";\n// DD:DQ-1 — real marker\n");
         assert_eq!(markers.len(), 1);
         assert_eq!(markers[0], (2, Ok(String::from("DQ-1"))));
+    }
+
+    #[test]
+    fn validates_hyphenated_arc_sources_and_rejects_malformed() {
+        assert!(is_valid_source("infra-1 (2026-12-09)"));
+        assert!(is_valid_source("sat-bridge-1 (2026-12-15)"));
+        assert!(is_valid_source("sat-bridge-12 (2026-12-15)"));
+
+        assert!(!is_valid_source("sat--bridge-1 (2026-12-15)"));
+        assert!(!is_valid_source("-sat-1 (2026-12-15)"));
+        assert!(!is_valid_source("sat-0 (2026-12-15)"));
+        assert!(!is_valid_source("sat-01 (2026-12-15)"));
+        assert!(!is_valid_source("SAT-1 (2026-12-15)"));
+        assert!(!is_valid_source("sat--1 (2026-12-15)"));
+    }
+
+    #[test]
+    fn isolation_passes_for_approved_core_ten_crates() {
+        let tree_out = "\
+spacy v0.1.0 (/ws/spacy)
+spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
+spacy-tensor v0.1.0 (/ws/spacy/crates/spacy-tensor)
+spacy-alignments v0.1.0 (/ws/spacy/crates/spacy-alignments)
+spacy-core v0.1.0 (/ws/spacy/crates/spacy-core)
+spacy-language v0.1.0 (/ws/spacy/crates/spacy-language)
+spacy-rules v0.1.0 (/ws/spacy/crates/spacy-rules)
+spacy-ml v0.1.0 (/ws/spacy/crates/spacy-ml)
+spacy-training v0.1.0 (/ws/spacy/crates/spacy-training)
+spacy-displacy v0.1.0 (/ws/spacy/crates/spacy-displacy)
+serde v1.0.229
+serde_derive v1.0.229 (proc-macro)
+faer v0.24.4 (*)
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let report = validate_spacy_isolation(&parsed).unwrap();
+        assert_eq!(report.workspace_crates.len(), 10);
+        assert_eq!(report.external_crate_count, 3);
+    }
+
+    #[test]
+    fn isolation_rejects_unapproved_workspace_satellite_and_cli_crates() {
+        let tree_out = "\
+spacy v0.1.0 (/ws/spacy)
+spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
+spacy-udpipe v0.1.0 (/ws/spacy/crates/spacy-udpipe)
+spacy-stanza v0.1.0 (/ws/spacy/crates/spacy-stanza)
+spacy-cli v0.1.0 (/ws/spacy/crates/spacy-cli)
+xtask v0.1.0 (/ws/spacy/crates/xtask)
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let errs = validate_spacy_isolation(&parsed).unwrap_err();
+        assert!(errs.iter().any(|e| e.contains("spacy-udpipe")));
+        assert!(errs.iter().any(|e| e.contains("spacy-stanza")));
+        assert!(errs.iter().any(|e| e.contains("spacy-cli")));
+        assert!(errs.iter().any(|e| e.contains("xtask")));
+    }
+
+    #[test]
+    fn isolation_rejects_forbidden_external_crates() {
+        let tree_out = "\
+spacy v0.1.0 (/ws/spacy)
+spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
+udpipe-resf v0.1.0
+stanza-resf v0.1.0
+docling v0.1.0
+candle-core v0.9.0
+ort v2.0.0
+clap v4.6.10
+ureq v3.6.0
+tar v0.4.46
+zip v2.6.1
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let errs = validate_spacy_isolation(&parsed).unwrap_err();
+        for forbidden in FORBIDDEN_EXTERNAL_CRATES {
+            assert!(
+                errs.iter().any(|e| e.contains(forbidden)),
+                "expected error for forbidden crate `{forbidden}`, got: {errs:?}"
+            );
+        }
     }
 }

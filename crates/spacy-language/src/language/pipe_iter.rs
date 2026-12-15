@@ -75,7 +75,8 @@ fn resolve_worker_count(n_process: usize) -> usize {
     }
 }
 
-/// Process a single batch of texts through `make_doc` and all active pipeline components.
+/// Process a single batch of texts through `max_length` checks, `DocTokenizer::tokenize_batch`,
+/// and all active pipeline components while preserving per-item `E088` positions and input order.
 fn process_text_batch(
     nlp: &Language,
     texts: Vec<String>,
@@ -83,23 +84,60 @@ fn process_text_batch(
 ) -> Vec<Result<Doc>> {
     let total = texts.len();
     let mut results: Vec<Option<Result<Doc>>> = Vec::with_capacity(total);
-    let mut doc_indices: Vec<usize> = Vec::with_capacity(total);
-    let mut docs: Vec<Doc> = Vec::with_capacity(total);
+    let mut valid_indices: Vec<usize> = Vec::with_capacity(total);
+    let mut valid_refs: Vec<&str> = Vec::with_capacity(total);
 
-    for (idx, text) in texts.into_iter().enumerate() {
-        match nlp.make_doc(&text) {
-            Ok(doc) => {
-                doc_indices.push(idx);
-                docs.push(doc);
-                results.push(None);
-            }
-            Err(err) => {
-                results.push(Some(Err(err)));
-            }
+    for (idx, text) in texts.iter().enumerate() {
+        let char_len = text.chars().count();
+        if char_len > nlp.max_length {
+            results.push(Some(Err(SpacyError::domain(
+                "E088",
+                format!(
+                    "Text of length {char_len} exceeds maximum of {}. The limit is in number of characters.",
+                    nlp.max_length
+                ),
+            ))));
+        } else {
+            valid_indices.push(idx);
+            valid_refs.push(text.as_str());
+            results.push(None);
         }
     }
 
-    if !docs.is_empty() {
+    if !valid_refs.is_empty() {
+        let mut docs = match nlp.tokenizer.tokenize_batch(&valid_refs) {
+            Ok(docs) if docs.len() == valid_indices.len() => docs,
+            Ok(docs) => {
+                let err = SpacyError::Internal(format!(
+                    "DocTokenizer::tokenize_batch returned {} docs for {} input texts",
+                    docs.len(),
+                    valid_indices.len()
+                ));
+                let mut out: Vec<Result<Doc>> = Vec::with_capacity(results.len());
+                for slot in results {
+                    if let Some(res) = slot {
+                        out.push(res);
+                    } else {
+                        out.push(Err(err));
+                        break;
+                    }
+                }
+                return out;
+            }
+            Err(err) => {
+                let mut out: Vec<Result<Doc>> = Vec::with_capacity(results.len());
+                for slot in results {
+                    if let Some(res) = slot {
+                        out.push(res);
+                    } else {
+                        out.push(Err(err));
+                        break;
+                    }
+                }
+                return out;
+            }
+        };
+
         for entry in &nlp.components {
             if nlp.disabled.contains(&entry.name) || disable_refs.contains(&entry.name.as_str()) {
                 continue;
@@ -109,7 +147,7 @@ fn process_text_batch(
                     nlp.handle_pipe_error(&entry.name, entry.pipe.as_ref(), &docs, err)
             {
                 // Propagate the component failure for the offending batch while preserving
-                // any earlier make_doc errors in order.
+                // any earlier max_length errors in order.
                 let mut out: Vec<Result<Doc>> = Vec::with_capacity(results.len());
                 for slot in results {
                     if let Some(res) = slot {
@@ -123,7 +161,7 @@ fn process_text_batch(
             }
         }
 
-        for (idx, doc) in doc_indices.into_iter().zip(docs) {
+        for (idx, doc) in valid_indices.into_iter().zip(docs) {
             results[idx] = Some(Ok(doc));
         }
     }

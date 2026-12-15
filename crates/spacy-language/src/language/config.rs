@@ -15,17 +15,18 @@ use crate::defaults::LanguageDefaults;
 use crate::diag::emit_warning;
 use crate::lang::{LanguageRegistry, builtin_language_spec};
 use crate::pipeline::FactoryRegistry;
-use crate::tokenizer::Tokenizer;
+use crate::tokenizer::DocTokenizer;
 
 use super::meta::LanguageMeta;
 use super::{
-    AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, Language, LanguageCallback,
-    PipeEntry, PipePosition, TokenizerFactory, VectorsFactory,
+    AddPipeOptions, BeforeCreationCallback, DEFAULT_BATCH_SIZE, DocTokenizerFactory, Language,
+    LanguageCallback, PipeEntry, PipePosition, TokenizerFactory, VectorsFactory,
 };
 
 // DD:DQ-78 — Assemble Language from Config with language defaults merge, overrides, interpolation, callbacks, @tokenizers, and source copy.
 // DD:rej:reflection-fill-config — Replace runtime signature reflection auto_fill with LanguageDefaults and FactoryMeta::default_config merge.
 // DD:DQ-122 — Resolve [nlp.vectors] built-in spacy.Vectors.v1 and RegistryHub VectorsFactory configurations.
+// DD:DQ-232 — Resolve [nlp.tokenizer] via DocTokenizerFactory first and TokenizerFactory second without silent fallback.
 
 const DEFAULT_TOKENIZER_FACTORY: &str = "spacy.Tokenizer.v1";
 const DEFAULT_VECTORS_FACTORY: &str = "spacy.Vectors.v1";
@@ -601,9 +602,9 @@ fn resolve_nlp_tokenizer(
     defaults: &LanguageDefaults,
     vocab: &Arc<Vocab>,
     registry_hub: Option<&RegistryHub>,
-) -> Result<Tokenizer> {
+) -> Result<Box<dyn DocTokenizer>> {
     let Some(val) = nlp_sec.get("tokenizer") else {
-        return defaults.create_tokenizer(Arc::clone(vocab));
+        return Ok(Box::new(defaults.create_tokenizer(Arc::clone(vocab))?));
     };
     let ConfigValue::Section(tok_sec) = val else {
         return Err(SpacyError::Config(format!(
@@ -620,10 +621,9 @@ fn resolve_nlp_tokenizer(
         if let Some(hub) = registry_hub
             && hub.contains("tokenizers", DEFAULT_TOKENIZER_FACTORY)
         {
-            let factory = resolve_section_object::<TokenizerFactory>(tok_sec, hub, "tokenizer")?;
-            return factory.call(defaults, Arc::clone(vocab));
+            return resolve_tokenizer_factory_section(tok_sec, hub, defaults, vocab);
         }
-        return defaults.create_tokenizer(Arc::clone(vocab));
+        return Ok(Box::new(defaults.create_tokenizer(Arc::clone(vocab))?));
     }
 
     let Some(hub) = registry_hub else {
@@ -631,8 +631,30 @@ fn resolve_nlp_tokenizer(
             "cannot resolve @tokenizers = '{factory_name}' without a RegistryHub"
         )));
     };
-    let factory = resolve_section_object::<TokenizerFactory>(tok_sec, hub, "tokenizer")?;
-    factory.call(defaults, Arc::clone(vocab))
+    resolve_tokenizer_factory_section(tok_sec, hub, defaults, vocab)
+}
+
+fn resolve_tokenizer_factory_section(
+    tok_sec: &ConfigSection,
+    hub: &RegistryHub,
+    defaults: &LanguageDefaults,
+    vocab: &Arc<Vocab>,
+) -> Result<Box<dyn DocTokenizer>> {
+    let mut wrapper = Config::new();
+    wrapper
+        .root_mut()
+        .insert("tokenizer", ConfigValue::Section(tok_sec.clone()));
+    let resolved = wrapper.resolve(hub)?;
+
+    if let Ok(doc_factory) = resolved.get_object_as::<DocTokenizerFactory>("tokenizer") {
+        return doc_factory.call(defaults, Arc::clone(vocab));
+    }
+    if let Ok(tok_factory) = resolved.get_object_as::<TokenizerFactory>("tokenizer") {
+        return Ok(Box::new(tok_factory.call(defaults, Arc::clone(vocab))?));
+    }
+    Err(SpacyError::Registry(String::from(
+        "type mismatch for resolved object 'tokenizer': expected 'DocTokenizerFactory' or 'TokenizerFactory'",
+    )))
 }
 
 fn resolve_before_creation_callback(

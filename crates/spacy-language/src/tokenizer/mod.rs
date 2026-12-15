@@ -6,13 +6,16 @@ pub mod matcher;
 pub mod rules;
 mod serialize;
 
+use std::any::Any;
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use spacy_core::strings::get_string_id;
 use spacy_core::tokens::doc::Doc;
 use spacy_core::typedefs::HashId;
+use spacy_core::util::ensure_path;
 use spacy_core::vocab::Vocab;
 use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::map::PreshMap;
@@ -27,6 +30,110 @@ use rules::validate_special_case;
 // DD:DQ-67 — Implement lossless non-destructive segmentation, whitespace rules, and two-pass special-case matching.
 // DD:DQ-68 — Bypass cache in explain() while sharing Pass 1/Pass 2 rule evaluation with tokenize().
 // DD:DQ-69 — Expose exclude-filtered MessagePack to_bytes/from_bytes and single-file to_disk/from_disk.
+// DD:DQ-230 — Define object-safe DocTokenizer: Send + Sync trait with batching, explain error default, exclude serialization, and downcast.
+
+/// Object-safe tokenizer interface implemented by the built-in [`Tokenizer`] and
+/// custom or external-engine tokenizer adapters (`DQ-230`).
+///
+/// Inference methods borrow `&self` and require `Send + Sync` so pipelines can be shared
+/// across threads without top-level locks.
+pub trait DocTokenizer: Send + Sync {
+    /// Tokenize `text` into a [`Doc`].
+    fn tokenize(&self, text: &str) -> Result<Doc>;
+
+    /// Tokenize a batch of texts into [`Doc`] instances preserving input order.
+    ///
+    /// Defaults to invoking [`DocTokenizer::tokenize`] sequentially.
+    fn tokenize_batch(&self, texts: &[&str]) -> Result<Vec<Doc>> {
+        let mut docs = Vec::with_capacity(texts.len());
+        for &text in texts {
+            docs.push(self.tokenize(text)?);
+        }
+        Ok(docs)
+    }
+
+    /// Explain rule-based tokenization decisions for `text`.
+    ///
+    /// Returns [`SpacyError::InvalidInput`] by default so non-rule-based tokenizers
+    /// fail explicitly rather than silently returning an empty list.
+    fn explain(&self, _text: &str) -> Result<Vec<(String, String)>> {
+        Err(SpacyError::InvalidInput(String::from(
+            "this DocTokenizer implementation does not support rule-based explain()",
+        )))
+    }
+
+    /// Return `true` if this tokenizer supports binary and disk state serialization.
+    fn is_serializable(&self) -> bool {
+        false
+    }
+
+    /// Serialize tokenizer state into an `exclude`-filtered byte payload.
+    ///
+    /// Returns [`SpacyError::Serialization`] by default for non-serializable tokenizers.
+    fn to_bytes(&self, _exclude: &[&str]) -> Result<Vec<u8>> {
+        Err(SpacyError::Serialization {
+            format: "msgpack",
+            message: String::from("this DocTokenizer implementation is not serializable"),
+        })
+    }
+
+    /// Restore tokenizer state from bytes produced by [`DocTokenizer::to_bytes`].
+    ///
+    /// Returns [`SpacyError::Serialization`] by default for non-serializable tokenizers.
+    // Preserves spaCy's in-place deserialization API convention (F-1, DQ-230).
+    #[allow(clippy::wrong_self_convention)]
+    fn from_bytes(&mut self, _data: &[u8], _exclude: &[&str]) -> Result<()> {
+        Err(SpacyError::Serialization {
+            format: "msgpack",
+            message: String::from("this DocTokenizer implementation is not serializable"),
+        })
+    }
+
+    /// Persist tokenizer state to a single file at `path`.
+    ///
+    /// Returns [`SpacyError::Serialization`] when [`DocTokenizer::is_serializable`] is `false`.
+    fn to_disk(&self, path: &Path, exclude: &[&str]) -> Result<()> {
+        if !self.is_serializable() {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: String::from("this DocTokenizer implementation is not serializable"),
+            });
+        }
+        let dest = ensure_path(path);
+        if let Some(parent) = dest.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        let bytes = self.to_bytes(exclude)?;
+        fs::write(&dest, bytes)?;
+        Ok(())
+    }
+
+    /// Load tokenizer state from a single file at `path`.
+    ///
+    /// Returns [`SpacyError::Serialization`] when [`DocTokenizer::is_serializable`] is `false`.
+    // Preserves spaCy's in-place deserialization API convention (F-1, DQ-230).
+    #[allow(clippy::wrong_self_convention)]
+    fn from_disk(&mut self, path: &Path, exclude: &[&str]) -> Result<()> {
+        if !self.is_serializable() {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: String::from("this DocTokenizer implementation is not serializable"),
+            });
+        }
+        let src = ensure_path(path);
+        let bytes = fs::read(&src)?;
+        self.from_bytes(&bytes, exclude)
+    }
+
+    /// Return this tokenizer as `&dyn Any` for type-safe downcasting.
+    fn as_any(&self) -> &dyn Any;
+
+    /// Return this tokenizer as `&mut dyn Any` for mutable type-safe downcasting.
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
 
 /// Default maximum number of cached chunks in [`Tokenizer`], matching Python spaCy's `max_cache_size = 10000`.
 pub const DEFAULT_MAX_CACHE_SIZE: usize = 10_000;
@@ -1377,6 +1484,44 @@ fn span_reconstructed_text(slice: &[PendingToken]) -> String {
         }
     }
     out
+}
+
+impl DocTokenizer for Tokenizer {
+    fn tokenize(&self, text: &str) -> Result<Doc> {
+        Self::tokenize(self, text)
+    }
+
+    fn explain(&self, text: &str) -> Result<Vec<(String, String)>> {
+        Self::explain(self, text)
+    }
+
+    fn is_serializable(&self) -> bool {
+        true
+    }
+
+    fn to_bytes(&self, exclude: &[&str]) -> Result<Vec<u8>> {
+        Self::to_bytes(self, exclude)
+    }
+
+    fn from_bytes(&mut self, data: &[u8], exclude: &[&str]) -> Result<()> {
+        Self::from_bytes(self, data, exclude)
+    }
+
+    fn to_disk(&self, path: &Path, exclude: &[&str]) -> Result<()> {
+        Self::to_disk(self, path, exclude)
+    }
+
+    fn from_disk(&mut self, path: &Path, exclude: &[&str]) -> Result<()> {
+        Self::from_disk(self, path, exclude)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
 }
 
 #[cfg(test)]

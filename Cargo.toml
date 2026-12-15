@@ -4,6 +4,7 @@ members = [
     ".",
     "crates/spacy-infra",
     "crates/spacy-tensor",
+    "crates/spacy-alignments",
     "crates/spacy-core",
     "crates/spacy-language",
     "crates/spacy-rules",
@@ -36,6 +37,7 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "2.6", default-features = false, features = ["deflate-flate2", "flate2"] }
 spacy-infra = { path = "crates/spacy-infra" }
 spacy-tensor = { path = "crates/spacy-tensor" }
+spacy-alignments = { path = "crates/spacy-alignments" }
 spacy-core = { path = "crates/spacy-core" }
 spacy-language = { path = "crates/spacy-language" }
 spacy-rules = { path = "crates/spacy-rules" }
@@ -57,6 +59,7 @@ apple-accelerate = ["spacy-tensor/apple-accelerate", "spacy-ml/apple-accelerate"
 [dependencies]
 spacy-infra = { workspace = true }
 spacy-tensor = { workspace = true }
+spacy-alignments = { workspace = true }
 spacy-core = { workspace = true }
 spacy-language = { workspace = true }
 spacy-rules = { workspace = true }
