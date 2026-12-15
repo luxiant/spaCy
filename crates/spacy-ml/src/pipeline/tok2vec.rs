@@ -469,6 +469,21 @@ fn pipe_model_ref(pipe: &dyn Pipe) -> Option<&Model> {
 /// `EntityRecognizer`, `EntityLinker`), including currently disabled components. Returns `0`
 /// without error for rule-only pipelines.
 pub fn set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize {
+    set_pipeline_ops_with(nlp, ops, |_, _| false)
+}
+
+/// Replace the [`Ops`] backend on every built-in [`TrainablePipe`] inside `nlp` as well as any
+/// external component handled by `extra_set_ops`, returning the number of updated components
+/// (`DQ-171`, `DQ-263`).
+pub fn set_pipeline_ops_with<F>(
+    nlp: &mut Language,
+    ops: Arc<dyn Ops>,
+    mut extra_set_ops: F,
+) -> usize
+where
+    F: FnMut(&mut dyn Pipe, Arc<dyn Ops>) -> bool,
+{
+    // DD:DQ-263 — Provide additive set_pipeline_ops_with hook for external satellite TrainablePipe components.
     let comp_names: Vec<String> = nlp
         .component_names()
         .into_iter()
@@ -510,6 +525,8 @@ pub fn set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize {
         } else if let Some(p) = any.downcast_mut::<EntityLinker>() {
             p.set_ops(Arc::clone(&ops));
             updated += 1;
+        } else if extra_set_ops(pipe, Arc::clone(&ops)) {
+            updated += 1;
         }
     }
     updated
@@ -523,6 +540,17 @@ pub fn set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize {
 /// - Matches explicit `upstream_name` to the named `Tok2Vec` component.
 /// - Returns [`SpacyError::Domain`] (`E954`) if a listener references a missing or non-`Tok2Vec` upstream.
 pub fn connect_tok2vec_listeners(nlp: &mut Language) -> Result<()> {
+    connect_tok2vec_listeners_with(nlp, |_| None)
+}
+
+/// Connect all downstream `Tok2VecListener` channels inside `nlp` — including listeners owned by
+/// external components resolved via `extra_model_ref` — to their matching upstream `Tok2Vec`
+/// component(s) (`DQ-134`, `DQ-263`).
+pub fn connect_tok2vec_listeners_with<F>(nlp: &mut Language, mut extra_model_ref: F) -> Result<()>
+where
+    F: for<'p> FnMut(&'p dyn Pipe) -> Option<&'p Model>,
+{
+    // DD:DQ-263 — Provide additive connect_tok2vec_listeners_with hook for external satellite TrainablePipe components.
     let pipe_names: Vec<String> = nlp.pipe_names().into_iter().map(str::to_string).collect();
 
     // Record upstream Tok2Vec component names & positions, plus downstream listeners.
@@ -534,7 +562,7 @@ pub fn connect_tok2vec_listeners(nlp: &mut Language) -> Result<()> {
         if pipe.as_any().downcast_ref::<Tok2Vec>().is_some() {
             tok2vec_positions.push((idx, comp_name.clone()));
         }
-        if let Some(model) = pipe_model_ref(pipe) {
+        if let Some(model) = pipe_model_ref(pipe).or_else(|| extra_model_ref(pipe)) {
             for (upstream_name, channel) in find_listeners(model) {
                 listener_bindings.push((idx, comp_name.clone(), upstream_name, channel));
             }

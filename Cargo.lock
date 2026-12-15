@@ -3444,6 +3444,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacy-experimental"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "spacy-core",
+ "spacy-infra",
+ "spacy-language",
+ "spacy-ml",
+ "spacy-rules",
+ "spacy-tensor",
+ "spacy-training",
+ "tracing",
+]
+
+[[package]]
 name = "spacy-infra"
 version = "0.1.0"
 dependencies = [

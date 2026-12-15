@@ -9,7 +9,7 @@ use spacy_infra::config::ConfigValue;
 use spacy_infra::error::{Result, SpacyError};
 use spacy_language::language::Language;
 use spacy_language::pipeline::Pipe;
-use spacy_ml::pipeline::{Tok2Vec, connect_tok2vec_listeners};
+use spacy_ml::pipeline::{Tok2Vec, connect_tok2vec_listeners_with};
 
 use crate::components::{
     Tok2VecBatchHandle, begin_tok2vec_batch, derive_step_seed, finish_tok2vec_batch,
@@ -129,7 +129,9 @@ impl LanguageTrainingExt for Language {
         examples: &[Example],
         options: InitializeOptions<'_>,
     ) -> Result<Optimizer> {
-        connect_tok2vec_listeners(self)?;
+        connect_tok2vec_listeners_with(self, |pipe| {
+            options.dispatch.and_then(|reg| reg.model_ref(pipe))
+        })?;
 
         let active_names: Vec<String> = self.pipe_names().into_iter().map(str::to_string).collect();
         let mut work_examples: Vec<Example> = examples.to_vec();
@@ -176,11 +178,15 @@ impl LanguageTrainingExt for Language {
                 let sample_count = work_examples.len().min(10);
                 let pipe = self.get_pipe(name)?;
                 annotate_examples_with_pipe(pipe, &mut work_examples[..sample_count])?;
-                connect_tok2vec_listeners(self)?;
+                connect_tok2vec_listeners_with(self, |pipe| {
+                    options.dispatch.and_then(|reg| reg.model_ref(pipe))
+                })?;
             }
         }
 
-        connect_tok2vec_listeners(self)?;
+        connect_tok2vec_listeners_with(self, |pipe| {
+            options.dispatch.and_then(|reg| reg.model_ref(pipe))
+        })?;
         match options.sgd {
             Some(opt) => Ok(opt),
             None => self.create_optimizer(),
@@ -197,7 +203,7 @@ impl LanguageTrainingExt for Language {
         seed: u64,
         dispatch: Option<&TrainingDispatchRegistry>,
     ) -> Result<Optimizer> {
-        connect_tok2vec_listeners(self)?;
+        connect_tok2vec_listeners_with(self, |pipe| dispatch.and_then(|reg| reg.model_ref(pipe)))?;
         let active_names: Vec<String> = self.pipe_names().into_iter().map(str::to_string).collect();
         for name in &active_names {
             let pipe = self.get_pipe_mut(name)?;

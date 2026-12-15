@@ -536,6 +536,12 @@ pub trait TrainablePipe: Pipe {
     /// Replace the component's [`Ops`] backend in place (`DQ-156`).
     fn set_ops(&mut self, ops: Arc<dyn Ops>);
 
+    /// Clone the component's [`Arc<dyn Ops>`] handle when available (`DQ-263`).
+    fn ops_arc(&self) -> Option<Arc<dyn Ops>> {
+        // DD:DQ-263 — Expose optional Arc<dyn Ops> cloning on TrainablePipe for external satellite EMA/training hooks.
+        None
+    }
+
     /// Register a new label, returning `1` if newly added or `0` if already present (`E187` on invalid label).
     fn add_label(&mut self, label: &str) -> Result<usize>;
 

@@ -1,0 +1,22 @@
+[package]
+name = "spacy-experimental"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Independent MIT satellite crate porting spaCy experimental components (character tokenizers, SpanFinder, structural span suggesters, and Biaffine dependency parser) to pure safe Rust"
+
+[features]
+default = []
+cuda = ["spacy-training/cuda"]
+apple-accelerate = ["spacy-training/apple-accelerate"]
+
+[dependencies]
+spacy-infra = { workspace = true }
+spacy-tensor = { workspace = true }
+spacy-core = { workspace = true }
+spacy-language = { workspace = true }
+spacy-rules = { workspace = true }
+spacy-ml = { workspace = true }
+spacy-training = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }

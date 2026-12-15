@@ -9,6 +9,7 @@ use spacy_core::tokens::underscore::ExtValue;
 use spacy_core::vocab::Vocab;
 use spacy_infra::config::{ConfigSection, ConfigValue};
 use spacy_infra::error::{Result, SpacyError};
+use spacy_infra::registry::RegistryHub;
 use spacy_language::pipeline::{FactoryContext, FactoryMeta, FactoryRegistry, Pipe};
 use spacy_tensor::{Floats2d, Ops, Ragged};
 
@@ -177,6 +178,15 @@ impl SpanCategorizer {
         &self.suggester
     }
 
+    /// Re-resolve `cfg["suggester"]` using an explicit [`RegistryHub`] (`DQ-263`, `DQ-267`).
+    pub fn sync_suggester_with_hub(&mut self, hub: &RegistryHub) -> Result<()> {
+        // DD:DQ-263 — Allow SpanCategorizer to resolve external @misc suggesters using a caller-supplied RegistryHub.
+        if let Some(ConfigValue::Section(sug_sec)) = self.core.cfg().get("suggester") {
+            self.suggester = resolve_suggester_from_section(sug_sec, hub)?;
+        }
+        Ok(())
+    }
+
     /// Return the expected output class count (`labels.len() + 1` in single-label mode, else `labels.len()`) (`DQ-190`).
     #[must_use]
     pub fn expected_n_o(&self) -> usize {
@@ -337,8 +347,14 @@ impl SpanCategorizer {
         self.singlelabel = cfg_opt_bool(&cfg, "singlelabel", self.singlelabel)?;
         self.negative_weight = cfg_opt_f32(&cfg, "negative_weight", self.negative_weight)?;
         if let Some(ConfigValue::Section(sug_sec)) = cfg.get("suggester") {
-            let hub = builtin_registry_hub()?;
-            self.suggester = resolve_suggester_from_section(sug_sec, &hub)?;
+            let matches_registered = matches!(
+                &self.suggester,
+                SpanSuggester::Registered { config, .. } if config == sug_sec
+            );
+            if !matches_registered {
+                let hub = builtin_registry_hub()?;
+                self.suggester = resolve_suggester_from_section(sug_sec, &hub)?;
+            }
         }
         Ok(())
     }

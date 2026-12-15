@@ -12,8 +12,10 @@ use spacy_language::language::Language;
 use spacy_language::pipeline::Pipe;
 use spacy_language::tokenizer::DocTokenizer;
 use spacy_ml::parser_internals::{StateClass, TransitionSystem};
-use spacy_ml::thinc::model::ThincValue;
+use spacy_ml::pipeline::TrainablePipe;
+use spacy_ml::thinc::model::{Model, ThincValue};
 use spacy_rules::lookups::Lookups;
+use spacy_tensor::{CpuOps, Ops};
 
 use crate::example::Example;
 use crate::optimizer::Optimizer;
@@ -276,6 +278,11 @@ type RehearseDispatchFn = Arc<
         + Sync,
 >;
 type FinishDispatchFn = Arc<dyn Fn(&mut dyn Pipe, &mut Optimizer) -> Result<()> + Send + Sync>;
+type ModelRefDispatchFn = Arc<dyn for<'p> Fn(&'p dyn Pipe) -> Option<&'p Model> + Send + Sync>;
+type ModelAndOpsMutDispatchFn =
+    Arc<dyn for<'p> Fn(&'p mut dyn Pipe) -> Option<(&'p mut Model, Arc<dyn Ops>)> + Send + Sync>;
+type SetOpsDispatchFn = Arc<dyn Fn(&mut dyn Pipe, Arc<dyn Ops>) -> bool + Send + Sync>;
+type AddLabelDispatchFn = Arc<dyn Fn(&mut dyn Pipe, &str) -> Result<usize> + Send + Sync>;
 
 struct TrainableHandlers {
     init: InitDispatchFn,
@@ -285,6 +292,13 @@ struct TrainableHandlers {
     finish_update: FinishDispatchFn,
 }
 
+struct TrainablePipeHooks {
+    model_ref: ModelRefDispatchFn,
+    model_and_ops_mut: ModelAndOpsMutDispatchFn,
+    set_ops: SetOpsDispatchFn,
+    add_label: AddLabelDispatchFn,
+}
+
 /// Explicit, `Send + Sync`, global-singleton-free dispatch registry connecting type-erased
 /// `Box<dyn Pipe>` components inside [`Language`] to Layer 7 [`ScorablePipe`] and
 /// [`TrainableComponent`] implementations via `Pipe::as_any` / `Pipe::as_any_mut` (`DQ-176`).
@@ -292,6 +306,7 @@ struct TrainableHandlers {
 pub struct TrainingDispatchRegistry {
     scorers: BTreeMap<TypeId, ScoreDispatchFn>,
     trainables: BTreeMap<TypeId, TrainableHandlers>,
+    pipe_hooks: BTreeMap<TypeId, TrainablePipeHooks>,
 }
 
 impl fmt::Debug for TrainingDispatchRegistry {
@@ -299,6 +314,7 @@ impl fmt::Debug for TrainingDispatchRegistry {
         f.debug_struct("TrainingDispatchRegistry")
             .field("n_scorers", &self.scorers.len())
             .field("n_trainables", &self.trainables.len())
+            .field("n_pipe_hooks", &self.pipe_hooks.len())
             .finish()
     }
 }
@@ -362,6 +378,89 @@ impl TrainingDispatchRegistry {
                 }),
             },
         );
+    }
+
+    /// Register a [`TrainablePipe`] concrete type implementing [`TrainableComponent`] (`DQ-263`).
+    ///
+    /// In addition to [`Self::register_trainable`], registers model inspection, `Ops` injection,
+    /// EMA mutable model access, and label registration hooks so external satellite components
+    /// participate in `connect_tok2vec_listeners_with`, `set_pipeline_ops_with`,
+    /// `with_pipeline_averages_with_dispatch`, `init_tok2vec`, and `init_labels`.
+    pub fn register_trainable_pipe<T: TrainablePipe + TrainableComponent + 'static>(&mut self) {
+        // DD:DQ-263 — Register external TrainablePipe model, Ops, EMA, and add_label hooks on TrainingDispatchRegistry.
+        self.register_trainable::<T>();
+        self.pipe_hooks.insert(
+            TypeId::of::<T>(),
+            TrainablePipeHooks {
+                model_ref: Arc::new(|pipe| {
+                    pipe.as_any().downcast_ref::<T>().map(TrainablePipe::model)
+                }),
+                model_and_ops_mut: Arc::new(|pipe| {
+                    let concrete = pipe.as_any_mut().downcast_mut::<T>()?;
+                    let ops: Arc<dyn Ops> = concrete
+                        .ops_arc()
+                        .unwrap_or_else(|| Arc::new(CpuOps::new()));
+                    Some((concrete.model_mut(), ops))
+                }),
+                set_ops: Arc::new(|pipe, ops| {
+                    if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                        concrete.set_ops(ops);
+                        true
+                    } else {
+                        false
+                    }
+                }),
+                add_label: Arc::new(|pipe, label| {
+                    if let Some(concrete) = pipe.as_any_mut().downcast_mut::<T>() {
+                        concrete.add_label(label)
+                    } else {
+                        Ok(0)
+                    }
+                }),
+            },
+        );
+    }
+
+    /// Return `true` if `pipe`'s runtime concrete type has registered [`TrainablePipe`] hooks (`DQ-263`).
+    #[must_use]
+    pub fn has_pipe_hooks(&self, pipe: &dyn Pipe) -> bool {
+        self.pipe_hooks.contains_key(&pipe.as_any().type_id())
+    }
+
+    /// Borrow the underlying [`Model`] of a registered external [`TrainablePipe`] (`DQ-263`).
+    #[must_use]
+    pub fn model_ref<'p>(&self, pipe: &'p dyn Pipe) -> Option<&'p Model> {
+        let hooks = self.pipe_hooks.get(&pipe.as_any().type_id())?;
+        (hooks.model_ref)(pipe)
+    }
+
+    /// Mutably borrow both [`Model`] and [`Arc<dyn Ops>`] of a registered external [`TrainablePipe`] (`DQ-263`).
+    #[must_use]
+    pub fn model_and_ops_mut<'p>(
+        &self,
+        pipe: &'p mut dyn Pipe,
+    ) -> Option<(&'p mut Model, Arc<dyn Ops>)> {
+        let type_id = pipe.as_any().type_id();
+        let hooks = self.pipe_hooks.get(&type_id)?;
+        (hooks.model_and_ops_mut)(pipe)
+    }
+
+    /// Replace the [`Ops`] backend of a registered external [`TrainablePipe`], returning `true` if handled (`DQ-263`).
+    pub fn set_pipe_ops(&self, pipe: &mut dyn Pipe, ops: Arc<dyn Ops>) -> bool {
+        let type_id = pipe.as_any().type_id();
+        let Some(hooks) = self.pipe_hooks.get(&type_id) else {
+            return false;
+        };
+        (hooks.set_ops)(pipe, ops)
+    }
+
+    /// Dispatch [`TrainablePipe::add_label`] for a registered external [`TrainablePipe`], returning `Ok(None)` if unregistered (`DQ-263`).
+    pub fn add_label_pipe(&self, pipe: &mut dyn Pipe, label: &str) -> Result<Option<usize>> {
+        let type_id = pipe.as_any().type_id();
+        let Some(hooks) = self.pipe_hooks.get(&type_id) else {
+            return Ok(None);
+        };
+        Ok(Some((hooks.add_label)(pipe, label)?))
     }
 
     /// Return `true` if `pipe`'s runtime concrete type is registered as scorable.

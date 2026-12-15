@@ -43,6 +43,13 @@ pub enum SpanSuggester {
     },
     /// Use pre-populated spans already stored under `doc.span_group(spans_key)` (`spacy.preset_spans_suggester.v1`).
     PresetSpans,
+    /// Serializable custom suggester backed by a registered `@misc` [`ConfigSection`] (`DQ-263`, `DQ-267`).
+    Registered {
+        /// `@misc` configuration section used to serialize and identify this suggester.
+        config: ConfigSection,
+        /// Thread-safe candidate generation callback.
+        func: CustomSuggesterFn,
+    },
     /// Custom user-supplied Rust closure (non-serializable).
     Custom(CustomSuggesterFn),
 }
@@ -57,12 +64,22 @@ impl fmt::Debug for SpanSuggester {
                 .field("max_size", max_size)
                 .finish(),
             Self::PresetSpans => f.write_str("PresetSpans"),
+            Self::Registered { config, .. } => f
+                .debug_struct("Registered")
+                .field("config", config)
+                .finish(),
             Self::Custom(_) => f.write_str("Custom(<fn>)"),
         }
     }
 }
 
 impl SpanSuggester {
+    /// Construct a serializable [`SpanSuggester::Registered`] backed by a `@misc` config section (`DQ-263`, `DQ-267`).
+    #[must_use]
+    pub fn registered(config: ConfigSection, func: CustomSuggesterFn) -> Self {
+        // DD:DQ-263 — Support serializable external @misc suggesters via SpanSuggester::Registered without breaking SpanSuggester::Custom.
+        Self::Registered { config, func }
+    }
     /// Generate candidate `(start, end)` token index pairs as a `Ragged<i32>` with 2 columns.
     pub fn suggest(&self, docs: &[Doc], spans_key: &str) -> Result<Ragged<i32>> {
         match self {
@@ -96,7 +113,7 @@ impl SpanSuggester {
                 let data = Ints2d::from_vec(nrows, 2, pairs)?;
                 Ragged::new(data, Ints1d::from_vec(lengths))
             }
-            Self::Custom(func) => func(docs),
+            Self::Registered { func, .. } | Self::Custom(func) => func(docs),
         }
     }
 
@@ -132,6 +149,7 @@ impl SpanSuggester {
                 );
                 Ok(sec)
             }
+            Self::Registered { config, .. } => Ok(config.clone()),
             Self::Custom(_) => Err(SpacyError::Serialization {
                 format: "config",
                 message: String::from(

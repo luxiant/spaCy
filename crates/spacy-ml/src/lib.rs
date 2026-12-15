@@ -66,7 +66,8 @@ pub use pipeline::{
     EntityLinkerOptions, EntityRecognizer, Morphologizer, SENTER_LABELS, Senter, SpanCategorizer,
     Tagger, TextCategorizer, Tok2Vec, TrainablePipe, TrainablePipeCore, TransitionParserCore,
     TransitionParserOptions, builtin_factory_registry, connect_tok2vec_listeners,
-    register_builtin_factories, set_pipeline_ops,
+    connect_tok2vec_listeners_with, register_builtin_factories, set_pipeline_ops,
+    set_pipeline_ops_with,
 };
 pub use thinc::{
     Backprop, DEFAULT_GRADCHECK_EPS, DEFAULT_GRADCHECK_TOL, GradCheckReport, Initializer, LayerOp,

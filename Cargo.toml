@@ -15,6 +15,7 @@ members = [
     "crates/spacy-udpipe",
     "crates/spacy-stanza",
     "crates/spacy-layout",
+    "crates/spacy-experimental",
     "crates/xtask",
 ]
 

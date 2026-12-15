@@ -14,7 +14,7 @@ use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::hash::hash64;
 use spacy_infra::registry::RegistryHub;
 use spacy_language::language::{Language, LanguageCallback};
-use spacy_ml::pipeline::set_pipeline_ops;
+use spacy_ml::pipeline::set_pipeline_ops_with;
 use spacy_ml::thinc::random::Rng;
 use spacy_tensor::{Floats1d, Floats2d, NdArray, Ops};
 
@@ -26,7 +26,7 @@ use crate::diag;
 use crate::dispatch::finish_update_pipe_dispatched;
 use crate::example::Example;
 use crate::initialize::{
-    InitNlpOptions, init_nlp_with_options, parse_config_seed, pipe_model_and_ops_mut,
+    InitNlpOptions, init_nlp_with_options, parse_config_seed, pipe_model_and_ops_mut_with,
     resolve_corpus_dot_name,
 };
 use crate::loggers::{TrainingLogger, TrainingStepInfo, resolve_logger_from_section};
@@ -120,6 +120,20 @@ pub fn with_pipeline_averages<R>(
     component_names: &[String],
     f: impl FnOnce(&mut Language) -> Result<R>,
 ) -> Result<R> {
+    with_pipeline_averages_with_dispatch(nlp, optimizer, component_names, None, f)
+}
+
+/// Temporarily swap recorded EMA averages from `optimizer` into all built-in and
+/// `dispatch`-registered neural components listed in `component_names`, execute `f(nlp)`, and
+/// unconditionally restore every original training weight (`DQ-207`, `DQ-263`).
+pub fn with_pipeline_averages_with_dispatch<R>(
+    nlp: &mut Language,
+    optimizer: &Optimizer,
+    component_names: &[String],
+    dispatch: Option<&TrainingDispatchRegistry>,
+    f: impl FnOnce(&mut Language) -> Result<R>,
+) -> Result<R> {
+    // DD:DQ-263 — Support external dispatched TrainablePipe components in EMA with_pipeline_averages_with_dispatch.
     if !optimizer.use_averages() || !optimizer.has_averages() {
         return f(nlp);
     }
@@ -130,11 +144,11 @@ pub fn with_pipeline_averages<R>(
         let pipe = match nlp.get_pipe_mut(comp_name) {
             Ok(p) => p,
             Err(err) => {
-                restore_pipeline_backups(nlp, backups);
+                restore_pipeline_backups(nlp, backups, dispatch);
                 return Err(err);
             }
         };
-        let Some((model, ops)) = pipe_model_and_ops_mut(pipe) else {
+        let Some((model, ops)) = pipe_model_and_ops_mut_with(pipe, dispatch) else {
             continue;
         };
         let paths = model.bfs_paths();
@@ -159,7 +173,7 @@ pub fn with_pipeline_averages<R>(
                     {
                         Ok(arr) => arr,
                         Err(err) => {
-                            restore_pipeline_backups(nlp, backups);
+                            restore_pipeline_backups(nlp, backups, dispatch);
                             return Err(err);
                         }
                     };
@@ -170,17 +184,18 @@ pub fn with_pipeline_averages<R>(
     }
 
     let result = f(nlp);
-    restore_pipeline_backups(nlp, backups);
+    restore_pipeline_backups(nlp, backups, dispatch);
     result
 }
 
 fn restore_pipeline_backups(
     nlp: &mut Language,
     backups: Vec<(String, Vec<usize>, String, NdArray)>,
+    dispatch: Option<&TrainingDispatchRegistry>,
 ) {
     for (comp_name, path, param_name, original) in backups {
         if let Ok(pipe) = nlp.get_pipe_mut(&comp_name)
-            && let Some((model, _)) = pipe_model_and_ops_mut(pipe)
+            && let Some((model, _)) = pipe_model_and_ops_mut_with(pipe, dispatch)
             && let Some(node) = model.node_at_path_mut(&path)
         {
             node.params.insert(param_name, Some(original));
@@ -670,20 +685,27 @@ fn save_checkpoint_with_ema(
     optimizer: &Optimizer,
     trainable_active_names: &[String],
     before_to_disk: Option<&LanguageCallback>,
+    dispatch: Option<&TrainingDispatchRegistry>,
 ) -> Result<(PathBuf, Option<PathBuf>)> {
     fs::create_dir_all(output_dir)?;
     let last_dir = output_dir.join(DIR_MODEL_LAST);
 
-    with_pipeline_averages(nlp, optimizer, trainable_active_names, |eval_nlp| {
-        if let Some(cb) = before_to_disk {
-            let lang_code = eval_nlp.lang().to_string();
-            let placeholder = spacy_ml::blank(&lang_code)?;
-            let taken = std::mem::replace(eval_nlp, placeholder);
-            let modified = cb.call(taken)?;
-            *eval_nlp = modified;
-        }
-        eval_nlp.to_disk(&last_dir, &[])
-    })?;
+    with_pipeline_averages_with_dispatch(
+        nlp,
+        optimizer,
+        trainable_active_names,
+        dispatch,
+        |eval_nlp| {
+            if let Some(cb) = before_to_disk {
+                let lang_code = eval_nlp.lang().to_string();
+                let placeholder = spacy_ml::blank(&lang_code)?;
+                let taken = std::mem::replace(eval_nlp, placeholder);
+                let modified = cb.call(taken)?;
+                *eval_nlp = modified;
+            }
+            eval_nlp.to_disk(&last_dir, &[])
+        },
+    )?;
 
     let best_path = if is_best {
         let best_dir = output_dir.join(DIR_MODEL_BEST);
@@ -720,7 +742,11 @@ pub fn train_with_options(
     options: TrainOptions<'_>,
 ) -> Result<TrainSummary> {
     if let Some(ref custom_ops) = options.ops {
-        set_pipeline_ops(nlp, Arc::clone(custom_ops));
+        set_pipeline_ops_with(nlp, Arc::clone(custom_ops), |pipe, ops| {
+            options
+                .dispatch_registry
+                .is_some_and(|reg| reg.set_pipe_ops(pipe, ops))
+        });
     }
 
     let owned_hub = match options.registry_hub {
@@ -905,10 +931,11 @@ fn train_inner(
 
             // Evaluate at step == 0 and every eval_frequency steps (matching loop.py:238).
             if step.is_multiple_of(cfg.eval_frequency) {
-                let (score, other_scores) = with_pipeline_averages(
+                let (score, other_scores) = with_pipeline_averages_with_dispatch(
                     nlp,
                     &cfg.optimizer,
                     &trainable_active_names,
+                    dispatch,
                     |eval_nlp| {
                         let dev_examples = cfg.dev_corpus.read(eval_nlp)?;
                         let eval_opts = EvaluateOptions {
@@ -978,6 +1005,7 @@ fn train_inner(
                         &cfg.optimizer,
                         &trainable_active_names,
                         cfg.before_to_disk.as_ref(),
+                        dispatch,
                     )?;
                     last_model_path = Some(last_p);
                     if let Some(bp) = best_p {
@@ -1016,6 +1044,7 @@ fn train_inner(
             &cfg.optimizer,
             &trainable_active_names,
             cfg.before_to_disk.as_ref(),
+            dispatch,
         )?;
         last_model_path = Some(last_p);
     }

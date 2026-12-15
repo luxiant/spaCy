@@ -25,8 +25,8 @@ use spacy_ml::models::{
 };
 use spacy_ml::pipeline::{
     DependencyParser, EditTreeLemmatizer, EntityLinker, EntityRecognizer, Morphologizer, Senter,
-    SpanCategorizer, Tagger, TextCategorizer, Tok2Vec, TrainablePipe, connect_tok2vec_listeners,
-    set_pipeline_ops,
+    SpanCategorizer, Tagger, TextCategorizer, Tok2Vec, TrainablePipe,
+    connect_tok2vec_listeners_with, set_pipeline_ops_with,
 };
 use spacy_ml::thinc::model::Model;
 use spacy_ml::{LoadOptions, from_config_with_options, load_with_options};
@@ -212,6 +212,41 @@ pub(crate) fn pipe_model_and_ops_mut(pipe: &mut dyn Pipe) -> Option<(&mut Model,
     None
 }
 
+/// Borrow the underlying [`Model`] of any built-in or dispatched neural [`Pipe`] (`DQ-263`).
+pub(crate) fn pipe_model_ref_with<'p>(
+    pipe: &'p dyn Pipe,
+    dispatch: Option<&TrainingDispatchRegistry>,
+) -> Option<&'p Model> {
+    pipe_model_ref(pipe).or_else(|| dispatch.and_then(|reg| reg.model_ref(pipe)))
+}
+
+/// Mutably borrow both the [`Model`] and cloned [`Arc<dyn Ops>`] of any built-in or dispatched neural [`Pipe`] (`DQ-263`).
+pub(crate) fn pipe_model_and_ops_mut_with<'p>(
+    pipe: &'p mut dyn Pipe,
+    dispatch: Option<&TrainingDispatchRegistry>,
+) -> Option<(&'p mut Model, Arc<dyn Ops>)> {
+    if let Some(reg) = dispatch
+        && reg.has_pipe_hooks(pipe)
+    {
+        return reg.model_and_ops_mut(pipe);
+    }
+    pipe_model_and_ops_mut(pipe)
+}
+
+/// Add a string label to any built-in or dispatched resizable neural [`Pipe`] via [`TrainablePipe::add_label`] (`DQ-263`).
+fn add_label_to_pipe(
+    pipe: &mut dyn Pipe,
+    label: &str,
+    dispatch: Option<&TrainingDispatchRegistry>,
+) -> Result<usize> {
+    if let Some(reg) = dispatch
+        && let Some(added) = reg.add_label_pipe(pipe, label)?
+    {
+        return Ok(added);
+    }
+    add_label_to_builtin_pipe(pipe, label)
+}
+
 /// Add a string label to any built-in resizable neural [`Pipe`] via [`TrainablePipe::add_label`].
 fn add_label_to_builtin_pipe(pipe: &mut dyn Pipe, label: &str) -> Result<usize> {
     let any = pipe.as_any_mut();
@@ -262,8 +297,17 @@ pub(crate) fn resolve_tok2vec_target_location(
     component: &str,
     layer: &str,
 ) -> Result<(String, String)> {
+    resolve_tok2vec_target_location_with(nlp, component, layer, None)
+}
+
+pub(crate) fn resolve_tok2vec_target_location_with(
+    nlp: &Language,
+    component: &str,
+    layer: &str,
+    dispatch: Option<&TrainingDispatchRegistry>,
+) -> Result<(String, String)> {
     let pipe = nlp.get_pipe(component)?;
-    let model = pipe_model_ref(pipe).ok_or_else(|| {
+    let model = pipe_model_ref_with(pipe, dispatch).ok_or_else(|| {
         SpacyError::Config(format!(
             "component '{component}' does not own a neural model for tok2vec target resolution"
         ))
@@ -819,6 +863,7 @@ fn apply_top_level_init_tok2vec(
     nlp: &mut Language,
     interpolated: &Config,
     weights_path: &Path,
+    dispatch: Option<&TrainingDispatchRegistry>,
 ) -> Result<()> {
     let bytes = load_init_tok2vec_bytes(weights_path)?;
 
@@ -836,17 +881,19 @@ fn apply_top_level_init_tok2vec(
                 )));
             }
         };
-        resolve_tok2vec_target_location(nlp, comp, &layer)?
+        resolve_tok2vec_target_location_with(nlp, comp, &layer, dispatch)?
     } else if nlp.has_component("tok2vec") {
         (String::from("tok2vec"), String::new())
     } else {
         let mut found: Option<(String, String)> = None;
         for name in nlp.component_names() {
             let pipe = nlp.get_pipe(name)?;
-            if let Some(model) = pipe_model_ref(pipe)
+            if let Some(model) = pipe_model_ref_with(pipe, dispatch)
                 && model.has_ref("tok2vec")
             {
-                found = Some(resolve_tok2vec_target_location(nlp, name, "tok2vec")?);
+                found = Some(resolve_tok2vec_target_location_with(
+                    nlp, name, "tok2vec", dispatch,
+                )?);
                 break;
             }
         }
@@ -858,7 +905,7 @@ fn apply_top_level_init_tok2vec(
     };
 
     let pipe = nlp.get_pipe_mut(&target_comp)?;
-    let (model, _) = pipe_model_and_ops_mut(pipe).ok_or_else(|| {
+    let (model, _) = pipe_model_and_ops_mut_with(pipe, dispatch).ok_or_else(|| {
         SpacyError::Config(format!(
             "init_tok2vec target component '{target_comp}' does not own a neural model"
         ))
@@ -875,6 +922,7 @@ fn apply_component_init_tok2vec(
     nlp: &mut Language,
     comp_name: &str,
     weights_path: &Path,
+    dispatch: Option<&TrainingDispatchRegistry>,
 ) -> Result<()> {
     let bytes = load_init_tok2vec_bytes(weights_path)?;
     let is_tok2vec = nlp
@@ -884,7 +932,7 @@ fn apply_component_init_tok2vec(
         .is_some();
     if is_tok2vec {
         let pipe = nlp.get_pipe_mut(comp_name)?;
-        let (model, _) = pipe_model_and_ops_mut(pipe).ok_or_else(|| {
+        let (model, _) = pipe_model_and_ops_mut_with(pipe, dispatch).ok_or_else(|| {
             SpacyError::Config(format!(
                 "component '{comp_name}' does not own a neural model for init_tok2vec"
             ))
@@ -893,9 +941,10 @@ fn apply_component_init_tok2vec(
         return Ok(());
     }
 
-    let (target_comp, target_layer) = resolve_tok2vec_target_location(nlp, comp_name, "tok2vec")?;
+    let (target_comp, target_layer) =
+        resolve_tok2vec_target_location_with(nlp, comp_name, "tok2vec", dispatch)?;
     let pipe = nlp.get_pipe_mut(&target_comp)?;
-    let (model, _) = pipe_model_and_ops_mut(pipe).ok_or_else(|| {
+    let (model, _) = pipe_model_and_ops_mut_with(pipe, dispatch).ok_or_else(|| {
         SpacyError::Config(format!(
             "component '{target_comp}' does not own a neural model for init_tok2vec"
         ))
@@ -912,6 +961,7 @@ fn warn_frozen_listener_mismatches(
     nlp: &Language,
     frozen_set: &BTreeSet<String>,
     annotating_set: &BTreeSet<String>,
+    dispatch: Option<&TrainingDispatchRegistry>,
 ) -> Result<()> {
     let active: Vec<String> = nlp.pipe_names().into_iter().map(str::to_string).collect();
     let mut tok2vec_positions: Vec<(usize, String)> = Vec::new();
@@ -928,7 +978,7 @@ fn warn_frozen_listener_mismatches(
 
     for (idx, listener_name) in active.iter().enumerate() {
         let pipe = nlp.get_pipe(listener_name)?;
-        let Some(model) = pipe_model_ref(pipe) else {
+        let Some(model) = pipe_model_ref_with(pipe, dispatch) else {
             continue;
         };
         for (upstream, _) in find_listeners(model) {
@@ -1027,7 +1077,11 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
         },
     )?;
     if let Some(ref custom_ops) = options.ops {
-        set_pipeline_ops(&mut nlp, Arc::clone(custom_ops));
+        set_pipeline_ops_with(&mut nlp, Arc::clone(custom_ops), |pipe, ops| {
+            options
+                .dispatch_registry
+                .is_some_and(|reg| reg.set_pipe_ops(pipe, ops))
+        });
     }
 
     // Record pre-init vectors fingerprint for sourced components to check W113 after init_vocab.
@@ -1188,7 +1242,7 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
                         let labels = resolve_component_labels(comp_name, val, effective_hub)?;
                         let pipe = nlp.get_pipe_mut(comp_name)?;
                         for label in &labels {
-                            add_label_to_builtin_pipe(pipe, label)?;
+                            add_label_to_pipe(pipe, label, options.dispatch_registry)?;
                         }
                     }
                     "lookups" => {
@@ -1361,7 +1415,12 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
         match top_t2v_val {
             ConfigValue::Null => {}
             ConfigValue::String(p) if !p.is_empty() => {
-                apply_top_level_init_tok2vec(&mut nlp, &interpolated, Path::new(p))?;
+                apply_top_level_init_tok2vec(
+                    &mut nlp,
+                    &interpolated,
+                    Path::new(p),
+                    options.dispatch_registry,
+                )?;
             }
             ConfigValue::String(_) => {
                 return Err(SpacyError::Config(String::from(
@@ -1376,11 +1435,20 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
         }
     }
     for (comp_name, weights_path) in &component_init_tok2vecs {
-        apply_component_init_tok2vec(&mut nlp, comp_name, weights_path)?;
+        apply_component_init_tok2vec(&mut nlp, comp_name, weights_path, options.dispatch_registry)?;
     }
 
-    connect_tok2vec_listeners(&mut nlp)?;
-    warn_frozen_listener_mismatches(&nlp, &frozen_set, &annotating_set)?;
+    connect_tok2vec_listeners_with(&mut nlp, |pipe| {
+        options
+            .dispatch_registry
+            .and_then(|reg| reg.model_ref(pipe))
+    })?;
+    warn_frozen_listener_mismatches(
+        &nlp,
+        &frozen_set,
+        &annotating_set,
+        options.dispatch_registry,
+    )?;
 
     // Keep meta synchronized with newly initialized labels and vectors.
     nlp.meta_mut().labels = nlp.pipe_labels();

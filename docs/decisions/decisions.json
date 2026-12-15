@@ -2081,6 +2081,102 @@
       "basis": "sat-layout-1 STOP-0 단계에서 crates.io docling 2.100.1 배포본과 현행 spacy-core·xtask 코드베이스를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, F-1 호환성, F-2 피처 격리 안전성, 조용한 폴백 차단, 및 라이선스 고지 정확성을 명확히 유지하기 위함이다.",
       "source": "sat-layout-1 (2026-12-15)",
       "status": "active"
+    },
+    {
+      "id": "DQ-261",
+      "title": "crates/spacy-experimental 워크스페이스 편입, 단방향 본체 의존성 한정, 가속 피처 전달, 및 라이선스 고지 계약",
+      "statement": "독립 배포 MIT 위성 크레이트 crates/spacy-experimental을 워크스페이스 루트 Cargo.toml의 16번째 멤버로 편입한다(edition = \"2024\", license = \"MIT\", 크레이트 루트 #![deny(unsafe_code)], 신규 외부 크레이트 0건, 기존 승인 serde·tracing만 내부 격리 소비). 프로덕션 본체 내부 의존성은 spacy-training, spacy-ml, spacy-rules, spacy-language, spacy-core, spacy-tensor, spacy-infra로 단방향 한정하여 루트 spacy와 본체 10종의 순수 MIT 의존성 트리 격리(cargo xtask check-isolation 본체 10종·외부 81종 불변)를 유지한다. crates/spacy-experimental/Cargo.toml은 default = [], cuda = [\"spacy-training/cuda\"], apple-accelerate = [\"spacy-training/apple-accelerate\"]를 제공하며, crates/spacy-experimental/README.md에 원본 explosion/spacy-experimental(MIT) 출처·저작권 고지, 지원 컴포넌트 목록, 명시적 등록 사용법, 및 독립 설치 안내를 명시한다.",
+      "basis": "F-1·F-2·DQ-2·DQ-3·DQ-160·DQ-236·DQ-237의 순수 MIT 본체 의존성 트리 격리와 시점 중립성 규율을 유지하면서 외부 ML 런타임 의존성 없이 본체 가속 피처를 충돌 없이 전달받는 독립 위성 크레이트를 제공하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-262",
+      "title": "spacy_experimental 3종 명시적 등록 계약(FactoryRegistry·RegistryHub·TrainingDispatchRegistry) 및 편의 진입점 계약",
+      "statement": "rej:catalogue-entry-points와 전역 가변 싱글턴 배제 원칙(DQ-21~DQ-23, DQ-236)에 따라 spacy_experimental::registry에 3종 명시적 등록 함수(register_experimental_factories(&mut FactoryRegistry), register_experimental_registries(&mut RegistryHub) [\"tokenizers\", \"architectures\", \"layers\", \"misc\", \"scorers\"], register_experimental_dispatch(&mut TrainingDispatchRegistry))와 사전 조립 빌더(experimental_factory_registry, experimental_registry_hub, experimental_dispatch_registry)를 제공한다. 중복 등록은 SpacyError::Registry로, 미등록 이름·필수 설정 키 누락·타입 불일치는 조용한 폴백 없이 SpacyError::Registry 또는 SpacyError::Config로 즉시 거부하며, 최상위에 3종 레지스트리가 기본 주입되는 blank·from_config·load_from_disk 계열 편의 진입점을 제공한다(호출자 커스텀 레지스트리 우선 적용).",
+      "basis": "전역 가변 상태와 동적 entry_points 스캔을 배제하면서도 사용자가 단일 호출로 실험적 컴포넌트·아키텍처·토크나이저·스코어러·7계층 학습 디스패치를 일관되게 조립할 수 있게 하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-263",
+      "title": "위성 신경망 컴포넌트의 본체 오케스트레이션(Tok2VecListener·Ops·EMA·init_tok2vec) 최소 호환 보강 경계",
+      "statement": "crates/spacy-experimental의 신경망 컴포넌트가 본체 spacy-ml·spacy-training의 connect_tok2vec_listeners, set_pipeline_ops, with_pipeline_averages, init_tok2vec, init_nlp, 및 train 루프와 1급으로 연동할 수 있도록, STOP-0 현행 코드 실측에서 외부 크레이트 TrainablePipe·TrainableComponent 연동을 위해 불가피한 경계가 확인되는 경우에만 DQ-141·DQ-176·DQ-201 선례에 따라 기존 공개 API와 직렬화 호환성을 보존하는 최소 보강을 crates/spacy-ml 또는 crates/spacy-training에 허용한다(보강이 불필요하면 본체 10종 무변경을 유지한다).",
+      "basis": "위성 신경망 컴포넌트가 본체의 공유 인코더 역전파, 하드웨어 가속 Ops 일괄 주입, 및 EMA 평균 가중치 평가·체크포인팅에서 누락되지 않도록 하면서도 본체 공개 API 하위 호환과 단방향 격리 경계를 함께 보존하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-264",
+      "title": "spacy_experimental::layers 순수 안전 Rust 공용 신경망 레이어군(Biaffine·PairwiseBilinear·경계 보조) 및 gradcheck·parity 계약",
+      "statement": "spacy_experimental::layers에 spacy_ml::thinc::model 계약(Model, LayerOp, ThincValue, ModelContext, Backprop) 위에서 동작하는 순수 안전 Rust 공용 신경망 레이어군(BiaffineOp, PairwiseBilinearOp, 경계 예측·스팬 표현 보조 레이어)을 구현한다. 모든 신규 레이어는 기존 spacy_tensor::ops::Ops 커널 조합으로 구현하여 crates/spacy-tensor 무변경을 원칙으로 하며, 무락 &self 추론·begin_update/Backprop::apply 역전파·Model::to_bytes/from_bytes 와이어 호환을 제공하고 spacy_ml::thinc::gradcheck 중심 유한 차분 검증 및 CpuOps::new()·CpuOps::deterministic() 간 spacy_tensor::parity 교차 검증을 필수 통과 대상으로 삼는다.",
+      "basis": "sat-experimental-1의 Biaffine 의존구문 파서·SpanFinder와 sat-experimental-2의 CoreferenceResolver·SpanResolver가 공용 신경망 레이어를 중복 없이 소비하고 역전파 부호 및 수치 정합성을 정량 보장하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-265",
+      "title": "spacy_experimental::char_tokenizer의 CharPretokenizer(DocTokenizer) 및 학습형 문자 토크나이저 2종 계약",
+      "statement": "spacy_experimental::char_tokenizer에 DocTokenizer: Send + Sync 교체 경계(DQ-230~DQ-233)를 소비하는 CharPretokenizer(@tokenizers = \"spacy-experimental.char_pretokenizer.v1\", is_serializable() == false, 원문 무손실 불변식 doc.text() == text 및 빈 입력 0토큰 보장)와 이를 소비해 Doc::retokenize 단일 원자적 트랜잭션(DQ-48, DQ-49)으로 문자 토큰을 단어 토큰으로 병합하는 학습형 문자 토크나이저 2종(CharTaggerTokenizer [experimental_char_tagger_tokenizer], CharNerTokenizer [experimental_char_ner_tokenizer], retokenizes = true, is_trainable() == true, is_serializable() == true)을 구현한다. 두 학습형 컴포넌트는 &self 무락 Send + Sync 추론, 미초기화·차원 불일치 명시적 오류 거부, Example 양방향 Alignment 기반 문자 경계 학습·토큰화 평가, 및 DQ-132 exclude 기반 결정론적 직렬화를 준수한다.",
+      "basis": "sat-bridge-1에서 구축한 DocTokenizer 교체 경계와 core-2의 원자적 Retokenizer 불변식 위에서 공백 구분이 불명확한 언어용 학습형 문자 토큰화 파이프라인을 원본과 동등하게 제공하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-266",
+      "title": "spacy_experimental::span_finder의 SpanFinder(experimental_span_finder) 경계 예측·학습·직렬화 계약",
+      "statement": "spacy_experimental::span_finder에 토큰별 시작·끝 이진 경계 확률을 예측해 후보 스팬을 doc.spans[predicted_key](SpanGroup, DQ-47)에 기록하는 SpanFinder(팩토리 \"experimental_span_finder\", 아키텍처 \"spacy-experimental.SpanFinder.v1\")를 TrainablePipe·TrainableComponent·ScorablePipe로 구현한다. 설정은 threshold: f32(유한 [0.0, 1.0] 검증, set_threshold 대칭 제공), predicted_key, training_key, min_length, max_length(min > max 시 SpacyError::InvalidInput)를 보유하며, gradcheck 통과, Example::get_aligned_spans_y2x 기반 경계 학습, Scorer::score_spans 기반 경계 평가, 및 \"cfg\"·\"vocab\"·\"model\" 3종 exclude 직렬화를 준수한다.",
+      "basis": "전수 n-gram 후보 생성의 조합 폭발을 대체하는 신경망 경계 후보 생성기를 DQ-47·DQ-132·DQ-189·DQ-229 규약과 일관되게 제공하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-267",
+      "title": "spacy_experimental::suggesters 추가 @misc 후보 스팬 생성기 4종 및 SpanCategorizer 직렬화 연동 경계 계약",
+      "statement": "spacy_experimental::suggesters에 RegistryHub의 \"misc\" 네임스페이스로 등록되는 추가 후보 스팬 생성기 4종(subtree_suggester, ngram_subtree_suggester, chunk_suggester, sentence_suggester)을 순수 안전 Rust로 구현한다. chunk_suggester는 언어별 명사구 추출 경로를 연결하되 Dep 어노테이션 누락 시 무음 빈 반환 없이 원본 규약을 따르며, 현행 spacy_ml::pipeline::spancat::SpanSuggester의 위성 @misc suggester 왕복 직렬화 경계는 STOP-0 실측 결과에 따라 불가피할 경우 DQ-263 선례로 최소 하위 호환 보강을 적용한다.",
+      "basis": "SpanCategorizer가 구문 부분 트리·명사구·문장 경계 등 구조적 후보 스팬 생성기를 config.cfg 왕복 직렬화 손실 없이 소비할 수 있게 하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-268",
+      "title": "spacy_experimental::scorers 위성 전용 @scorers 팩토리군 및 중립 ScoreMap 계약",
+      "statement": "spacy_experimental::scorers에 spacy_training::registry::ScorerFn(DQ-183)과 중립 ScoreMap(DQ-181) 계약을 재사용하는 위성 전용 @scorers 팩토리군(토큰화 스코어러 tokenizer_scorer·tokenizer_senter_scorer, SpanFinder 스코어러 span_finder_scorer, 및 Biaffine 파서 스코어러 arc_predicter_scorer·arc_labeler_scorer)을 구현하고 RegistryHub의 \"scorers\" 네임스페이스에 명시적으로 등록한다.",
+      "basis": "실험적 컴포넌트의 config.cfg [components.*.scorer] 섹션과 본체 evaluate·train 루프의 가중치 합산 평가 경로를 단일 ScoreMap·ScorerFn 계약으로 통합하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-269",
+      "title": "spacy_experimental::biaffine::mst 순수 안전 Rust Chu-Liu-Edmonds MST 디코더 계약",
+      "statement": "spacy_experimental::biaffine::mst에 신규 외부 크레이트 없이 #![deny(unsafe_code)] 순수 안전 Rust로 유향 그래프 최대 신장 트리(Chu-Liu-Edmonds MST) 디코더를 구현한다. 비투영 의존 구문 트리를 지원하고 점수 동률 시 더 작은 헤드 인덱스를 우선 선택하는 결정론적 타이브레이크를 적용하며, NaN/Inf 포함 점수 행렬과 비정방 형상은 SpacyError::Tensor로 즉시 거부하고 0·1토큰 경계 입력과 사이클 축약·전개의 비순환성을 보장한다(원본 단일 루트 제약 여부 및 루트 인코딩은 STOP-0 실측으로 일치시킨다).",
+      "basis": "Biaffine 아크 예측기가 비투영 구문 트리를 포함해 항상 유효하고 결정론적인 의존 구문 트리를 산출하도록 보장하고 비정상 점수 입력의 조용한 실패를 차단하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-270",
+      "title": "spacy_experimental::biaffine::arc_predicter의 ArcPredicter(experimental_arc_predicter) 계약",
+      "statement": "spacy_experimental::biaffine::arc_predicter에 상류 Tok2Vec/Tok2VecListener 표현과 BiaffineOp(DQ-264)·MST 디코더(DQ-269)로 각 토큰의 지배소(head)를 산출하는 ArcPredicter(팩토리 \"experimental_arc_predicter\")를 TrainablePipe·TrainableComponent·ScorablePipe로 구현한다. &self 무락 Send + Sync 추론, Doc::set_head 기반 DQ-46·DQ-57 구문 트리 캐시 정합 반영, 미초기화·차원 불일치·비유한 손실 명시적 오류 차단, Example::get_aligned_parse 기반 결측 마스킹 교차 엔트로피 역전파, Scorer::score_deps 기반 UAS 평가, 및 \"cfg\"·\"vocab\"·\"model\" 3종 exclude 직렬화를 준수한다.",
+      "basis": "모듈형 Biaffine 의존구문 분석의 구조 예측 단계를 본체 구문 트리 불변식 및 7계층 학습·평가 계약과 일관되게 제공하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-271",
+      "title": "spacy_experimental::biaffine::arc_labeler의 ArcLabeler(experimental_arc_labeler) 계약",
+      "statement": "spacy_experimental::biaffine::arc_labeler에 선행 token.head를 전제로 (head, dependent) 쌍의 의존 관계 라벨을 분류해 TokenMut::set_dep으로 기록하는 ArcLabeler(팩토리 \"experimental_arc_labeler\")를 TrainablePipe·TrainableComponent·ScorablePipe로 구현한다. PairwiseBilinearOp(또는 원본 실측 BiaffineOp 다중 클래스 변형)과 상류 Tok2Vec/Tok2VecListener를 결합해 gradcheck를 통과시키며, add_label·labels·cfg[\"labels\"] 자동 동기화와 빈 라벨 거부(DQ-138), &self 무락 Send + Sync 추론, Example::get_aligned_parse 기반 결측 마스킹 다중 클래스 손실 역전파, Scorer::score_deps 기반 LAS 평가, 및 \"cfg\"·\"vocab\"·\"model\" 3종 exclude 직렬화를 준수한다.",
+      "basis": "모듈형 Biaffine 의존구문 분석의 라벨 분류 단계를 본체 라벨 관리·오류 검증·학습·평가 규약과 일관되게 제공하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-272",
+      "title": "sat-experimental-1 3축 오프라인 검증 체계, 가속 피처 2종, docs/architecture.md 일괄 갱신 경계, 및 check-isolation 격리 증명 계약",
+      "statement": "sat-experimental-1의 품질 검증을 3축 오프라인 검증(1축: 신규 LayerOp·아키텍처 중심 유한 차분 gradcheck, CpuOps::new() 대 CpuOps::deterministic() spacy_tensor::parity 교차 검증, MST 디코더 결정론·경계 테스트 / 2축: 문자 토크나이저군·SpanFinder·suggester 4종·ArcPredicter·ArcLabeler·@scorers의 오프라인 학습 수렴, 직렬화 왕복, std::thread::scope 멀티스레드 결정론 / 3축: config.cfg 조립, 본체 init_nlp_with_options·train_with_options·load_from_disk 다단 파이프라인 연계)과 cargo xtask ci 6단계(check-isolation 루트 spacy 본체 10종·외부 81종 불변 및 spacy-experimental 미유입 증명)·선택적 가속 피처 2종(--features cuda, --features apple-accelerate) 경고·오류 0건 통과로 강제한다. docs/architecture.md는 sat-experimental-1에서 수정하지 않고 sat-experimental-2에서 16개 멤버 아크 전체를 일괄 갱신한다.",
+      "basis": "오프라인 재현 가능 CI(DQ-6) 안에서 실험적 신경망 컴포넌트의 수치 정합성과 학습 수렴·종단간 본체 연동을 검증하고, 16번째 멤버 편입 이후에도 루트 spacy 순수 MIT 의존성 트리 격리(DQ-236, DQ-237)가 유지됨을 기계적으로 증명하기 위함이다.",
+      "source": "sat-experimental-1 (2026-12-15)",
+      "status": "active"
     }
   ]
 }

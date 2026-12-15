@@ -112,7 +112,7 @@ pub use pretrain_objectives::{
 };
 pub use train_loop::{
     DIR_MODEL_BEST, DIR_MODEL_LAST, TrainOptions, TrainSummary, train, train_from_config,
-    train_with_options, with_pipeline_averages,
+    train_with_options, with_pipeline_averages, with_pipeline_averages_with_dispatch,
 };
 pub use traits::{
     EvaluateOptions, InitializeOptions, LanguageTrainingExt, RehearseOptions, ScorablePipe,
