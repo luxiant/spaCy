@@ -25,6 +25,13 @@ use crate::char_tokenizer::{
     CharNerTokenizer, CharTaggerTokenizer, char_pretokenizer_factory,
     register_char_ner_tokenizer_factory, register_char_tagger_tokenizer_factory,
 };
+use crate::coref::{
+    CoreferenceResolver, DEFAULT_CLUSTER_HEAD_PREFIX, DEFAULT_CLUSTER_PREFIX, SpanCleaner,
+    SpanResolver, build_coref_model, build_span_resolver_model, coref_clusterer_layer,
+    head_data_provider, lstm_layer, make_coref_scorer, make_span_resolver_scorer,
+    register_coref_factory, register_span_cleaner_factory, register_span_resolver_factory,
+    span_resolver_layer,
+};
 use crate::layers::{
     bilinear_layer, build_bilinear, build_pairwise_bilinear, build_span_finder_model, flattener,
     pairwise_bilinear_layer,
@@ -42,6 +49,7 @@ use crate::suggesters::{
 };
 
 // DD:DQ-262 — Provide explicit FactoryRegistry, RegistryHub, and TrainingDispatchRegistry registration without global singletons, rejecting duplicates with SpacyError::Registry.
+// DD:DQ-279 — Integrate all 8 upstream setup.cfg factories, 5 architectures, 7 @misc suggesters, 8 @scorers, and coref/span_resolver/span_cleaner dispatch hooks.
 
 fn req_model(sec: &ResolvedSection, key: &str) -> Result<Model> {
     let model = sec.get_object_as::<Model>(key)?;
@@ -120,8 +128,8 @@ fn req_usize_list(sec: &ResolvedSection, key: &str) -> Result<Vec<usize>> {
     }
 }
 
-/// Register all five Phase 1 `spacy-experimental` pipeline component factories into `registry`
-/// (`DQ-262`).
+/// Register all eight `spacy-experimental` pipeline component factories into `registry`
+/// (`DQ-262`, `DQ-279`).
 ///
 /// Duplicate factory names fail explicitly with [`SpacyError::Registry`].
 pub fn register_experimental_factories(registry: &mut FactoryRegistry) -> Result<()> {
@@ -130,19 +138,22 @@ pub fn register_experimental_factories(registry: &mut FactoryRegistry) -> Result
     register_span_finder_factory(registry)?;
     register_arc_predicter_factory(registry)?;
     register_arc_labeler_factory(registry)?;
+    register_coref_factory(registry)?;
+    register_span_resolver_factory(registry)?;
+    register_span_cleaner_factory(registry)?;
     Ok(())
 }
 
-/// Build a [`FactoryRegistry`] containing all 21 built-in spaCy factories plus all 5 Phase 1
-/// `spacy-experimental` factories (`DQ-262`).
+/// Build a [`FactoryRegistry`] containing all 21 built-in spaCy factories plus all 8
+/// `spacy-experimental` factories (`DQ-262`, `DQ-279`).
 pub fn experimental_factory_registry() -> Result<FactoryRegistry> {
     let mut registry = spacy_ml::builtin_factory_registry()?;
     register_experimental_factories(&mut registry)?;
     Ok(registry)
 }
 
-/// Register all Phase 1 `spacy-experimental` entries into `hub` across `"tokenizers"`,
-/// `"architectures"`, `"layers"`, `"misc"`, and `"scorers"` (`DQ-262`).
+/// Register all `spacy-experimental` entries into `hub` across `"tokenizers"`,
+/// `"architectures"`, `"layers"`, `"misc"`, and `"scorers"` (`DQ-262`, `DQ-279`).
 ///
 /// Duplicate names fail explicitly with [`SpacyError::Registry`].
 pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
@@ -187,6 +198,46 @@ pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
             dropout,
         )?))
     })?;
+    hub.register("architectures", "spacy-experimental.Coref.v1", |sec| {
+        let tok2vec = req_model(&sec, "tok2vec")?;
+        let distance_embedding_size = opt_usize_val(&sec, "distance_embedding_size", 20)?;
+        let hidden_size = opt_usize_val(&sec, "hidden_size", 1024)?;
+        let depth = opt_usize_val(&sec, "depth", 1)?;
+        let dropout = opt_f32(&sec, "dropout", 0.3)?;
+        let antecedent_limit = opt_usize_val(&sec, "antecedent_limit", 50)?;
+        let antecedent_batch_size = opt_usize_val(&sec, "antecedent_batch_size", 512)?;
+        Ok(Box::new(build_coref_model(
+            tok2vec,
+            distance_embedding_size,
+            hidden_size,
+            depth,
+            dropout,
+            antecedent_limit,
+            antecedent_batch_size,
+        )?))
+    })?;
+    hub.register(
+        "architectures",
+        "spacy-experimental.SpanResolver.v1",
+        |sec| {
+            let tok2vec = req_model(&sec, "tok2vec")?;
+            let hidden_size = opt_usize_val(&sec, "hidden_size", 1024)?;
+            let distance_embedding_size = opt_usize_val(&sec, "distance_embedding_size", 64)?;
+            let conv_channels = opt_usize_val(&sec, "conv_channels", 4)?;
+            let window_size = opt_usize_val(&sec, "window_size", 1)?;
+            let max_distance = opt_usize_val(&sec, "max_distance", 128)?;
+            let prefix = opt_string(&sec, "prefix", DEFAULT_CLUSTER_HEAD_PREFIX)?;
+            Ok(Box::new(build_span_resolver_model(
+                tok2vec,
+                hidden_size,
+                distance_embedding_size,
+                conv_channels,
+                window_size,
+                max_distance,
+                prefix,
+            )?))
+        },
+    )?;
 
     // @layers
     hub.register("layers", "spacy-experimental.Flattener.v1", |_sec| {
@@ -214,6 +265,51 @@ pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
         let hidden_width = opt_usize_val(&sec, "hidden_width", 128)?;
         let dropout = opt_f32(&sec, "dropout", 0.1)?;
         Ok(Box::new(bilinear_layer(n_i, n_o, hidden_width, dropout)?))
+    })?;
+    hub.register("layers", "spacy-experimental.Lstm.v1", |sec| {
+        let n_o = opt_usize(&sec, "nO", None)?;
+        let n_i = opt_usize(&sec, "nI", None)?;
+        Ok(Box::new(lstm_layer(n_o, n_i)?))
+    })?;
+    hub.register("layers", "spacy-experimental.CorefClusterer.v1", |sec| {
+        let n_i = opt_usize(&sec, "nI", None)?;
+        let distance_embedding_size = opt_usize_val(&sec, "distance_embedding_size", 20)?;
+        let hidden_size = opt_usize_val(&sec, "hidden_size", 1024)?;
+        let depth = opt_usize_val(&sec, "depth", 1)?;
+        let dropout = opt_f32(&sec, "dropout", 0.3)?;
+        let antecedent_limit = opt_usize_val(&sec, "antecedent_limit", 50)?;
+        let antecedent_batch_size = opt_usize_val(&sec, "antecedent_batch_size", 512)?;
+        Ok(Box::new(coref_clusterer_layer(
+            n_i,
+            distance_embedding_size,
+            hidden_size,
+            depth,
+            dropout,
+            antecedent_limit,
+            antecedent_batch_size,
+        )?))
+    })?;
+    hub.register("layers", "spacy-experimental.HeadDataProvider.v1", |sec| {
+        let prefix = opt_string(&sec, "prefix", DEFAULT_CLUSTER_HEAD_PREFIX)?;
+        Ok(Box::new(head_data_provider(prefix)?))
+    })?;
+    hub.register("layers", "spacy-experimental.SpanResolverLayer.v1", |sec| {
+        let n_i = opt_usize(&sec, "nI", None)?;
+        let hidden_size = opt_usize_val(&sec, "hidden_size", 1024)?;
+        let distance_embedding_size = opt_usize_val(&sec, "distance_embedding_size", 64)?;
+        let conv_channels = opt_usize_val(&sec, "conv_channels", 4)?;
+        let window_size = opt_usize_val(&sec, "window_size", 1)?;
+        let max_distance = opt_usize_val(&sec, "max_distance", 128)?;
+        let dropout = opt_f32(&sec, "dropout", 0.3)?;
+        Ok(Box::new(span_resolver_layer(
+            n_i,
+            hidden_size,
+            distance_embedding_size,
+            conv_channels,
+            window_size,
+            max_distance,
+            dropout,
+        )?))
     })?;
 
     // @misc (7 candidate span suggesters)
@@ -297,30 +393,49 @@ pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
         "spacy-experimental.arc_labeler_scorer.v1",
         |_sec| Ok(Box::new(make_arc_labeler_scorer())),
     )?;
+    hub.register("scorers", "spacy-experimental.coref_scorer.v1", |sec| {
+        let prefix = opt_string(&sec, "span_cluster_prefix", DEFAULT_CLUSTER_PREFIX)?;
+        Ok(Box::new(make_coref_scorer(prefix)))
+    })?;
+    hub.register(
+        "scorers",
+        "spacy-experimental.span_resolver_scorer.v1",
+        |sec| {
+            let input_prefix = opt_string(&sec, "input_prefix", DEFAULT_CLUSTER_HEAD_PREFIX)?;
+            let output_prefix = opt_string(&sec, "output_prefix", DEFAULT_CLUSTER_PREFIX)?;
+            Ok(Box::new(make_span_resolver_scorer(
+                input_prefix,
+                output_prefix,
+            )))
+        },
+    )?;
 
     Ok(())
 }
 
-/// Build a [`RegistryHub`] containing all built-in spaCy training/ML registries plus all Phase 1
-/// `spacy-experimental` registries (`DQ-262`).
+/// Build a [`RegistryHub`] containing all built-in spaCy training/ML registries plus all
+/// `spacy-experimental` registries (`DQ-262`, `DQ-279`).
 pub fn experimental_registry_hub() -> Result<RegistryHub> {
     let mut hub = builtin_training_registry_hub()?;
     register_experimental_registries(&mut hub)?;
     Ok(hub)
 }
 
-/// Register all five Phase 1 trainable `spacy-experimental` components into `dispatch` via
-/// [`TrainingDispatchRegistry::register_trainable_pipe`] (`DQ-262`, `DQ-263`).
+/// Register all trainable and scorable `spacy-experimental` components into `dispatch`
+/// (`DQ-262`, `DQ-263`, `DQ-279`).
 pub fn register_experimental_dispatch(dispatch: &mut TrainingDispatchRegistry) {
     dispatch.register_trainable_pipe::<CharTaggerTokenizer>();
     dispatch.register_trainable_pipe::<CharNerTokenizer>();
     dispatch.register_trainable_pipe::<SpanFinder>();
     dispatch.register_trainable_pipe::<ArcPredicter>();
     dispatch.register_trainable_pipe::<ArcLabeler>();
+    dispatch.register_trainable_pipe::<CoreferenceResolver>();
+    dispatch.register_trainable_pipe::<SpanResolver>();
+    dispatch.register_scorable::<SpanCleaner>();
 }
 
-/// Build a [`TrainingDispatchRegistry`] pre-populated with all five Phase 1 `spacy-experimental`
-/// trainable components (`DQ-262`).
+/// Build a [`TrainingDispatchRegistry`] pre-populated with all `spacy-experimental`
+/// trainable and scorable components (`DQ-262`, `DQ-279`).
 #[must_use]
 pub fn experimental_dispatch_registry() -> TrainingDispatchRegistry {
     let mut dispatch = TrainingDispatchRegistry::new();

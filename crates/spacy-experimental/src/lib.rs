@@ -1,22 +1,28 @@
 //! Independent MIT satellite crate porting spaCy experimental components to pure safe Rust
-//! (`DQ-261`~`DQ-272`).
+//! (`DQ-261`~`DQ-281`).
 //!
-//! Phase 1 delivers:
+//! Delivers:
 //! - Explicit global-singleton-free registration (`FactoryRegistry`, `RegistryHub`,
 //!   `TrainingDispatchRegistry`) and convenience loaders (`blank`, `from_config`, `load_from_disk`)
 //! - Pure safe Rust shared neural layers (`PairwiseBilinearOp` / `BiaffineOp`, `BilinearOp`,
-//!   `FlattenerOp`, `SpanFinder.v1`, `PairwiseBilinear.v1`, `Bilinear.v1`)
+//!   `FlattenerOp`, `LstmOp`, `CorefClustererOp`, `HeadDataProviderOp`, `SpanResolverOp`)
+//!   and all five upstream architectures (`SpanFinder.v1`, `PairwiseBilinear.v1`, `Bilinear.v1`,
+//!   `Coref.v1`, `SpanResolver.v1`)
 //! - Character-level tokenization (`CharPretokenizer`, `CharTaggerTokenizer`, `CharNerTokenizer`)
 //! - Neural candidate span boundary detection (`SpanFinder`)
-//! - Seven `@misc` candidate span suggesters and six `@scorers` factories
+//! - Seven `@misc` candidate span suggesters and eight `@scorers` factories
 //! - Modular Biaffine dependency parsing (`ArcPredicter`, `ArcLabeler`, Chu-Liu-Edmonds MST)
+//! - Document-level coreference resolution (`CoreferenceResolver`), mention span reconstruction
+//!   (`SpanResolver`), and intermediate span cleanup (`SpanCleaner`)
 
 #![deny(unsafe_code)]
 
 // DD:DQ-261 — Enforce #![deny(unsafe_code)], unidirectional core dependencies, and zero new external crates for crates/spacy-experimental.
+// DD:DQ-279 — Export the complete Phase 1 and Phase 2 experimental component, layer, registry, and scorer surface.
 
 pub mod biaffine;
 pub mod char_tokenizer;
+pub mod coref;
 pub(crate) mod diag;
 pub mod error;
 pub mod layers;
@@ -34,6 +40,20 @@ pub use char_tokenizer::{
     CharNerTokenizer, CharPretokenizer, CharTaggerTokenizer, char_ner_tokenizer_factory_meta,
     char_pretokenizer_factory, char_tagger_tokenizer_factory_meta,
     register_char_ner_tokenizer_factory, register_char_tagger_tokenizer_factory,
+};
+pub use coref::{
+    COREF_DISTANCE_BUCKETS, COREF_DUMMY_EPSILON, COREF_LEAKY_RELU_SLOPE, ClusterEvaluator,
+    CorefClustererOp, CoreferenceResolver, DEFAULT_CLUSTER_HEAD_PREFIX, DEFAULT_CLUSTER_PREFIX,
+    HeadDataProviderOp, LstmOp, MentionClusters, SpanCleaner, SpanResolver, SpanResolverOp,
+    build_coref_model, build_default_coref_model, build_default_span_resolver_model,
+    build_span_resolver_model, coref_clusterer_layer, coref_factory_meta, create_gold_scores,
+    create_head_span_idxs, distance_bucket, doc2clusters, get_clusters_from_doc,
+    get_predicted_antecedents, get_predicted_clusters, get_sentence_ids, head_data_provider, lea,
+    lstm_layer, make_coref_scorer, make_default_coref_scorer, make_default_span_resolver_scorer,
+    make_span_resolver_scorer, matches_coref_prefix, register_coref_factory,
+    register_span_cleaner_factory, register_span_resolver_factory, score_coref_clusters,
+    score_span_predictions, span_cleaner_factory_meta, span_distance_bucket,
+    span_resolver_factory_meta, span_resolver_layer,
 };
 pub use layers::{
     BiaffineOp, BilinearOp, FlattenerOp, PairwiseBilinearOp, bilinear_layer, build_bilinear,

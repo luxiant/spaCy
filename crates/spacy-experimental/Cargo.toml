@@ -3,7 +3,7 @@ name = "spacy-experimental"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Independent MIT satellite crate porting spaCy experimental components (character tokenizers, SpanFinder, structural span suggesters, and Biaffine dependency parser) to pure safe Rust"
+description = "Independent MIT satellite crate porting spaCy experimental components (character tokenizers, SpanFinder, structural span suggesters, Biaffine dependency parser, and coreference resolution) to pure safe Rust"
 
 [features]
 default = []
@@ -20,3 +20,6 @@ spacy-ml = { workspace = true }
 spacy-training = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+spacy-displacy = { workspace = true }
