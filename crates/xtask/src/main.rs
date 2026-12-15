@@ -20,6 +20,7 @@ use serde_json::Value;
 // DD:DQ-6 — Implement ledger validation and unified CI runner in pure Rust xtask.
 // DD:DQ-236 — Enforce unidirectional satellite-to-core isolation boundary in workspace checks.
 // DD:DQ-237 — Add cargo xtask check-isolation using cargo tree and integrate it as Step 6/6 of cargo xtask ci.
+// DD:DQ-286 — Extend check-isolation blacklist with transformer external crates and burn while keeping core 10 untouched.
 
 const EXPECTED_SCHEMA_VERSION: &str = "1.0";
 const ALLOWED_DECISION_STATUSES: &[&str] = &["active", "superseded", "deprecated"];
@@ -49,6 +50,12 @@ const FORBIDDEN_EXTERNAL_CRATES: &[&str] = &[
     "stanza-resf",
     "docling",
     "candle-core",
+    "candle-nn",
+    "candle-transformers",
+    "tokenizers",
+    "safetensors",
+    "hf-hub",
+    "burn",
     "ort",
     "clap",
     "ureq",
@@ -980,7 +987,13 @@ spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
 udpipe-resf v0.1.0
 stanza-resf v0.1.0
 docling v0.1.0
-candle-core v0.9.0
+candle-core v0.11.1
+candle-nn v0.11.1
+candle-transformers v0.11.1
+tokenizers v0.23.2
+safetensors v0.8.0
+hf-hub v0.4.3
+burn v0.23.0
 ort v2.0.0
 clap v4.6.10
 ureq v3.6.0
@@ -993,6 +1006,37 @@ zip v2.6.1
             assert!(
                 errs.iter().any(|e| e.contains(forbidden)),
                 "expected error for forbidden crate `{forbidden}`, got: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn isolation_rejects_spacy_transformers_and_transformer_blacklist_entries() {
+        assert!(is_valid_source("sat-transformers-1 (2026-12-16)"));
+        let tree_out = "\
+spacy v0.1.0 (/ws/spacy)
+spacy-transformers v0.1.0 (/ws/spacy/crates/spacy-transformers)
+candle-nn v0.11.1
+candle-transformers v0.11.1
+tokenizers v0.23.2
+safetensors v0.8.0
+hf-hub v0.4.3
+burn v0.23.0
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let errs = validate_spacy_isolation(&parsed).unwrap_err();
+        for expected in [
+            "spacy-transformers",
+            "candle-nn",
+            "candle-transformers",
+            "tokenizers",
+            "safetensors",
+            "hf-hub",
+            "burn",
+        ] {
+            assert!(
+                errs.iter().any(|e| e.contains(expected)),
+                "expected isolation failure for `{expected}`, got: {errs:?}"
             );
         }
     }

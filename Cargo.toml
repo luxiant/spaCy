@@ -16,6 +16,7 @@ members = [
     "crates/spacy-stanza",
     "crates/spacy-layout",
     "crates/spacy-experimental",
+    "crates/spacy-transformers",
     "crates/xtask",
 ]
 
@@ -42,6 +43,11 @@ zip = { version = "2.6", default-features = false, features = ["deflate-flate2",
 udpipe-resf = { version = "1.0", default-features = false }
 stanza-resf = { version = "1.0", default-features = false }
 docling = { version = "2.100", default-features = false }
+candle-core = { version = "0.11", default-features = false }
+candle-nn = { version = "0.11", default-features = false }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+safetensors = { version = "0.8", default-features = false, features = ["std"] }
+hf-hub = { version = "0.4", default-features = false, features = ["ureq"] }
 spacy-infra = { path = "crates/spacy-infra" }
 spacy-tensor = { path = "crates/spacy-tensor" }
 spacy-alignments = { path = "crates/spacy-alignments" }
