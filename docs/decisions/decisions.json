@@ -2801,6 +2801,14 @@
       "basis": "소형 악성 zlib 스트림, 손상된 safetensors 헤더·형상, 및 과대·비정상 CoNLL-U 입력에 의한 무제한 메모리 할당과 패닉을 워크스페이스 전역에서 일관되게 차단하기 위함이다.",
       "source": "audit-cleanup-1 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-351",
+      "title": "audit-cleanup-1의 STOP-0 실측 기반 감사·정합 세칙(미사용 serde 제거·가산 훅 유지·전역 위생 0건·HTTP 이중 경로 및 RAII 정리·safetensors/DocBin/CoNLL-U 상한 세칙)",
+      "statement": "audit-cleanup-1의 위성 의존성 감사, 전역 코드 위생 정비, 및 서버·비신뢰 입력 안전성 보강은 STOP-0 현장 실측과 사후 판정에 따라 다음 여섯 가지 세부 규약을 적용한다. 첫째, 미실시 3개 위성 아크 5개 크레이트 중 미사용 본체 크레이트는 0건이며 유일한 미사용 프로덕션 의존성인 crates/spacy-experimental/Cargo.toml의 serde = { workspace = true } 1건을 제거한다(Cargo.lock 내부 1행 축소 한정, 루트 spacy 본체 10종·외부 81종 불변). 둘째, 본체 spacy-ml과 spacy-training의 위성 호환 가산 훅 10종은 전량 실사용 중이며 루트 src/lib.rs 과다 노출과 기본 함수·*_with 변형 간 구현 중복이 0건으로 실측되었으므로 v1.0.0 확장 계약으로 현행 유지한다. 셋째, crates/spacy-transformers/src/의 프로덕션 .unwrap_or_default( 5건을 명시적 match 또는 SpacyError 전파로 해소하고 pipeline/transformer.rs의 무의미한 잔여 빈 블록 1건을 삭제하며, 나머지 ? 전파·bool 폐기 let _ = 12건도 의미 있는 바인딩으로 정리하여 기계적 프로덕션 안전성·위생 감사 11개 항목 전량 0건을 달성한다. 넷째, crates/spacy-cli/src/commands/http.rs에 연결 타임아웃 30초를 공통 적용하고 메타데이터 조회 경로(60초 전역 타임아웃, 10 MiB 상한)와 아카이브 다운로드 경로(300초 전역 타임아웃, 2 GiB 상한)를 분리하며, download.rs의 staging_dir와 staged_final 임시 디렉터리에 RAII 가드(TempStagingGuard)를 적용하여 실패 시 자동 정리를 보장한다. 다섯째, crates/spacy-transformers/src/backend/{params.rs,device.rs}·encoders/loader.rs와 crates/spacy-llm/src/models/hf.rs 양쪽 모두에 100 MiB 헤더 크기 상한, pickle 확장자·매직 바이트(PK/0x80) 차단, 형상 및 바이트 길이 checked_mul 오버플로 차단, 그리고 부동소수점(F32/F64/F16/BF16) NaN·Inf 거부를 일관 적용한다. 여섯째, DocBin::from_bytes의 total_tokens·total_tokens * attrs.len()에 checked_add·checked_mul을 적용하고 cats·flags·span_groups는 len == lengths.len() || len == 0을 허용하되 그 외 길이 불일치를 SpacyError::Serialization으로 거부하며 user_data가 Some(list)일 때 list.len() == lengths.len()을 엄격 강제하고, CoNLL-U 3종 파서(spacy-cli convert, spacy-udpipe, spacy-stanza) 전반에 256 MiB 입력 크기 상한과 역전·0기반·중첩·범위 초과 MWT 및 범위 초과 HEAD의 명시적 SpacyError::InvalidInput 차단을 일관 적용한다.",
+      "basis": "audit-cleanup-1 STOP-0 단계에서 18개 워크스페이스 멤버 실물 코드와 Cargo.toml·Cargo.lock을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 6건의 세부 분기를 원장에 영구 보존하여, v1.0.0 기준 의존성 경계·전역 위생 0건·서버 및 비신뢰 입력 방어 규약을 명확히 유지하기 위함이다.",
+      "source": "audit-cleanup-1 (2026-12-16)",
+      "status": "active"
     }
   ]
 }
