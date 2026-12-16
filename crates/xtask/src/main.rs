@@ -21,6 +21,7 @@ use serde_json::Value;
 // DD:DQ-236 — Enforce unidirectional satellite-to-core isolation boundary in workspace checks.
 // DD:DQ-237 — Add cargo xtask check-isolation using cargo tree and integrate it as Step 6/6 of cargo xtask ci.
 // DD:DQ-286 — Extend check-isolation blacklist with transformer external crates and burn while keeping core 10 untouched.
+// DD:DQ-319 — Extend check-isolation blacklist with minijinja while preserving core 10 and 81 external crates.
 
 const EXPECTED_SCHEMA_VERSION: &str = "1.0";
 const ALLOWED_DECISION_STATUSES: &[&str] = &["active", "superseded", "deprecated"];
@@ -61,6 +62,7 @@ const FORBIDDEN_EXTERNAL_CRATES: &[&str] = &[
     "ureq",
     "tar",
     "zip",
+    "minijinja",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -999,6 +1001,7 @@ clap v4.6.10
 ureq v3.6.0
 tar v0.4.46
 zip v2.6.1
+minijinja v3.1.0
 ";
         let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
         let errs = validate_spacy_isolation(&parsed).unwrap_err();
@@ -1034,6 +1037,24 @@ burn v0.23.0
             "hf-hub",
             "burn",
         ] {
+            assert!(
+                errs.iter().any(|e| e.contains(expected)),
+                "expected isolation failure for `{expected}`, got: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn isolation_rejects_spacy_llm_and_minijinja_blacklist() {
+        assert!(is_valid_source("sat-llm-1 (2026-12-16)"));
+        let tree_out = "\
+spacy v0.1.0 (/ws/spacy)
+spacy-llm v0.1.0 (/ws/spacy/crates/spacy-llm)
+minijinja v3.1.0
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let errs = validate_spacy_isolation(&parsed).unwrap_err();
+        for expected in ["spacy-llm", "minijinja"] {
             assert!(
                 errs.iter().any(|e| e.contains(expected)),
                 "expected isolation failure for `{expected}`, got: {errs:?}"

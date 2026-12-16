@@ -1,0 +1,25 @@
+[package]
+name = "spacy-llm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Independent MIT LLM pipeline satellite crate for the Rust spaCy workspace (LLMWrapper, minijinja prompt templates, sharding, deterministic cache, and REST/HF/mock/external backends)."
+
+[features]
+default = []
+rest = ["dep:ureq"]
+hf = ["dep:tokenizers", "dep:safetensors"]
+
+[dependencies]
+spacy-infra = { workspace = true }
+spacy-core = { workspace = true }
+spacy-language = { workspace = true }
+spacy-rules = { workspace = true }
+spacy-ml = { workspace = true }
+spacy-training = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+minijinja = { workspace = true }
+ureq = { workspace = true, optional = true }
+tokenizers = { workspace = true, optional = true }
+safetensors = { workspace = true, optional = true }

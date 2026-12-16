@@ -2454,6 +2454,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3871,6 +3877,24 @@ dependencies = [
  "spacy-infra",
  "spacy-language",
  "spacy-rules",
+]
+
+[[package]]
+name = "spacy-llm"
+version = "0.1.0"
+dependencies = [
+ "minijinja",
+ "safetensors",
+ "serde",
+ "spacy-core",
+ "spacy-infra",
+ "spacy-language",
+ "spacy-ml",
+ "spacy-rules",
+ "spacy-training",
+ "tokenizers 0.23.2",
+ "tracing",
+ "ureq 3.6.0",
 ]
 
 [[package]]
