@@ -2521,6 +2521,14 @@
       "basis": "sat-transformers 아크 3개 페이즈의 모든 아키텍처 변경과 17개 워크스페이스 멤버 구성을 상주 설계 문서에 단일 기준으로 정합화하여 후속 sat-llm 아크의 정확한 기준선을 확립하기 위함이다.",
       "source": "sat-transformers-3 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-316",
+      "title": "sat-transformers-3의 STOP-0·STOP-3 실측 기반 호환 세칙(hf_token_pipe 4종 annotate·spacy-displacy dev-dep·엄격 model 해석·빈 문서 분류·docs/architecture.md 12-7 배치)",
+      "statement": "sat-transformers-3의 crates/spacy-transformers 경량 분류 파이프, 2층 교차 호환 검증, 및 docs/architecture.md 17개 멤버 일괄 갱신 계층은 원본 spacy-huggingface-pipelines(v0.0.4, MIT)와 현행 워크스페이스 코드베이스의 STOP-0·STOP-3 실측 대조 및 사후 판정에 따라 다음 다섯 가지 세부 호환 규약을 적용한다. 첫째, HFTokenClassificationPipe(hf_token_pipe)의 어노테이션 대상은 원본과 1:1 호환되도록 TokenCatAnnotate::{Ents, Spans(String), Tag, Pos} 4종을 모두 지원한다(Ents·Spans는 DQ-310 규약 준수 및 Spans(key) 평가 시 score_spans가 정본 spans_{key}_f 키를 산출하도록 정합화, Tag·Pos는 TokenMut::set_tag_str·TokenMut::set_pos_str 기록 및 Scorer::score_token_attr 평가 적용). 둘째, hf_token_pipe의 filter_spans는 spacy-rules 프로덕션 의존성을 추가하지 않고 token_classification.rs 내부 순수 안전 Rust 헬퍼로 구현하며, 1층 phase3_integration.rs의 spacy_displacy::render_doc 시각화 연계를 위해 crates/spacy-transformers/Cargo.toml의 [dev-dependencies]에만 spacy-displacy = { workspace = true }를 단독 추가한다(루트 Cargo.toml 무변경, 신규 외부 크레이트 0건, Cargo.lock 내부 spacy-transformers 블록 1행 추가 한정, check-isolation 본체 10종·외부 81종 불변). 셋째, hf_text_pipe와 hf_token_pipe 팩토리(from_config·add_pipe)는 model == \"\"을 SpacyError::Config로 거부하고 존재하는 로컬 디렉터리에서 config.json·safetensors·tokenizer.json을 적재하며, 미존재 경로·비경로 문자열은 #[cfg(feature = \"hub\")] 원격 경로가 아닌 한 즉시 SpacyError::Io 또는 SpacyError::Config로 거부해 조용한 무작위 폴백을 차단한다. 넷째, 원본 test_pipeline_components.py와 일치하게 hf_text_pipe는 빈·공백 문서(\"\", \" \")도 [CLS]/[SEP] 인코딩으로 분류해 doc.cats(또는 지정 확장)에 기록하되 특수 토큰조차 생성하지 않는 0-길이 인코딩만 빈 cats로 안전 통과시키고, hf_token_pipe는 빈·공백 문서를 어노테이션 없이 안전 통과시키며, 실측 원본 기본값(stride = 16 겹침 토큰 수, aggregation_strategy = \"average\", alignment_mode = \"strict\", annotate = \"ents\", Spans 지정 시 annotate_spans_key 필수 검증), encoders/loader.rs 내부 헬퍼 pub(crate) 승격 재사용, 및 5종 백본 공식 HF 분류 헤드 키 매핑을 정합 적용한다. 다섯째, docs/architecture.md는 기존 14개 대절 번호를 유지한 채 ## 12. 하위에 ### 12-7. crates/spacy-transformers 독립 배포 트랜스포머 위성을 신설하고 1절·2절·9절(spacy-training 3종 가산 훅)·12-1절(xtask 확장 블랙리스트)·13절·14절(후속 sat-llm 진입 경계)을 17개 워크스페이스 멤버 기준으로 일괄 갱신한다.",
+      "basis": "sat-transformers-3의 STOP-0 및 STOP-3 단계에서 원본 spacy-huggingface-pipelines, 현행 워크스페이스 코드베이스, 및 docs/architecture.md 구조를 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기와 score_spans 평가 키 정합 세칙을 원장에 영구 보존하여, F-1 원본 호환성과 본체 순수 MIT 격리 및 조용한 폴백 차단 기준을 명확히 유지하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
     }
   ]
 }
