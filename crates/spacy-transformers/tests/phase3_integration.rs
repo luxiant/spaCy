@@ -853,7 +853,8 @@ alignment_mode = "expand"
     let span_html = render_doc(&mixed_doc, DisplacyStyle::Span, &span_opts).unwrap();
     assert!(span_html.contains("Sarah"));
 
-    // Disk roundtrip of mixed 4-component pipeline
+    // Disk roundtrip of mixed 4-component pipeline (load_from_disk + spacy_ml::load_with_options)
+    // DD:DQ-352 — Verify spacy_ml::load_with_options linkage with injected spacy-transformers registries.
     let mixed_disk = tmp.join("mixed_pipeline_disk");
     nlp_mixed.to_disk(&mixed_disk, &[]).unwrap();
     let nlp_mixed_reloaded = load_from_disk(&mixed_disk).unwrap();
@@ -862,6 +863,25 @@ alignment_mode = "expand"
     assert_eq!(
         mixed_doc.span_group("hf_ner").unwrap().len(),
         mixed_doc_reloaded.span_group("hf_ner").unwrap().len()
+    );
+
+    let trf_factories = spacy_transformers::transformers_factory_registry().unwrap();
+    let trf_hub = spacy_transformers::transformers_registry_hub().unwrap();
+    let mut nlp_ml_loaded = spacy_ml::load_with_options(
+        &mixed_disk,
+        spacy_ml::LoadOptions {
+            factory_registry: Some(&trf_factories),
+            registry_hub: Some(&trf_hub),
+            ..spacy_ml::LoadOptions::default()
+        },
+    )
+    .unwrap();
+    let _connected = spacy_transformers::connect_transformer_listeners(&mut nlp_ml_loaded).unwrap();
+    let mixed_doc_ml = nlp_ml_loaded.call("Sarah lives in London").unwrap();
+    assert_eq!(mixed_doc.cats(), mixed_doc_ml.cats());
+    assert_eq!(
+        mixed_doc.span_group("hf_ner").unwrap().len(),
+        mixed_doc_ml.span_group("hf_ner").unwrap().len()
     );
 
     let _ = fs::remove_dir_all(&tmp);

@@ -1060,3 +1060,430 @@ span_coref_clusters_accuracy = 0.5
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// DD:DQ-352 — Verify single composite spacy-experimental pipeline (char_pretokenizer -> char_tagger_tokenizer -> tok2vec -> sentencizer -> span_finder -> spancat -> coref -> span_resolver -> span_cleaner) with evaluate_with_options, to_disk/load_from_disk/spacy_ml::load_with_options, and DocBin(store_user_data = true).
+#[test]
+fn axis3_composite_char_tokenizer_span_finder_spancat_coref_resolver_cleaner_e2e() {
+    use spacy_core::ExtValue;
+    use spacy_core::tokens::serialize::DEFAULT_DOCBIN_ATTRS;
+    use spacy_ml::pipeline::{SpanCategorizer, connect_tok2vec_listeners_with};
+    use spacy_ml::{LoadOptions, load_with_options};
+    use spacy_training::traits::{EvaluateOptions, LanguageTrainingExt};
+
+    let dir = fresh_temp_dir("composite_e2e");
+    let train_path = dir.join("train.spacy");
+    let dev_path = dir.join("dev.spacy");
+    let out_dir = dir.join("output");
+    let saved_dir = dir.join("saved_composite");
+
+    let base_nlp = blank("en").unwrap();
+    let text1 = "John Smith picked up the red ball and he threw it.";
+    let text2 = "Mary Jones found the blue cup and she washed it.";
+
+    let make_gold_doc = |text: &str| -> Doc {
+        let mut d = base_nlp.make_doc(text).unwrap();
+        d.token_mut(0).unwrap().set_sent_start(Some(true)).unwrap();
+        for i in 1..d.len() {
+            d.token_mut(i).unwrap().set_sent_start(Some(false)).unwrap();
+        }
+        let (h1_a, h1_b, h2_a, h2_b, c1_s, c1_e, c2_s, c2_e) = if text.starts_with("John") {
+            (1, 8, 6, 10, 0, 2, 5, 7)
+        } else {
+            (1, 7, 5, 9, 0, 2, 4, 6)
+        };
+        let per_id = base_nlp.vocab().strings().add("PERSON").unwrap();
+        let obj_id = base_nlp.vocab().strings().add("OBJECT").unwrap();
+
+        let mut sc = SpanGroup::new("sc");
+        sc.push(SpanRecord::with_label(c1_s, c1_e, per_id));
+        sc.push(SpanRecord::with_label(c2_s, c2_e, obj_id));
+        d.set_span_group("sc", sc).unwrap();
+
+        let mut h1 = SpanGroup::new("coref_head_clusters_1");
+        h1.push(SpanRecord::new(h1_a, h1_a + 1));
+        h1.push(SpanRecord::new(h1_b, h1_b + 1));
+        let mut h2 = SpanGroup::new("coref_head_clusters_2");
+        h2.push(SpanRecord::new(h2_a, h2_a + 1));
+        h2.push(SpanRecord::new(h2_b, h2_b + 1));
+        d.set_span_group("coref_head_clusters_1", h1).unwrap();
+        d.set_span_group("coref_head_clusters_2", h2).unwrap();
+
+        let mut c1 = SpanGroup::new("coref_clusters_1");
+        c1.push(SpanRecord::new(c1_s, c1_e));
+        c1.push(SpanRecord::new(h1_b, h1_b + 1));
+        let mut c2 = SpanGroup::new("coref_clusters_2");
+        c2.push(SpanRecord::new(c2_s, c2_e));
+        c2.push(SpanRecord::new(h2_b, h2_b + 1));
+        d.set_span_group("coref_clusters_1", c1).unwrap();
+        d.set_span_group("coref_clusters_2", c2).unwrap();
+        d
+    };
+
+    let gold1 = make_gold_doc(text1);
+    let gold2 = make_gold_doc(text2);
+    let mut db = DocBin::with_options(&DEFAULT_DOCBIN_ATTRS, true).unwrap();
+    db.add(&gold1).unwrap();
+    db.add(&gold2).unwrap();
+    db.to_disk(&train_path).unwrap();
+    db.to_disk(&dev_path).unwrap();
+
+    let cfg = Config::from_str(&format!(
+        r#"
+[paths]
+train = "{train}"
+dev = "{dev}"
+
+[system]
+seed = 42
+
+[nlp]
+lang = "en"
+pipeline = ["char_tagger_tokenizer", "tok2vec", "sentencizer", "span_finder", "spancat", "coref", "span_resolver", "span_cleaner"]
+batch_size = 2
+
+[nlp.tokenizer]
+@tokenizers = "spacy-experimental.char_pretokenizer.v1"
+
+[components]
+
+[components.char_tagger_tokenizer]
+factory = "experimental_char_tagger_tokenizer"
+
+[components.char_tagger_tokenizer.model]
+@architectures = "spacy.Tagger.v2"
+
+[components.char_tagger_tokenizer.model.tok2vec]
+@architectures = "spacy.HashEmbedCNN.v2"
+width = 16
+depth = 1
+embed_size = 64
+window_size = 2
+maxout_pieces = 2
+subword_features = false
+pretrained_vectors = false
+
+[components.tok2vec]
+factory = "tok2vec"
+
+[components.tok2vec.model]
+@architectures = "spacy.HashEmbedCNN.v2"
+pretrained_vectors = false
+width = 16
+depth = 1
+embed_size = 64
+window_size = 1
+maxout_pieces = 2
+subword_features = false
+
+[components.sentencizer]
+factory = "sentencizer"
+
+[components.span_finder]
+factory = "experimental_span_finder"
+threshold = 0.4
+predicted_key = "span_candidates"
+training_key = "sc"
+
+[components.span_finder.model]
+@architectures = "spacy-experimental.SpanFinder.v1"
+
+[components.span_finder.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 16
+upstream = "*"
+
+[components.span_finder.model.scorer]
+@layers = "spacy.LinearLogistic.v1"
+nO = 2
+nI = 16
+
+[components.spancat]
+factory = "spancat"
+spans_key = "sc"
+threshold = 0.5
+
+[components.spancat.suggester]
+@misc = "spacy-experimental.span_finder_suggester.v1"
+candidates_key = "span_candidates"
+
+[components.spancat.model]
+@architectures = "spacy.SpanCategorizer.v1"
+
+[components.spancat.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 16
+upstream = "*"
+
+[components.spancat.model.reducer]
+@layers = "spacy.mean_max_reducer.v1"
+hidden_size = 16
+
+[components.spancat.model.scorer]
+@layers = "spacy.LinearLogistic.v1"
+nO = null
+nI = 16
+
+[components.coref]
+factory = "experimental_coref"
+span_cluster_prefix = "coref_head_clusters"
+
+[components.coref.model]
+@architectures = "spacy-experimental.Coref.v1"
+distance_embedding_size = 8
+hidden_size = 24
+depth = 1
+dropout = 0.0
+antecedent_limit = 20
+antecedent_batch_size = 16
+
+[components.coref.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 16
+upstream = "*"
+
+[components.coref.scorer]
+@scorers = "spacy-experimental.coref_scorer.v1"
+span_cluster_prefix = "coref_head_clusters"
+
+[components.span_resolver]
+factory = "experimental_span_resolver"
+input_prefix = "coref_head_clusters"
+output_prefix = "coref_clusters"
+
+[components.span_resolver.model]
+@architectures = "spacy-experimental.SpanResolver.v1"
+hidden_size = 24
+distance_embedding_size = 12
+conv_channels = 4
+window_size = 1
+max_distance = 32
+prefix = "coref_head_clusters"
+
+[components.span_resolver.model.tok2vec]
+@architectures = "spacy.Tok2VecListener.v1"
+width = 16
+upstream = "*"
+
+[components.span_resolver.scorer]
+@scorers = "spacy-experimental.span_resolver_scorer.v1"
+input_prefix = "coref_head_clusters"
+output_prefix = "coref_clusters"
+
+[components.span_cleaner]
+factory = "experimental_span_cleaner"
+prefix = "coref_head_clusters"
+
+[corpora]
+
+[corpora.train]
+@readers = "spacy.Corpus.v1"
+path = ${{paths.train}}
+
+[corpora.dev]
+@readers = "spacy.Corpus.v1"
+path = ${{paths.dev}}
+
+[initialize]
+
+[training]
+seed = 42
+dropout = 0.0
+max_epochs = 4
+max_steps = 4
+eval_frequency = 2
+patience = 0
+accumulate_gradient = 1
+use_averages = false
+frozen_components = ["char_tagger_tokenizer"]
+train_corpus = "corpora.train"
+dev_corpus = "corpora.dev"
+annotating_components = ["char_tagger_tokenizer", "sentencizer", "span_finder"]
+
+[training.batcher]
+@batchers = "spacy.batch_by_sequence.v1"
+size = 2
+
+[training.optimizer]
+@optimizers = "Adam.v1"
+learn_rate = 0.01
+
+[training.score_weights]
+token_f = 0.2
+span_finder_span_candidates_f = 0.2
+spans_sc_f = 0.2
+coref_f = 0.2
+span_coref_clusters_accuracy = 0.2
+"#,
+        train = train_path.display(),
+        dev = dev_path.display(),
+    ))
+    .unwrap();
+
+    let factories = experimental_factory_registry().unwrap();
+    let hub = experimental_registry_hub().unwrap();
+    let dispatch = experimental_dispatch_registry();
+
+    let mut nlp = init_nlp_with_options(
+        &cfg,
+        InitNlpOptions {
+            ops: Some(Arc::new(CpuOps::deterministic())),
+            factory_registry: Some(&factories),
+            registry_hub: Some(&hub),
+            dispatch_registry: Some(&dispatch),
+            ..InitNlpOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(!nlp.tokenizer().is_serializable());
+    let t2v = nlp
+        .get_pipe("tok2vec")
+        .unwrap()
+        .as_any()
+        .downcast_ref::<Tok2Vec>()
+        .unwrap();
+    assert_eq!(t2v.listener_count(), 4);
+
+    // Pre-train char_tagger_tokenizer so char_pretokenizer -> char_tagger_tokenizer emits exact
+    // word boundaries for downstream SpanFinder -> spancat -> CoreferenceResolver -> SpanResolver.
+    {
+        let char_examples = vec![
+            Example::new(nlp.make_doc(text1).unwrap(), gold1.clone()).unwrap(),
+            Example::new(nlp.make_doc(text2).unwrap(), gold2.clone()).unwrap(),
+        ];
+        let mut char_opt = Optimizer::adam(AdamConfig {
+            learn_rate: FloatSchedule::constant(0.03).unwrap(),
+            use_averages: false,
+            ..AdamConfig::default()
+        })
+        .unwrap();
+        let char_pipe = nlp
+            .get_pipe_mut("char_tagger_tokenizer")
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<spacy_experimental::CharTaggerTokenizer>()
+            .unwrap();
+        TrainableComponent::initialize(char_pipe, &char_examples, None, 42).unwrap();
+        for _ in 0..80 {
+            let batch: Vec<Example> = char_examples
+                .iter()
+                .map(|eg| Example::new(eg.predicted.clone(), eg.reference.clone()).unwrap())
+                .collect();
+            let mut losses = BTreeMap::new();
+            char_pipe
+                .update(&batch, 0.0, Some(&mut char_opt), Some(&mut losses))
+                .unwrap();
+        }
+    }
+
+    let summary = train_with_options(
+        &mut nlp,
+        Some(&out_dir),
+        TrainOptions {
+            ops: Some(Arc::new(CpuOps::deterministic())),
+            registry_hub: Some(&hub),
+            dispatch_registry: Some(&dispatch),
+            ..TrainOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(summary.steps_completed >= 4);
+
+    // Evaluate full composite pipeline via LanguageTrainingExt::evaluate_with_options.
+    let eval_examples = vec![
+        Example::new(nlp.call(text1).unwrap(), gold1.clone()).unwrap(),
+        Example::new(nlp.call(text2).unwrap(), gold2.clone()).unwrap(),
+    ];
+    let scores = nlp
+        .evaluate_with_options(
+            &eval_examples,
+            &EvaluateOptions {
+                dispatch: Some(&dispatch),
+                ..EvaluateOptions::default()
+            },
+        )
+        .unwrap();
+    assert!(scores.contains_key("token_f"));
+    assert!(scores.contains_key("span_finder_span_candidates_f"));
+    assert!(scores.contains_key("spans_sc_f"));
+    assert!(scores.contains_key("coref_f"));
+    assert!(scores.contains_key("span_coref_clusters_accuracy"));
+
+    // Save pipeline and verify exact inference parity across both load_from_disk and spacy_ml::load_with_options.
+    nlp.to_disk(&saved_dir, &[]).unwrap();
+    let reloaded_exp = load_from_disk(&saved_dir).unwrap();
+    let mut reloaded_ml = load_with_options(
+        &saved_dir,
+        LoadOptions {
+            factory_registry: Some(&factories),
+            registry_hub: Some(&hub),
+            ops: Some(Arc::new(CpuOps::deterministic())),
+            ..LoadOptions::default()
+        },
+    )
+    .unwrap();
+    let ml_pipe_names: Vec<String> = reloaded_ml
+        .pipe_names()
+        .into_iter()
+        .map(String::from)
+        .collect();
+    for name in &ml_pipe_names {
+        if let Ok(pipe) = reloaded_ml.get_pipe_mut(name)
+            && let Some(sc) = pipe.as_any_mut().downcast_mut::<SpanCategorizer>()
+        {
+            sc.sync_suggester_with_hub(&hub).unwrap();
+        }
+    }
+    connect_tok2vec_listeners_with(&mut reloaded_ml, |pipe| dispatch.model_ref(pipe)).unwrap();
+
+    let doc_orig = nlp.call(text1).unwrap();
+    let doc_exp = reloaded_exp.call(text1).unwrap();
+    let doc_ml = reloaded_ml.call(text1).unwrap();
+
+    assert_eq!(doc_orig.text(), text1);
+    assert_eq!(doc_exp.text(), text1);
+    assert_eq!(doc_ml.text(), text1);
+    let words = |d: &Doc| -> Vec<String> { d.iter().map(|t| t.text().to_string()).collect() };
+    assert_eq!(words(&doc_orig), words(&doc_exp));
+    assert_eq!(words(&doc_orig), words(&doc_ml));
+    assert!(
+        !doc_ml
+            .spans()
+            .keys()
+            .any(|k| k.starts_with(DEFAULT_CLUSTER_HEAD_PREFIX)),
+        "SpanCleaner must strip intermediate coref_head_clusters_* keys after spacy_ml::load_with_options"
+    );
+    assert_eq!(
+        get_clusters_from_doc(&doc_orig, false, Some(DEFAULT_CLUSTER_PREFIX)).unwrap(),
+        get_clusters_from_doc(&doc_ml, false, Some(DEFAULT_CLUSTER_PREFIX)).unwrap()
+    );
+
+    // DocBin(store_user_data = true) roundtrip preserves spans and custom user_data.
+    let mut doc_with_meta = doc_ml.clone();
+    doc_with_meta.user_data_mut().insert(
+        spacy_core::tokens::underscore::UserDataKey::doc_ext("composite_marker"),
+        ExtValue::String(String::from("experimental_e2e")),
+    );
+    let mut out_bin = DocBin::with_options(&DEFAULT_DOCBIN_ATTRS, true).unwrap();
+    out_bin.add(&doc_with_meta).unwrap();
+    let bin_bytes = out_bin.to_bytes().unwrap();
+    let restored_bin = DocBin::from_bytes(&bin_bytes).unwrap();
+    let restored_docs = restored_bin
+        .get_docs(Arc::clone(reloaded_ml.vocab()))
+        .unwrap();
+    assert_eq!(restored_docs.len(), 1);
+    assert_eq!(restored_docs[0].text(), text1);
+    assert_eq!(
+        restored_docs[0]
+            .user_data()
+            .get(&spacy_core::tokens::underscore::UserDataKey::doc_ext(
+                "composite_marker"
+            )),
+        Some(&ExtValue::String(String::from("experimental_e2e")))
+    );
+    assert_eq!(
+        get_clusters_from_doc(&doc_with_meta, false, Some(DEFAULT_CLUSTER_PREFIX)).unwrap(),
+        get_clusters_from_doc(&restored_docs[0], false, Some(DEFAULT_CLUSTER_PREFIX)).unwrap()
+    );
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

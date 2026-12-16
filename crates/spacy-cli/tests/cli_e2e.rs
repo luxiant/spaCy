@@ -891,7 +891,9 @@ fn tier1_real_binary_process_and_exit_codes() {
         .output()
         .unwrap();
     assert_eq!(wheel_rej.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&wheel_rej.stderr).contains("wheel"));
+    let wheel_err = String::from_utf8_lossy(&wheel_rej.stderr);
+    assert!(wheel_err.contains("wheel"));
+    assert!(!wheel_err.contains("DD:"));
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -941,6 +943,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
         EXIT_ERROR,
     );
     assert!(err_tar.contains("Unsafe"));
+    assert!(!err_tar.contains("DD:"));
     assert!(!root.join("escaped.txt").exists());
 
     // 2. Malicious tar.gz with external symlink entry.
@@ -972,6 +975,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
         EXIT_ERROR,
     );
     assert!(err_sym.contains("symlink") || err_sym.contains("Unsafe"));
+    assert!(!err_sym.contains("DD:"));
 
     // 3. Malicious .whl (zip) with `../zip_escape.txt`.
     let bad_zip_path = root.join("evil.whl");
@@ -996,6 +1000,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
         EXIT_ERROR,
     );
     assert!(err_zip.contains("Unsafe"));
+    assert!(!err_zip.contains("DD:"));
     assert!(!root.join("zip_escape.txt").exists());
 
     // 4. Mock HTTP 404 and corrupt compatibility.json rejections.
@@ -1006,7 +1011,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     );
     let mock = MockHttpServer::start(routes);
 
-    run_expect_code(
+    let (_, err_404) = run_expect_code(
         &[
             "spacy",
             "download",
@@ -1018,7 +1023,8 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
         ],
         EXIT_ERROR,
     );
-    run_expect_code(
+    assert!(!err_404.contains("DD:"));
+    let (_, err_bad_json) = run_expect_code(
         &[
             "spacy",
             "download",
@@ -1030,6 +1036,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
         ],
         EXIT_ERROR,
     );
+    assert!(!err_bad_json.contains("DD:"));
     mock.shutdown();
 
     // 5. Usage exit code 2 via in-process parser.
@@ -1045,6 +1052,276 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     )
     .unwrap();
     assert!(render_doc(&d, DisplacyStyle::Ent, &RenderOptions::default()).is_ok());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+// DD:DQ-352 — Exhaustively verify exit 1 (with no DD: leak in stderr) and clap exit 2 across all 16 CLI subcommands plus the benchmark accuracy alias.
+#[test]
+fn tier1_all_16_subcommands_error_exit1_no_dd_and_clap_exit2_matrix() {
+    let root = temp_workspace("exit_matrix");
+    let missing_file = root.join("missing_input.cfg");
+    let missing_model = root.join("missing_model_dir");
+    let missing_spacy = root.join("missing_dev.spacy");
+    let out_dir = root.join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+
+    // Verify `benchmark accuracy` alias also succeeds (exit 0) on a tiny valid model + dev corpus.
+    let tiny_model = root.join("tiny_sent_model");
+    let tiny_dev = root.join("tiny_dev.spacy");
+    {
+        let mut nlp = spacy::blank("en").unwrap();
+        nlp.add_pipe("sentencizer", Default::default()).unwrap();
+        let doc = nlp.call("Hello world. Second sentence.").unwrap();
+        nlp.to_disk(&tiny_model, &[]).unwrap();
+        let mut db = DocBin::with_options(DocBin::new().attrs(), true).unwrap();
+        db.add(&doc).unwrap();
+        db.to_disk(&tiny_dev).unwrap();
+    }
+    let (acc_out, _) = run_ok(&[
+        "spacy",
+        "benchmark",
+        "accuracy",
+        tiny_model.to_str().unwrap(),
+        tiny_dev.to_str().unwrap(),
+    ]);
+    assert!(acc_out.contains("Results"));
+
+    // 1. Runtime / validation error matrix (exit 1, non-empty stderr, zero DD: leak) for all 16 subcommands + benchmark accuracy.
+    let mf = missing_file.to_str().unwrap();
+    let mm = missing_model.to_str().unwrap();
+    let ms = missing_spacy.to_str().unwrap();
+    let od = out_dir.to_str().unwrap();
+    let err1_cases: &[(&str, &[&str])] = &[
+        (
+            "init config",
+            &["spacy", "init", "config", "-", "--pipeline", "transformer"],
+        ),
+        (
+            "init fill-config",
+            &["spacy", "init", "fill-config", mf, "-"],
+        ),
+        ("convert", &["spacy", "convert", mf, od]),
+        ("debug config", &["spacy", "debug", "config", mf]),
+        ("debug data", &["spacy", "debug", "data", mf]),
+        ("debug model", &["spacy", "debug", "model", mf, "tagger"]),
+        (
+            "find-threshold",
+            &[
+                "spacy",
+                "find-threshold",
+                mm,
+                ms,
+                "textcat",
+                "threshold",
+                "cats_macro_f",
+            ],
+        ),
+        ("info", &["spacy", "info", mm]),
+        ("train", &["spacy", "train", mf]),
+        ("pretrain", &["spacy", "pretrain", mf, od]),
+        ("evaluate", &["spacy", "evaluate", mm, ms]),
+        (
+            "benchmark accuracy",
+            &["spacy", "benchmark", "accuracy", mm, ms],
+        ),
+        ("assemble", &["spacy", "assemble", mf, od]),
+        ("apply", &["spacy", "apply", mm, ms, od]),
+        ("benchmark speed", &["spacy", "benchmark", "speed", mm, ms]),
+        ("package", &["spacy", "package", mm, od]),
+        (
+            "download",
+            &["spacy", "download", mf, "--direct", "--install-dir", od],
+        ),
+    ];
+    assert_eq!(err1_cases.len(), 17);
+    for (label, args) in err1_cases {
+        let (_, stderr) = run_expect_code(args, EXIT_ERROR);
+        assert!(
+            !stderr.trim().is_empty(),
+            "{label} exited with 1 but produced empty stderr"
+        );
+        assert!(
+            !stderr.contains("DD:"),
+            "{label} leaked internal DD: marker into stderr: {stderr}"
+        );
+    }
+
+    // 2. clap argument syntax error matrix (exit 2) for all 16 subcommands + benchmark accuracy.
+    let err2_cases: &[(&str, &[&str])] = &[
+        ("init config", &["spacy", "init", "config"]),
+        ("init fill-config", &["spacy", "init", "fill-config"]),
+        ("convert", &["spacy", "convert"]),
+        ("debug config", &["spacy", "debug", "config"]),
+        ("debug data", &["spacy", "debug", "data"]),
+        ("debug model", &["spacy", "debug", "model"]),
+        ("find-threshold", &["spacy", "find-threshold"]),
+        ("info", &["spacy", "info", "--definitely-unknown-flag"]),
+        ("train", &["spacy", "train"]),
+        ("pretrain", &["spacy", "pretrain"]),
+        ("evaluate", &["spacy", "evaluate"]),
+        ("benchmark accuracy", &["spacy", "benchmark", "accuracy"]),
+        ("assemble", &["spacy", "assemble"]),
+        ("apply", &["spacy", "apply"]),
+        ("benchmark speed", &["spacy", "benchmark", "speed"]),
+        ("package", &["spacy", "package"]),
+        ("download", &["spacy", "download"]),
+    ];
+    assert_eq!(err2_cases.len(), 17);
+    for (label, args) in err2_cases {
+        let (_, stderr) = run_expect_code(args, EXIT_USAGE);
+        assert!(
+            !stderr.trim().is_empty(),
+            "{label} exited with 2 but produced empty stderr"
+        );
+        assert!(
+            !stderr.contains("DD:"),
+            "{label} leaked internal DD: marker into clap stderr: {stderr}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+// DD:DQ-352 — Verify audit-cleanup-1 safety limits (CoNLL-U MWT/HEAD, HTTP >10 MiB metadata, >10,000 archive entries, corrupted DocBin) reject via CLI with exit 1 and no DD: leak.
+#[test]
+fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
+    let root = temp_workspace("safety_limits");
+    let out_dir = root.join("out");
+    let install_dir = root.join("install");
+    fs::create_dir_all(&out_dir).unwrap();
+    fs::create_dir_all(&install_dir).unwrap();
+
+    // 1. convert rejects reversed MWT, overlapping MWT, and out-of-bounds HEAD with exit 1 and no DD:.
+    let bad_conllu_cases = [
+        (
+            "reversed_mwt.conllu",
+            "2-1\tdel\t_\t_\t_\t_\t_\t_\t_\t_\n1\tde\tde\tADP\t_\t_\t0\troot\t_\t_\n2\tel\tel\tDET\t_\t_\t1\tdet\t_\t_\n\n",
+        ),
+        (
+            "overlapping_mwt.conllu",
+            "1-2\tdel\t_\t_\t_\t_\t_\t_\t_\t_\n2-3\tal\t_\t_\t_\t_\t_\t_\t_\t_\n1\tde\tde\tADP\t_\t_\t0\troot\t_\t_\n2\tel\tel\tDET\t_\t_\t1\tdet\t_\t_\n3\tcafe\tcafe\tNOUN\t_\t_\t1\tobj\t_\t_\n\n",
+        ),
+        (
+            "bad_head.conllu",
+            "1\tHello\thello\tINTJ\t_\t_\t99\troot\t_\t_\n\n",
+        ),
+    ];
+    for (name, content) in bad_conllu_cases {
+        let p = root.join(name);
+        fs::write(&p, content).unwrap();
+        let (_, stderr) = run_expect_code(
+            &[
+                "spacy",
+                "convert",
+                p.to_str().unwrap(),
+                out_dir.to_str().unwrap(),
+                "--converter",
+                "conllu",
+            ],
+            EXIT_ERROR,
+        );
+        assert!(!stderr.trim().is_empty(), "{name} must report error");
+        assert!(
+            !stderr.contains("DD:"),
+            "{name} leaked DD: into stderr: {stderr}"
+        );
+    }
+
+    // 2. download rejects >10 MiB compatibility.json metadata via local mock TCP server.
+    let oversized_meta = vec![b' '; 10 * 1024 * 1024 + 1024];
+    let mut routes = BTreeMap::new();
+    routes.insert(String::from("/huge_compat.json"), (200, oversized_meta));
+    let mock = MockHttpServer::start(routes);
+    let (_, meta_err) = run_expect_code(
+        &[
+            "spacy",
+            "download",
+            "en_core_web_sm",
+            "--compatibility-url",
+            &format!("{}/huge_compat.json", mock.base_url()),
+            "--install-dir",
+            install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    mock.shutdown();
+    assert!(
+        meta_err.contains("limit") || meta_err.contains("exceed") || meta_err.contains("10485760"),
+        "expected metadata limit error, got: {meta_err}"
+    );
+    assert!(!meta_err.contains("DD:"));
+
+    // 3. download --direct rejects .tar.gz exceeding MAX_ARCHIVE_ENTRIES (10,000).
+    let many_entries_tar = root.join("too_many_entries.tar.gz");
+    {
+        let f = fs::File::create(&many_entries_tar).unwrap();
+        let gz = GzEncoder::new(f, Compression::fast());
+        let mut builder = tar::Builder::new(gz);
+        for i in 0..10_001usize {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Regular);
+            header.set_size(0);
+            header.set_mode(0o644);
+            header.set_cksum();
+            let path = format!("pkg/f_{i}.txt");
+            builder.append_data(&mut header, path, &[][..]).unwrap();
+        }
+        let gz = builder.into_inner().unwrap();
+        gz.finish().unwrap();
+    }
+    let (_, entry_err) = run_expect_code(
+        &[
+            "spacy",
+            "download",
+            many_entries_tar.to_str().unwrap(),
+            "--direct",
+            "--install-dir",
+            install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(
+        entry_err.contains("10000") || entry_err.contains("entries") || entry_err.contains("limit"),
+        "expected archive entry-limit error, got: {entry_err}"
+    );
+    assert!(!entry_err.contains("DD:"));
+
+    // 4. apply and evaluate reject corrupted/malformed DocBin .spacy files with exit 1 and no DD:.
+    let tiny_model = root.join("tiny_model");
+    {
+        let mut nlp = spacy::blank("en").unwrap();
+        nlp.add_pipe("sentencizer", Default::default()).unwrap();
+        nlp.to_disk(&tiny_model, &[]).unwrap();
+    }
+    let corrupt_spacy = root.join("corrupt.spacy");
+    fs::write(&corrupt_spacy, b"not-a-valid-zlib-docbin-stream").unwrap();
+    let apply_out = root.join("apply_out.spacy");
+
+    let (_, apply_err) = run_expect_code(
+        &[
+            "spacy",
+            "apply",
+            tiny_model.to_str().unwrap(),
+            corrupt_spacy.to_str().unwrap(),
+            apply_out.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(!apply_err.trim().is_empty());
+    assert!(!apply_err.contains("DD:"));
+
+    let (_, eval_err) = run_expect_code(
+        &[
+            "spacy",
+            "evaluate",
+            tiny_model.to_str().unwrap(),
+            corrupt_spacy.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(!eval_err.trim().is_empty());
+    assert!(!eval_err.contains("DD:"));
 
     let _ = fs::remove_dir_all(&root);
 }

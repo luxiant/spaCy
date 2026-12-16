@@ -58,10 +58,14 @@ fn tier3_live_network_download_and_load_en_core_web_sm() {
     let _ = fs::remove_dir_all(&install_dir);
 }
 
+// DD:DQ-353 — Require explicit SPACY_PYTHON environment variable instead of implicit python3 fallback.
 #[test]
-#[ignore = "requires Python spaCy environment specified via SPACY_PYTHON (or python3 with spacy installed)"]
+#[ignore = "requires Python spaCy environment specified via SPACY_PYTHON"]
 fn tier3_python_spacy_bidirectional_serialization_cross_load() {
-    let py_bin = std::env::var("SPACY_PYTHON").unwrap_or_else(|_| String::from("python3"));
+    let py_bin = std::env::var("SPACY_PYTHON").expect(
+        "set SPACY_PYTHON=/path/to/python3 (with spaCy installed) to run \
+         tier3_python_spacy_bidirectional_serialization_cross_load",
+    );
     let root = std::env::temp_dir().join(format!("spacy_tier3_py_compat_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();

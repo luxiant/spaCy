@@ -1138,6 +1138,24 @@ fixed_response = "TOPIC: Rust"
     let span_html = render_doc(&mixed_doc, DisplacyStyle::Span, &RenderOptions::default()).unwrap();
     assert!(span_html.contains("TOPIC"));
 
+    // DD:DQ-352 — Verify spacy_ml::load_with_options linkage with injected spacy-llm registries.
+    let llm_disk = temp.join("mixed_llm_ml_load");
+    mixed_nlp.to_disk(&llm_disk, &[]).unwrap();
+    let llm_factories = spacy_llm::llm_factory_registry().unwrap();
+    let llm_hub = llm_registry_hub().unwrap();
+    let ml_loaded_llm = spacy_ml::load_with_options(
+        &llm_disk,
+        spacy_ml::LoadOptions {
+            factory_registry: Some(&llm_factories),
+            registry_hub: Some(&llm_hub),
+            ..spacy_ml::LoadOptions::default()
+        },
+    )
+    .unwrap();
+    let ml_loaded_doc = ml_loaded_llm.call("Rust is fast. Rust is safe.").unwrap();
+    assert_eq!(ml_loaded_doc.sents().unwrap().len(), 2);
+    assert_eq!(ml_loaded_doc.span_group("sc").unwrap().len(), 2);
+
     // Direct ScorablePipe trait check on LLMWrapper
     let hub = llm_registry_hub().unwrap();
     assert_eq!(hub.names("llm_tasks").len(), 18);

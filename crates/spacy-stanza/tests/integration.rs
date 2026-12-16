@@ -164,8 +164,13 @@ fn tier1_downstream_matchers_rulers_overwrite_policy_displacy_docbin_and_scoring
     assert!(ent_html.contains("ORG"));
     assert!(ent_html.contains("GPE"));
 
-    // 7. DocBin serialization round-trip.
-    let mut docbin = DocBin::new();
+    // 7. DocBin(store_user_data = true) serialization round-trip (DD:DQ-352).
+    span_doc.user_data_mut().insert(
+        spacy_core::tokens::underscore::UserDataKey::doc_ext("stanza_source"),
+        spacy_core::ExtValue::String(String::from("tier1")),
+    );
+    let mut docbin =
+        DocBin::with_options(&spacy_core::tokens::serialize::DEFAULT_DOCBIN_ATTRS, true).unwrap();
     docbin.add(&span_doc).unwrap();
     let payload = docbin.to_bytes().unwrap();
     let restored_bin = DocBin::from_bytes(&payload).unwrap();
@@ -176,6 +181,14 @@ fn tier1_downstream_matchers_rulers_overwrite_policy_displacy_docbin_and_scoring
     assert_eq!(
         restored_docs[0].get(1).unwrap().dep_().unwrap().as_ref(),
         "nsubj"
+    );
+    assert_eq!(
+        restored_docs[0]
+            .user_data()
+            .get(&spacy_core::tokens::underscore::UserDataKey::doc_ext(
+                "stanza_source"
+            )),
+        Some(&spacy_core::ExtValue::String(String::from("tier1")))
     );
 
     // 8. TokenizerScoringExt::score using real StanzaTokenizer::from_offline_pretokenized.
@@ -267,6 +280,14 @@ fn tier1_pipe_multithread_determinism_and_disk_ml_load_roundtrip() {
     let ml_doc = ml_loaded.call("Rust Stanza bridge").unwrap();
     assert_eq!(ml_doc.len(), 3);
     assert_eq!(ml_doc.get(2).unwrap().lemma_().unwrap().as_ref(), "bridge");
+
+    // DD:DQ-352 — Verify LanguageTrainingExt::evaluate_with_options on spacy_ml::load_with_options pipeline.
+    use spacy_training::traits::{EvaluateOptions, LanguageTrainingExt};
+    let eval_ex = Example::new(ml_doc.clone(), ml_doc.clone()).unwrap();
+    let eval_scores = ml_loaded
+        .evaluate_with_options(&[eval_ex], &EvaluateOptions::default())
+        .unwrap();
+    assert_eq!(eval_scores.get("token_acc"), Some(&ScoreValue::Scalar(1.0)));
 
     let _ = fs::remove_dir_all(&tmp);
 }

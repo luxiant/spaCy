@@ -280,13 +280,15 @@ fn parity_accel_synthetic_six_stage_and_entity_linker() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// DD:DQ-353 — Reject unset SPACY_MODEL_DIR explicitly instead of silently passing when ignored test runs.
 #[test]
 #[ignore = "requires hardware accelerator and SPACY_MODEL_DIR pointing to en_core_web_sm"]
 fn parity_accel_real_en_core_web_sm_from_env() {
-    let Ok(model_dir) = std::env::var("SPACY_MODEL_DIR") else {
-        println!("[parity_accel_pipeline] SPACY_MODEL_DIR not set; skipping real model parity");
-        return;
-    };
+    let model_dir = std::env::var("SPACY_MODEL_DIR").expect(
+        "set SPACY_MODEL_DIR=/path/to/en_core_web_sm to run parity_accel_real_en_core_web_sm_from_env; \
+         example: SPACY_MODEL_DIR=/path/to/en_core_web_sm cargo test --release -p spacy-ml --features cuda \
+         --test parity_accel_pipeline parity_accel_real_en_core_web_sm_from_env -- --ignored --nocapture",
+    );
     let accel_ops: Arc<dyn Ops> =
         require_gpu(0).expect("hardware accelerator required for real model parity");
     let cpu_nlp = load_with_options(

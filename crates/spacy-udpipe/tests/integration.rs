@@ -173,8 +173,13 @@ fn tier1_downstream_matchers_rulers_displacy_docbin_and_scoring() {
     assert!(ent_html.contains("Prague"));
     assert!(ent_html.contains("GPE"));
 
-    // 6. DocBin serialization round-trip.
-    let mut docbin = DocBin::new();
+    // 6. DocBin(store_user_data = true) serialization round-trip (DD:DQ-352).
+    doc.user_data_mut().insert(
+        spacy_core::tokens::underscore::UserDataKey::doc_ext("udpipe_source"),
+        spacy_core::ExtValue::String(String::from("tier1")),
+    );
+    let mut docbin =
+        DocBin::with_options(&spacy_core::tokens::serialize::DEFAULT_DOCBIN_ATTRS, true).unwrap();
     docbin.add(&doc).unwrap();
     let payload = docbin.to_bytes().unwrap();
     let restored_bin = DocBin::from_bytes(&payload).unwrap();
@@ -186,6 +191,14 @@ fn tier1_downstream_matchers_rulers_displacy_docbin_and_scoring() {
         "nsubj"
     );
     assert_eq!(restored_docs[0].ents().len(), 1);
+    assert_eq!(
+        restored_docs[0]
+            .user_data()
+            .get(&spacy_core::tokens::underscore::UserDataKey::doc_ext(
+                "udpipe_source"
+            )),
+        Some(&spacy_core::ExtValue::String(String::from("tier1")))
+    );
 
     // 7. TokenizerScoringExt::score over &dyn DocTokenizer.
     let tok =
@@ -299,6 +312,15 @@ fn tier1_pipe_multithread_determinism_and_disk_ml_load_roundtrip() {
     let ml_doc = ml_loaded.call("del .").unwrap();
     assert_eq!(ml_doc.text(), expected.text());
     assert_eq!(ml_doc.len(), expected.len());
+
+    // DD:DQ-352 — Verify LanguageTrainingExt::evaluate_with_options on spacy_ml::load_with_options pipeline.
+    use spacy_training::traits::{EvaluateOptions, LanguageTrainingExt};
+    let eval_gold = ml_loaded.call("l .").unwrap();
+    let eval_ex = Example::new(eval_gold.clone(), eval_gold).unwrap();
+    let eval_scores = ml_loaded
+        .evaluate_with_options(&[eval_ex], &EvaluateOptions::default())
+        .unwrap();
+    assert_eq!(eval_scores.get("token_acc"), Some(&ScoreValue::Scalar(1.0)));
 
     let _ = fs::remove_dir_all(&tmp);
 }

@@ -711,6 +711,36 @@ fn tier1_downstream_core_pipeline_matchers_rulers_and_displacy() {
     assert!(span_html.contains("Report"));
     assert!(span_html.contains("2026"));
     assert!(span_html.contains("title"));
+
+    // DD:DQ-352 — Downstream Language to_disk / load_from_disk roundtrip preserves SpacyLayout linkage (DQ-258 non-Pipe boundary).
+    let saved_lang_dir = unique_temp_dir("downstream_lang_disk");
+    nlp.to_disk(&saved_lang_dir, &[]).unwrap();
+    let lang_reg = spacy_rules::builtin_language_registry().unwrap();
+    let factory_reg = spacy_rules::builtin_factory_registry().unwrap();
+    let reloaded_nlp = spacy_language::language::Language::load_from_disk(
+        &saved_lang_dir,
+        spacy_language::language::FromConfigOptions {
+            lang_registry: Some(&lang_reg),
+            factory_registry: Some(&factory_reg),
+            ..spacy_language::language::FromConfigOptions::default()
+        },
+    )
+    .unwrap();
+    let doc_reloaded = layout
+        .call_docling_json(&reloaded_nlp, multipage_docling_json())
+        .unwrap();
+    let doc_reloaded = reloaded_nlp.process_doc(doc_reloaded).unwrap();
+    assert_eq!(doc_reloaded.text(), doc.text());
+    assert_eq!(doc_reloaded.ents().len(), doc.ents().len());
+    assert_eq!(
+        doc_reloaded.layout_info().unwrap(),
+        doc.layout_info().unwrap()
+    );
+    assert_eq!(
+        doc_reloaded.layout_tables().unwrap().len(),
+        doc.layout_tables().unwrap().len()
+    );
+    let _ = std::fs::remove_dir_all(&saved_lang_dir);
 }
 
 #[test]
@@ -884,24 +914,39 @@ fn tier1_strict_error_paths_and_e088_guard() {
     assert_eq!(too_long.unwrap_err().code(), Some("E088"));
 }
 
+// DD:DQ-353 — Require explicit --features pdf and SPACY_LAYOUT_TEST_PDF without silent pass when ignored test runs.
 #[test]
 #[ignore = "requires SPACY_LAYOUT_TEST_PDF environment variable and --features pdf"]
 fn tier2_real_pdf_conversion_and_downstream_pipeline() {
-    let pdf_path = std::env::var("SPACY_LAYOUT_TEST_PDF")
-        .expect("set SPACY_LAYOUT_TEST_PDF to a real PDF file path");
-    let mut nlp = blank("xx").unwrap();
-    nlp.add_pipe_instance(
-        "sentencizer",
-        Box::new(Sentencizer::new("sentencizer")),
-        FactoryMeta::new("sentencizer"),
-        PipePosition::Last,
-    )
-    .unwrap();
-    let layout = SpacyLayout::new().unwrap();
-    let doc = layout.call_path(&nlp, &pdf_path).unwrap();
-    assert!(!doc.is_empty());
-    assert!(!doc.layout_spans().unwrap().is_empty());
-    assert!(!doc.layout_pages().unwrap().is_empty());
-    let doc = nlp.process_doc(doc).unwrap();
-    assert!(doc.is_sentenced());
+    #[cfg(not(feature = "pdf"))]
+    {
+        panic!(
+            "tier2_real_pdf_conversion_and_downstream_pipeline requires `--features pdf` and \
+             SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf; run: \
+             SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf cargo test -p spacy-layout --features pdf \
+             --test integration tier2_real_pdf_conversion_and_downstream_pipeline -- --ignored --nocapture"
+        );
+    }
+    #[cfg(feature = "pdf")]
+    {
+        let pdf_path = std::env::var("SPACY_LAYOUT_TEST_PDF").expect(
+            "set SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf to run \
+             tier2_real_pdf_conversion_and_downstream_pipeline",
+        );
+        let mut nlp = blank("xx").unwrap();
+        nlp.add_pipe_instance(
+            "sentencizer",
+            Box::new(Sentencizer::new("sentencizer")),
+            FactoryMeta::new("sentencizer"),
+            PipePosition::Last,
+        )
+        .unwrap();
+        let layout = SpacyLayout::new().unwrap();
+        let doc = layout.call_path(&nlp, &pdf_path).unwrap();
+        assert!(!doc.is_empty());
+        assert!(!doc.layout_spans().unwrap().is_empty());
+        assert!(!doc.layout_pages().unwrap().is_empty());
+        let doc = nlp.process_doc(doc).unwrap();
+        assert!(doc.is_sentenced());
+    }
 }

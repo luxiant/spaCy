@@ -2809,6 +2809,30 @@
       "basis": "audit-cleanup-1 STOP-0 단계에서 18개 워크스페이스 멤버 실물 코드와 Cargo.toml·Cargo.lock을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 6건의 세부 분기를 원장에 영구 보존하여, v1.0.0 기준 의존성 경계·전역 위생 0건·서버 및 비신뢰 입력 방어 규약을 명확히 유지하기 위함이다.",
       "source": "audit-cleanup-1 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-352",
+      "title": "17개 배포 크레이트 오프라인 E2E 공백 보강 계약(spacy-experimental 복합 연계·위성 6종 본체 끝단 연동·spacy-cli 종료 코드 0/1/2)",
+      "statement": "17개 배포 크레이트의 오프라인 E2E 공백을 세 축으로 보강한다. 첫째, crates/spacy-experimental/tests/에 char_pretokenizer -> 학습형 문자 토크나이저(experimental_char_tagger_tokenizer 또는 experimental_char_ner_tokenizer) -> SpanFinder -> spancat(span_finder_suggester.v1) -> CoreferenceResolver -> SpanResolver -> SpanCleaner -> Scorer/evaluate_with_options로 이어지는 복합 파이프라인 연계 시나리오와 to_disk·load_from_disk 왕복 및 spacy::load_with_options 경로 연동을 검증한다. 둘째, 전체 위성 6종(spacy-udpipe, spacy-stanza, spacy-layout, spacy-experimental, spacy-transformers, spacy-llm)이 본체 파이프라인(spacy::load_with_options 또는 from_config_with_options, Language::call, to_disk·load_from_disk, evaluate_with_options, DocBin(store_user_data = true))과 끝단까지 연동되는지 대조하고 실측에서 공백이 확인된 크레이트의 오프라인 통합 테스트만 표적 보강한다. 셋째, crates/spacy-cli/tests/cli_e2e.rs에서 16종 서브커맨드의 정상 종료(0), 런타임·검증 오류(1, stderr에 DD: 비노출), clap 인자 구문 오류(2), 및 audit-cleanup-1 안전성 상한 거부 경로가 누락 없이 검증되도록 보강한다.",
+      "basis": "v1.0.0 패키지 개명 및 배포 단계로 넘어가기 전에 17개 배포 크레이트 전반의 오프라인 종단간 연계 검증에서 누락된 고리를 메워 기능 동등성(F-1)과 회귀 방어선을 완결하기 위함이다.",
+      "source": "audit-cleanup-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-353",
+      "title": "선택 피처 전 조합 검증 매트릭스 및 #[ignore] 실환경 스모크 하네스 계약 전수 정비",
+      "statement": "기본 빌드(default = []) 외 선택 피처 전 조합에 대해 경고·오류 0건 검증 매트릭스를 고정한다. 워크스페이스 가속 피처 3종(--features cuda, --features apple-accelerate, --features \"cuda,apple-accelerate\")은 clippy --workspace --all-targets -- -D warnings, test --workspace, RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps로 검증하고, 위성 선택 피처 5종(-p spacy-layout --features pdf 컴파일·피처 게이트 정합성 확인, -p spacy-transformers --features hub --offline, -p spacy-llm --features rest, -p spacy-llm --features hf, -p spacy-llm --features \"rest,hf\")은 각 피처 프로파일의 clippy·test 경계에서 검증한다. 아울러 워크스페이스 전체 #[ignore] 실환경 검증 스위트에 대해 --all-targets 상시 컴파일·클리피 통과, 필수 환경변수(SPACY_MODEL_DIR, SPACY_PYTHON, SPACY_UDPIPE_MODEL_PATH, SPACY_STANZA_MODEL_DIR, SPACY_LAYOUT_TEST_PDF, SPACY_TRF_*, SPACY_LLM_*) 미설정 시 무음 통과(false-positive) 차단 및 일관된 안내·거부 규약 정합화, docs/architecture.md 13절 실행 명령과 실제 테스트 함수명·파일명·피처 플래그의 1:1 일치, 및 오프라인 CI에서의 네트워크·외부 모델·GPU 무접근 원칙을 강제한다.",
+      "basis": "v1.0.0 출시 전 수동·준오프라인 실환경 검증과 선택 피처 빌드에서 명령 불일치나 환경변수 누락으로 인한 거짓 통과(false-positive)가 발생하지 않도록 검증 하네스 계약을 일원화하기 위함이다.",
+      "source": "audit-cleanup-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-354",
+      "title": "audit-cleanup 아크 최종 6단계 CI·격리 증명 및 docs/architecture.md 18개 멤버 일괄 갱신 계약",
+      "statement": "audit-cleanup-2에서는 신규 외부 크레이트를 0건으로 유지하며(루트 Cargo.toml·Cargo.lock 및 .agents/rules/* 무변경), cargo xtask ci 6단계(check-isolation 루트 spacy 본체 10종·외부 81종 불변 포함), 전역 프로덕션 안전성·위생 감사 11개 항목 전량 0건, 및 선택 피처 전 조합 경고·오류 0건 통과를 audit-cleanup 아크 종결 관문으로 삼는다. 아울러 audit-cleanup-1에서 보류해 둔 docs/architecture.md를 기존 14개 대절 번호를 유지한 채 18개 워크스페이스 멤버 기준으로 일괄 갱신한다: 서문과 14-1절의 기존 DQ-1~DQ-343 표기 불일치 교정 및 audit-cleanup 아크 행 추가, 1절·12-6절의 crates/spacy-experimental 미사용 serde 제거 및 8·9절 본체 가산 훅 10종 v1.0.0 동결 명시, 3-4절·5-3절·10절·11절·12-2절·12-3절·12-7절·12-8절의 안전성 상한 계약(DQ-348~DQ-351) 반영, 13절의 2층 선택 피처 8종 매트릭스 확장 및 3층 #[ignore] 명령 1:1 정합화, 그리고 14-3절의 v1.0.0 의도적 비목표 지원 경계 5개 분류와 차기 pkg-docs 아크 진입 기준선 명시를 통합 반영한다.",
+      "basis": "audit-cleanup 아크 2개 페이즈의 의존성 정리, 안전성 상한, E2E 보강, 및 피처·실환경 검증 기준을 상주 설계 문서에 단일 기준으로 동결하여 차기 pkg-docs 아크가 재작업 없이 1.0.0 패키지 개명과 공개 문서 작성에 착수할 수 있게 하기 위함이다.",
+      "source": "audit-cleanup-2 (2026-12-16)",
+      "status": "active"
     }
   ]
 }

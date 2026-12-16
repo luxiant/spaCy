@@ -82,9 +82,14 @@ fn tier2_live_local_hf_model_dir_validation_smoke() {
     assert!(!ids.is_empty());
 }
 
+// DD:DQ-353 — Reject unfeatured live_backends execution explicitly instead of silently passing as a placeholder.
+#[cfg(not(any(feature = "rest", feature = "hf")))]
 #[test]
-#[ignore = "environment smoke placeholder when neither rest nor hf feature is enabled"]
+#[ignore = "requires --features rest (with SPACY_LLM_API_KEY) or --features hf (with SPACY_LLM_HF_MODEL_DIR)"]
 fn tier2_environment_variables_reference_smoke() {
-    let _rest_key = std::env::var("SPACY_LLM_API_KEY").ok();
-    let _hf_dir = std::env::var("SPACY_LLM_HF_MODEL_DIR").ok();
+    panic!(
+        "spacy-llm live_backends tests require `--features rest` (with SPACY_LLM_API_KEY and optional \
+         SPACY_LLM_REST_MODEL / SPACY_LLM_REST_ENDPOINT) or `--features hf` (with SPACY_LLM_HF_MODEL_DIR); \
+         re-run with `--features rest` or `--features hf`"
+    );
 }
