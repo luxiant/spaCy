@@ -1,12 +1,27 @@
 [package]
-name = "spacy-language"
+name = "spacy-resf-language"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Language orchestrator, rule-based Tokenizer, Pipe trait, FactoryRegistry, and parallel pipe execution for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-language"
+keywords = ["nlp", "spacy", "tokenizer", "pipeline", "language"]
+categories = ["text-processing"]
+include = ["/Cargo.toml", "/src/**"]
+
+[lib]
+name = "spacy_language"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-core = { path = "../spacy-core" }
+spacy-resf-infra = { workspace = true }
+spacy-resf-core = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 fancy-regex = { workspace = true }

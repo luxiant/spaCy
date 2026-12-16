@@ -22,9 +22,24 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
+rust-version = "1.95"
+repository = "https://github.com/luxiant/spacy"
+homepage = "https://github.com/luxiant/spacy"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+deprecated = "deny"
+future_incompatible = { level = "deny", priority = -1 }
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
 
 [workspace.dependencies]
 thiserror = "2.0"
@@ -50,34 +65,59 @@ tokenizers = { version = "0.23", default-features = false, features = ["fancy-re
 safetensors = { version = "0.8", default-features = false, features = ["std"] }
 hf-hub = { version = "0.4", default-features = false, features = ["ureq"] }
 minijinja = { version = "3.1", default-features = false, features = ["builtins", "std_collections"] }
-spacy-infra = { path = "crates/spacy-infra" }
-spacy-tensor = { path = "crates/spacy-tensor" }
-spacy-alignments = { path = "crates/spacy-alignments" }
-spacy-core = { path = "crates/spacy-core" }
-spacy-language = { path = "crates/spacy-language" }
-spacy-rules = { path = "crates/spacy-rules" }
-spacy-ml = { path = "crates/spacy-ml" }
-spacy-training = { path = "crates/spacy-training" }
-spacy-displacy = { path = "crates/spacy-displacy" }
+spacy-resf-infra = { version = "1.0.0", path = "crates/spacy-infra" }
+spacy-resf-tensor = { version = "1.0.0", path = "crates/spacy-tensor" }
+spacy-resf-alignments = { version = "1.0.0", path = "crates/spacy-alignments" }
+spacy-resf-core = { version = "1.0.0", path = "crates/spacy-core" }
+spacy-resf-language = { version = "1.0.0", path = "crates/spacy-language" }
+spacy-resf-rules = { version = "1.0.0", path = "crates/spacy-rules" }
+spacy-resf-ml = { version = "1.0.0", path = "crates/spacy-ml" }
+spacy-resf-training = { version = "1.0.0", path = "crates/spacy-training" }
+spacy-resf-displacy = { version = "1.0.0", path = "crates/spacy-displacy" }
+spacy-resf-cli = { version = "1.0.0", path = "crates/spacy-cli" }
+spacy-resf-udpipe = { version = "1.0.0", path = "crates/spacy-udpipe" }
+spacy-resf-stanza = { version = "1.0.0", path = "crates/spacy-stanza" }
+spacy-resf-layout = { version = "1.0.0", path = "crates/spacy-layout" }
+spacy-resf-experimental = { version = "1.0.0", path = "crates/spacy-experimental" }
+spacy-resf-transformers = { version = "1.0.0", path = "crates/spacy-transformers" }
+spacy-resf-llm = { version = "1.0.0", path = "crates/spacy-llm" }
 
 [package]
-name = "spacy"
+name = "spacy-resf"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure safe Rust implementation of spaCy for tokenization, rule matching, neural NLP pipelines, training, and visualization"
+documentation = "https://docs.rs/spacy-resf"
+keywords = ["nlp", "spacy", "tokenizer", "ner", "parsing"]
+categories = ["text-processing", "science", "algorithms"]
+include = ["/Cargo.toml", "/LICENSE", "/src/**"]
+
+[lib]
+name = "spacy"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+features = []
+
+[lints]
+workspace = true
 
 [features]
 default = []
-cuda = ["spacy-tensor/cuda", "spacy-ml/cuda", "spacy-training/cuda"]
-apple-accelerate = ["spacy-tensor/apple-accelerate", "spacy-ml/apple-accelerate", "spacy-training/apple-accelerate"]
+cuda = ["spacy-resf-tensor/cuda", "spacy-resf-ml/cuda", "spacy-resf-training/cuda"]
+apple-accelerate = ["spacy-resf-tensor/apple-accelerate", "spacy-resf-ml/apple-accelerate", "spacy-resf-training/apple-accelerate"]
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-tensor = { workspace = true }
-spacy-alignments = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
-spacy-rules = { workspace = true }
-spacy-ml = { workspace = true }
-spacy-training = { workspace = true }
-spacy-displacy = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-tensor = { workspace = true }
+spacy-resf-alignments = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
+spacy-resf-rules = { workspace = true }
+spacy-resf-ml = { workspace = true }
+spacy-resf-training = { workspace = true }
+spacy-resf-displacy = { workspace = true }

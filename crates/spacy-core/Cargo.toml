@@ -1,11 +1,26 @@
 [package]
-name = "spacy-core"
+name = "spacy-resf-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Core linguistic data structures (Vocab, StringStore, Vectors, Doc, Token, Span, Retokenizer, DocBin) for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-core"
+keywords = ["nlp", "spacy", "doc", "vocab", "docbin"]
+categories = ["text-processing", "data-structures"]
+include = ["/Cargo.toml", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_core"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-infra = { path = "../spacy-infra" }
-spacy-tensor = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-tensor = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }

@@ -1,19 +1,37 @@
 [package]
-name = "spacy-ml"
+name = "spacy-resf-ml"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Thinc-compatible neural layers and trainable NLP components (Tok2Vec, Tagger, Parser, NER, TextCat, SpanCat, EntityLinker) for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-ml"
+keywords = ["nlp", "spacy", "ner", "pos-tagging", "dependency-parsing"]
+categories = ["text-processing", "science", "algorithms"]
+include = ["/Cargo.toml", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_ml"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+features = []
+
+[lints]
+workspace = true
 
 [features]
 default = []
-cuda = ["spacy-tensor/cuda"]
-apple-accelerate = ["spacy-tensor/apple-accelerate"]
+cuda = ["spacy-resf-tensor/cuda"]
+apple-accelerate = ["spacy-resf-tensor/apple-accelerate"]
 
 [dependencies]
 serde = { workspace = true }
 tracing = { workspace = true }
-spacy-infra = { workspace = true }
-spacy-tensor = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
-spacy-rules = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-tensor = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
+spacy-resf-rules = { workspace = true }

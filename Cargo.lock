@@ -3771,80 +3771,80 @@ dependencies = [
 ]
 
 [[package]]
-name = "spacy"
-version = "0.1.0"
+name = "spacy-resf"
+version = "1.0.0"
 dependencies = [
- "spacy-alignments",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-tensor",
- "spacy-training",
+ "spacy-resf-alignments",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-tensor",
+ "spacy-resf-training",
 ]
 
 [[package]]
-name = "spacy-alignments"
-version = "0.1.0"
+name = "spacy-resf-alignments"
+version = "1.0.0"
 dependencies = [
- "spacy-infra",
- "spacy-tensor",
+ "spacy-resf-infra",
+ "spacy-resf-tensor",
 ]
 
 [[package]]
-name = "spacy-cli"
-version = "0.1.0"
+name = "spacy-resf-cli"
+version = "1.0.0"
 dependencies = [
  "clap",
  "flate2",
  "serde",
- "spacy",
- "spacy-displacy",
+ "spacy-resf",
+ "spacy-resf-displacy",
  "tar",
  "ureq 3.6.0",
  "zip 2.6.1",
 ]
 
 [[package]]
-name = "spacy-core"
-version = "0.1.0"
+name = "spacy-resf-core"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-infra",
- "spacy-tensor",
+ "spacy-resf-infra",
+ "spacy-resf-tensor",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-displacy"
-version = "0.1.0"
+name = "spacy-resf-displacy"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-core",
- "spacy-infra",
+ "spacy-resf-core",
+ "spacy-resf-infra",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-experimental"
-version = "0.1.0"
+name = "spacy-resf-experimental"
+version = "1.0.0"
 dependencies = [
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-tensor",
- "spacy-training",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-tensor",
+ "spacy-resf-training",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-infra"
-version = "0.1.0"
+name = "spacy-resf-infra"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "rmp-serde",
@@ -3855,148 +3855,148 @@ dependencies = [
 ]
 
 [[package]]
-name = "spacy-language"
-version = "0.1.0"
+name = "spacy-resf-language"
+version = "1.0.0"
 dependencies = [
  "fancy-regex 0.21.0",
  "serde",
- "spacy-core",
- "spacy-infra",
+ "spacy-resf-core",
+ "spacy-resf-infra",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-layout"
-version = "0.1.0"
+name = "spacy-resf-layout"
+version = "1.0.0"
 dependencies = [
  "docling",
  "serde",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-rules",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-rules",
 ]
 
 [[package]]
-name = "spacy-llm"
-version = "0.1.0"
+name = "spacy-resf-llm"
+version = "1.0.0"
 dependencies = [
  "minijinja",
  "safetensors",
  "serde",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-training",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-training",
  "tokenizers 0.23.2",
  "tracing",
  "ureq 3.6.0",
 ]
 
 [[package]]
-name = "spacy-ml"
-version = "0.1.0"
+name = "spacy-resf-ml"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-core",
- "spacy-infra",
- "spacy-language",
- "spacy-rules",
- "spacy-tensor",
+ "spacy-resf-core",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-rules",
+ "spacy-resf-tensor",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-rules"
-version = "0.1.0"
+name = "spacy-resf-rules"
+version = "1.0.0"
 dependencies = [
  "fancy-regex 0.21.0",
  "serde",
- "spacy-core",
- "spacy-infra",
- "spacy-language",
- "spacy-tensor",
+ "spacy-resf-core",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-tensor",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-stanza"
-version = "0.1.0"
+name = "spacy-resf-stanza"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-training",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-training",
  "stanza-resf",
 ]
 
 [[package]]
-name = "spacy-tensor"
-version = "0.1.0"
+name = "spacy-resf-tensor"
+version = "1.0.0"
 dependencies = [
  "cudarc",
  "faer",
  "rmp-serde",
  "serde",
- "spacy-infra",
+ "spacy-resf-infra",
 ]
 
 [[package]]
-name = "spacy-training"
-version = "0.1.0"
+name = "spacy-resf-training"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-alignments",
- "spacy-core",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-tensor",
+ "spacy-resf-alignments",
+ "spacy-resf-core",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-tensor",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-transformers"
-version = "0.1.0"
+name = "spacy-resf-transformers"
+version = "1.0.0"
 dependencies = [
  "candle-core",
  "candle-nn",
  "hf-hub",
  "safetensors",
  "serde",
- "spacy-alignments",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-tensor",
- "spacy-training",
+ "spacy-resf-alignments",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-tensor",
+ "spacy-resf-training",
  "tokenizers 0.23.2",
  "tracing",
 ]
 
 [[package]]
-name = "spacy-udpipe"
-version = "0.1.0"
+name = "spacy-resf-udpipe"
+version = "1.0.0"
 dependencies = [
  "serde",
- "spacy-core",
- "spacy-displacy",
- "spacy-infra",
- "spacy-language",
- "spacy-ml",
- "spacy-rules",
- "spacy-training",
+ "spacy-resf-core",
+ "spacy-resf-displacy",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
+ "spacy-resf-training",
  "udpipe-resf",
 ]
 
@@ -5260,7 +5260,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",

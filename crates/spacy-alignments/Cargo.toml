@@ -1,9 +1,24 @@
 [package]
-name = "spacy-alignments"
+name = "spacy-resf-alignments"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure safe Rust bidirectional token-to-token and subword alignment engine for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-alignments"
+keywords = ["nlp", "spacy", "tokenization", "alignment", "subword"]
+categories = ["text-processing", "algorithms"]
+include = ["/Cargo.toml", "/src/**"]
+
+[lib]
+name = "spacy_alignments"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-tensor = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-tensor = { workspace = true }

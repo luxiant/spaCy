@@ -1,8 +1,26 @@
 [package]
-name = "spacy-tensor"
+name = "spacy-resf-tensor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Deterministic dense, ragged, and padded tensor types, Ops trait, and CPU/CUDA/Accelerate linear algebra backends for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-tensor"
+keywords = ["nlp", "spacy", "tensor", "ndarray", "linear-algebra"]
+categories = ["science", "algorithms", "data-structures"]
+include = ["/Cargo.toml", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_tensor"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+features = []
+
+[lints]
+workspace = true
 
 [features]
 default = []
@@ -10,7 +28,7 @@ cuda = ["dep:cudarc"]
 apple-accelerate = []
 
 [dependencies]
-spacy-infra = { workspace = true }
+spacy-resf-infra = { workspace = true }
 serde = { workspace = true }
 rmp-serde = { workspace = true }
 faer = { workspace = true }

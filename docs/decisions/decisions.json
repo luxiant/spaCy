@@ -2841,6 +2841,54 @@
       "basis": "audit-cleanup-2 STOP-0 및 STOP-2 단계에서 17개 배포 크레이트의 통합 테스트, 전체 #[ignore] 26건, ort-sys 오프라인 링크 동작, 및 docs/architecture.md를 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, 차기 pkg-docs 아크 진입 시 오프라인 검증과 실환경 하네스 계약을 명확히 유지하기 위함이다.",
       "source": "audit-cleanup-2 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-356",
+      "title": "17개 배포 크레이트 spacy-resf/spacy-resf-* 개명(v1.0.0), [lib] name 보존, 및 내부 의존성·피처 전달 동기화 계약",
+      "statement": "비배포 도구인 crates/xtask(publish = false)를 제외한 17개 배포 대상 크레이트의 패키지명을 spacy-resf(루트 파사드) 및 spacy-resf-*(본체 9종 spacy-resf-{infra,tensor,alignments,core,language,rules,ml,training,displacy}, CLI spacy-resf-cli, 위성 6종 spacy-resf-{udpipe,stanza,layout,experimental,transformers,llm})로 일괄 개명하고 워크스페이스 버전을 1.0.0으로 정렬한다. 기존 디렉터리 경로(crates/spacy-*)와 모든 라이브러리 크레이트의 [lib] name(spacy, spacy_infra, spacy_tensor, spacy_alignments, spacy_core, spacy_language, spacy_rules, spacy_ml, spacy_training, spacy_displacy, spacy_cli, spacy_udpipe, spacy_stanza, spacy_layout, spacy_experimental, spacy_transformers, spacy_llm)은 그대로 유지하여 소비자와 내부 소스 코드의 use spacy::... 및 use spacy_*::... 경로 호환성(F-1)을 보존한다. 루트 [workspace.dependencies]의 내부 경로 의존성(version = \"1.0.0\", path = \"crates/spacy-*\"), 17개 멤버의 [dependencies]·[dev-dependencies], 및 선택·가속 피처 전달 경로(cuda, apple-accelerate)를 새 패키지명으로 일괄 동기화한다.",
+      "basis": "형제 프로젝트인 udpipe-resf 및 stanza-resf의 crates.io v1.0.0 배포 명명 선례와 통일성을 확보하면서도 라이브러리 식별자([lib] name) 보존으로 Python spaCy 대응 코드 연속성(F-1)과 기존 내부 모듈 경로를 깨뜨리지 않기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-357",
+      "title": "spacy-resf-cli 패키지 개명 및 실행 바이너리명 spacy-resf 전환 계약",
+      "statement": "crates/spacy-cli의 패키지명은 spacy-resf-cli로, 실행 바이너리명([[bin]] name)은 spacy-resf(doc = false 유지)로 확정하여 DQ-219의 [[bin]] name = \"spacy\" 설정을 갱신한다. 이에 맞추어 crates/spacy-cli/src/lib.rs의 clap 명령명과 crates/spacy-cli/tests/{cli_e2e.rs,external_compat.rs}의 CARGO_BIN_EXE_spacy_resf 참조 및 도움말·오류 단언을 일괄 동기화한다.",
+      "basis": "형제 프로젝트(udpipe-resf, stanza-resf)와의 CLI 바이너리 명명 일관성을 확보하고, 동일 호스트에 설치된 Python spacy CLI와 병행 운용할 때 발생하는 PATH 충돌을 원천 차단하기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-358",
+      "title": "crates/xtask check-isolation의 spacy-resf·본체 10종 화이트리스트 동기화 및 6단계 CI 유지 계약",
+      "statement": "crates/xtask/src/main.rs의 본체 의존성 트리 격리 검사(check-isolation) 실행 대상을 cargo tree -p spacy-resf --prefix none --edges normal로 전환하고, 승인 본체 라이브러리 화이트리스트(ALLOWED_CORE_WORKSPACE_CRATES) 10종을 새 패키지명(spacy-resf, spacy-resf-alignments, spacy-resf-core, spacy-resf-displacy, spacy-resf-infra, spacy-resf-language, spacy-resf-ml, spacy-resf-rules, spacy-resf-tensor, spacy-resf-training)으로 동기화하며 xtask 단위 테스트 픽스처도 일괄 갱신한다. 격리 대상 외부 크레이트 블랙리스트(FORBIDDEN_EXTERNAL_CRATES)와 루트 spacy-resf 전이적 일반 외부 의존성 81종 불변 및 6단계 cargo xtask ci(fmt -> clippy -> test -> doc -> check-ledger -> check-isolation) 구조를 유지한다.",
+      "basis": "DQ-236·DQ-237·DQ-286·DQ-319의 본체 순수 MIT 의존성 트리 격리 검사가 17개 배포 크레이트 개명 이후에도 동일하게 기계적 집행을 지속하도록 보장하기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-359",
+      "title": "17개 배포 크레이트 Cargo.toml 메타데이터, broken_intra_doc_links deny, 및 missing_docs·readme 단계 적용 계약",
+      "statement": "루트 [workspace.package]에 version = \"1.0.0\", edition = \"2024\", license = \"MIT\", rust-version(현행 도구체인 1.95 기준), repository, 및 homepage URL을 단일 선언하여 17개 배포 크레이트가 상속하도록 구성한다. 17개 배포 크레이트 개별 Cargo.toml에 고유 영문 description, documentation(\"https://docs.rs/<crate-name>\"), keywords(최대 5개), 정식 crates.io categories(최대 5개), 및 include/exclude 경계(spacy-resf-llm의 src/templates/*.jinja 16종 포함 보장)를 완비한다. readme = \"README.md\"는 이미 파일이 존재하는 위성 6종에만 유지·선언하고 나머지 11개 크레이트는 임시 빈 파일 생성을 배제하여 pkg-docs-2에서 README.md 작성과 함께 일괄 연결한다. 아울러 루트 [workspace.lints.rustdoc]에 broken_intra_doc_links = \"deny\"를 선언하고 17개 배포 크레이트에 [lints] workspace = true를 연결하며, missing_docs 린트 활성화 및 강도 확정은 Rustdoc 완비 시점인 pkg-docs-2에서 수행한다.",
+      "basis": "crates.io v1.0.0 배포 자격을 완비하고 인트라독 링크 깨짐을 컴파일 단계에서 차단하면서도, Rustdoc 보강 전 단계에서 임시 빈 README.md나 미문서화 린트 실패가 발생하지 않도록 단계 경계를 명확히 분리하기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-360",
+      "title": "크레이트별 이식 가능 피처 전용 [package.metadata.docs.rs] 설정 계약",
+      "statement": "선택 피처를 보유한 배포 크레이트 9종의 Cargo.toml에 안정 도구체인 호환(#![feature(doc_cfg)] 비의존)과 docs.rs 오프라인·비GPU 컨테이너 이식성을 보장하는 명시적 [package.metadata.docs.rs] 메타데이터를 선언한다(all-features = true 금지). spacy-resf, spacy-resf-tensor, spacy-resf-ml, spacy-resf-training, spacy-resf-cli, spacy-resf-experimental 6종과 spacy-resf-layout(1종, pdf 피처의 ort 바이너리 다운로드 배제)은 features = []로, spacy-resf-transformers는 features = [\"hub\"]로(candle-* 가속 피처 배제), spacy-resf-llm은 features = [\"rest\", \"hf\"]로 설정한다. 선택 피처가 없는 나머지 8종 크레이트는 [package.metadata.docs.rs]를 생략한다.",
+      "basis": "docs.rs의 오프라인 Linux x86_64 비GPU 빌드 환경에서 OS·GPU·바이너리 다운로드 의존 피처로 인한 문서 빌드 실패를 원천 차단하면서 이식 가능한 최대 공개 API 표면을 노출하기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-361",
+      "title": "pkg-docs-1 크로스 타깃 컴파일 검증(Windows·wasm32) 및 통합 품질 관문 계약",
+      "statement": "pkg-docs-1의 크로스 타깃 및 통합 품질 검증을 다음 다섯 관문으로 강제한다: (1) cargo check --workspace --target x86_64-pc-windows-gnu 및 로컬 타깃 추가(rustup target add wasm32-unknown-unknown) 후 cargo check -p spacy-resf-displacy --target wasm32-unknown-unknown 경고·오류 0건 통과, (2) docs.rs 이식 피처 문서 빌드(RUSTDOCFLAGS=\"-D warnings\" cargo doc -p spacy-resf-transformers --features hub --no-deps --offline 및 spacy-resf-llm --features \"rest,hf\" --no-deps) 경고·오류 0건 통과, (3) cargo xtask ci 6단계(본체 10종·외부 81종 불변, 기존 465 passed 기준 무회귀) 통과, (4) 선택 피처 8종(가속 3종 + 위성 5종) 경고·오류 0건 통과, (5) 신규 외부 크레이트 0건 및 docs/architecture.md·.agents/rules/* 무변경 유지(docs/architecture.md 최종 명칭 갱신은 pkg-docs-2에서 일괄 수행).",
+      "basis": "크레이트 개명과 매니페스트 정비 과정에서 기존 테스트·격리·선택 피처·크로스 타깃 호환성에 회귀가 없음을 기계적으로 증명하여 차기 pkg-docs-2 공개 문서 작성의 안정된 기준선을 확립하기 위함이다.",
+      "source": "pkg-docs-1 (2026-12-17)",
+      "status": "active"
     }
   ]
 }

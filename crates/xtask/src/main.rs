@@ -3,7 +3,7 @@
 //!
 //! Supported commands:
 //! - `cargo xtask check-ledger`: validates `docs/decisions/` registers and `// DD:` markers.
-//! - `cargo xtask check-isolation`: verifies root `spacy` normal dependencies exclude satellite and CLI crates.
+//! - `cargo xtask check-isolation`: verifies root `spacy-resf` normal dependencies exclude satellite and CLI crates.
 //! - `cargo xtask ci`: runs formatting, lints, tests, docs, ledger, and isolation checks sequentially.
 
 #![deny(unsafe_code)]
@@ -22,6 +22,7 @@ use serde_json::Value;
 // DD:DQ-237 — Add cargo xtask check-isolation using cargo tree and integrate it as Step 6/6 of cargo xtask ci.
 // DD:DQ-286 — Extend check-isolation blacklist with transformer external crates and burn while keeping core 10 untouched.
 // DD:DQ-319 — Extend check-isolation blacklist with minijinja while preserving core 10 and 81 external crates.
+// DD:DQ-358 — Sync check-isolation target and core 10 whitelist to spacy-resf workspace package names.
 
 const EXPECTED_SCHEMA_VERSION: &str = "1.0";
 const ALLOWED_DECISION_STATUSES: &[&str] = &["active", "superseded", "deprecated"];
@@ -35,16 +36,16 @@ const REGISTERS: &[&str] = &[
 ];
 const SCAN_ROOTS: &[&str] = &["src", "crates"];
 const ALLOWED_CORE_WORKSPACE_CRATES: &[&str] = &[
-    "spacy",
-    "spacy-infra",
-    "spacy-tensor",
-    "spacy-alignments",
-    "spacy-core",
-    "spacy-language",
-    "spacy-rules",
-    "spacy-ml",
-    "spacy-training",
-    "spacy-displacy",
+    "spacy-resf",
+    "spacy-resf-infra",
+    "spacy-resf-tensor",
+    "spacy-resf-alignments",
+    "spacy-resf-core",
+    "spacy-resf-language",
+    "spacy-resf-rules",
+    "spacy-resf-ml",
+    "spacy-resf-training",
+    "spacy-resf-displacy",
 ];
 const FORBIDDEN_EXTERNAL_CRATES: &[&str] = &[
     "udpipe-resf",
@@ -243,7 +244,13 @@ fn run_check_isolation(workspace_root: &Path) -> Result<IsolationReport, Vec<Str
     let output = Command::new(&cargo_bin)
         .current_dir(workspace_root)
         .args([
-            "tree", "-p", "spacy", "--prefix", "none", "--edges", "normal",
+            "tree",
+            "-p",
+            "spacy-resf",
+            "--prefix",
+            "none",
+            "--edges",
+            "normal",
         ])
         .output()
         .map_err(|err| vec![format!("failed to execute `cargo tree`: {err}")])?;
@@ -251,7 +258,7 @@ fn run_check_isolation(workspace_root: &Path) -> Result<IsolationReport, Vec<Str
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(vec![format!(
-            "`cargo tree -p spacy --prefix none --edges normal` exited with status {}: {}",
+            "`cargo tree -p spacy-resf --prefix none --edges normal` exited with status {}: {}",
             output.status,
             stderr.trim()
         )]);
@@ -302,16 +309,16 @@ fn parse_cargo_tree_packages(stdout: &str, workspace_root: &str) -> ParsedTreePa
 fn validate_spacy_isolation(parsed: &ParsedTreePackages) -> Result<IsolationReport, Vec<String>> {
     let mut errors = Vec::new();
 
-    if !parsed.workspace_crates.contains("spacy") {
+    if !parsed.workspace_crates.contains("spacy-resf") {
         errors.push(String::from(
-            "cargo tree output did not contain root workspace package `spacy`",
+            "cargo tree output did not contain root workspace package `spacy-resf`",
         ));
     }
 
     for pkg in &parsed.workspace_crates {
         if !ALLOWED_CORE_WORKSPACE_CRATES.contains(&pkg.as_str()) {
             errors.push(format!(
-                "unapproved workspace crate `{pkg}` found in `spacy` normal dependency tree (allowed: {})",
+                "unapproved workspace crate `{pkg}` found in `spacy-resf` normal dependency tree (allowed: {})",
                 ALLOWED_CORE_WORKSPACE_CRATES.join(", ")
             ));
         }
@@ -324,7 +331,7 @@ fn validate_spacy_isolation(parsed: &ParsedTreePackages) -> Result<IsolationRepo
     {
         if FORBIDDEN_EXTERNAL_CRATES.contains(&pkg.as_str()) {
             errors.push(format!(
-                "forbidden isolated crate `{pkg}` found in `spacy` normal dependency tree"
+                "forbidden isolated crate `{pkg}` found in `spacy-resf` normal dependency tree"
             ));
         }
     }
@@ -931,6 +938,7 @@ mod tests {
         assert!(is_valid_source("infra-1 (2026-12-09)"));
         assert!(is_valid_source("sat-bridge-1 (2026-12-15)"));
         assert!(is_valid_source("sat-bridge-12 (2026-12-15)"));
+        assert!(is_valid_source("pkg-docs-1 (2026-12-17)"));
 
         assert!(!is_valid_source("sat--bridge-1 (2026-12-15)"));
         assert!(!is_valid_source("-sat-1 (2026-12-15)"));
@@ -943,16 +951,16 @@ mod tests {
     #[test]
     fn isolation_passes_for_approved_core_ten_crates() {
         let tree_out = "\
-spacy v0.1.0 (/ws/spacy)
-spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
-spacy-tensor v0.1.0 (/ws/spacy/crates/spacy-tensor)
-spacy-alignments v0.1.0 (/ws/spacy/crates/spacy-alignments)
-spacy-core v0.1.0 (/ws/spacy/crates/spacy-core)
-spacy-language v0.1.0 (/ws/spacy/crates/spacy-language)
-spacy-rules v0.1.0 (/ws/spacy/crates/spacy-rules)
-spacy-ml v0.1.0 (/ws/spacy/crates/spacy-ml)
-spacy-training v0.1.0 (/ws/spacy/crates/spacy-training)
-spacy-displacy v0.1.0 (/ws/spacy/crates/spacy-displacy)
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-infra v1.0.0 (/ws/spacy/crates/spacy-infra)
+spacy-resf-tensor v1.0.0 (/ws/spacy/crates/spacy-tensor)
+spacy-resf-alignments v1.0.0 (/ws/spacy/crates/spacy-alignments)
+spacy-resf-core v1.0.0 (/ws/spacy/crates/spacy-core)
+spacy-resf-language v1.0.0 (/ws/spacy/crates/spacy-language)
+spacy-resf-rules v1.0.0 (/ws/spacy/crates/spacy-rules)
+spacy-resf-ml v1.0.0 (/ws/spacy/crates/spacy-ml)
+spacy-resf-training v1.0.0 (/ws/spacy/crates/spacy-training)
+spacy-resf-displacy v1.0.0 (/ws/spacy/crates/spacy-displacy)
 serde v1.0.229
 serde_derive v1.0.229 (proc-macro)
 faer v0.24.4 (*)
@@ -966,29 +974,29 @@ faer v0.24.4 (*)
     #[test]
     fn isolation_rejects_unapproved_workspace_satellite_and_cli_crates() {
         let tree_out = "\
-spacy v0.1.0 (/ws/spacy)
-spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
-spacy-udpipe v0.1.0 (/ws/spacy/crates/spacy-udpipe)
-spacy-stanza v0.1.0 (/ws/spacy/crates/spacy-stanza)
-spacy-cli v0.1.0 (/ws/spacy/crates/spacy-cli)
-xtask v0.1.0 (/ws/spacy/crates/xtask)
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-infra v1.0.0 (/ws/spacy/crates/spacy-infra)
+spacy-resf-udpipe v1.0.0 (/ws/spacy/crates/spacy-udpipe)
+spacy-resf-stanza v1.0.0 (/ws/spacy/crates/spacy-stanza)
+spacy-resf-cli v1.0.0 (/ws/spacy/crates/spacy-cli)
+xtask v1.0.0 (/ws/spacy/crates/xtask)
 ";
         let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
         let errs = validate_spacy_isolation(&parsed).unwrap_err();
-        assert!(errs.iter().any(|e| e.contains("spacy-udpipe")));
-        assert!(errs.iter().any(|e| e.contains("spacy-stanza")));
-        assert!(errs.iter().any(|e| e.contains("spacy-cli")));
+        assert!(errs.iter().any(|e| e.contains("spacy-resf-udpipe")));
+        assert!(errs.iter().any(|e| e.contains("spacy-resf-stanza")));
+        assert!(errs.iter().any(|e| e.contains("spacy-resf-cli")));
         assert!(errs.iter().any(|e| e.contains("xtask")));
     }
 
     #[test]
     fn isolation_rejects_forbidden_external_crates() {
         let tree_out = "\
-spacy v0.1.0 (/ws/spacy)
-spacy-infra v0.1.0 (/ws/spacy/crates/spacy-infra)
-udpipe-resf v0.1.0
-stanza-resf v0.1.0
-docling v0.1.0
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-infra v1.0.0 (/ws/spacy/crates/spacy-infra)
+udpipe-resf v1.0.0
+stanza-resf v1.0.0
+docling v2.100.0
 candle-core v0.11.1
 candle-nn v0.11.1
 candle-transformers v0.11.1
@@ -1017,8 +1025,8 @@ minijinja v3.1.0
     fn isolation_rejects_spacy_transformers_and_transformer_blacklist_entries() {
         assert!(is_valid_source("sat-transformers-1 (2026-12-16)"));
         let tree_out = "\
-spacy v0.1.0 (/ws/spacy)
-spacy-transformers v0.1.0 (/ws/spacy/crates/spacy-transformers)
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-transformers v1.0.0 (/ws/spacy/crates/spacy-transformers)
 candle-nn v0.11.1
 candle-transformers v0.11.1
 tokenizers v0.23.2
@@ -1029,7 +1037,7 @@ burn v0.23.0
         let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
         let errs = validate_spacy_isolation(&parsed).unwrap_err();
         for expected in [
-            "spacy-transformers",
+            "spacy-resf-transformers",
             "candle-nn",
             "candle-transformers",
             "tokenizers",
@@ -1048,13 +1056,13 @@ burn v0.23.0
     fn isolation_rejects_spacy_llm_and_minijinja_blacklist() {
         assert!(is_valid_source("sat-llm-1 (2026-12-16)"));
         let tree_out = "\
-spacy v0.1.0 (/ws/spacy)
-spacy-llm v0.1.0 (/ws/spacy/crates/spacy-llm)
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-llm v1.0.0 (/ws/spacy/crates/spacy-llm)
 minijinja v3.1.0
 ";
         let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
         let errs = validate_spacy_isolation(&parsed).unwrap_err();
-        for expected in ["spacy-llm", "minijinja"] {
+        for expected in ["spacy-resf-llm", "minijinja"] {
             assert!(
                 errs.iter().any(|e| e.contains(expected)),
                 "expected isolation failure for `{expected}`, got: {errs:?}"

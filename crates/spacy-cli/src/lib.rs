@@ -11,6 +11,7 @@
 // DD:DQ-222 — Wire all 6 execution/evaluation/inference/benchmark subcommands with 1:1 library delegation.
 // DD:DQ-225 — Wire spacy package subcommand.
 // DD:DQ-226 — Wire spacy download subcommand.
+// DD:DQ-357 — Rename CLI package to spacy-resf-cli and binary command name to spacy-resf.
 // DD:F-2 — Keep all external CLI/network/archive crate types strictly private.
 
 pub mod cli_io;
@@ -31,7 +32,7 @@ pub use common::{
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "spacy",
+    name = "spacy-resf",
     version,
     about = "Pure Rust spaCy Command-line Interface",
     arg_required_else_help = true

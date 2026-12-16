@@ -1,12 +1,26 @@
 [package]
-name = "spacy-displacy"
+name = "spacy-resf-displacy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Lightweight pure safe Rust displaCy SVG/HTML visualizer and optional local preview server"
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure safe Rust displaCy SVG and HTML visualizer with a bounded local preview server for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-displacy"
+keywords = ["nlp", "spacy", "displacy", "svg", "visualization"]
+categories = ["text-processing", "visualization", "web-programming::http-server"]
+include = ["/Cargo.toml", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_displacy"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-core = { workspace = true }
-spacy-infra = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-infra = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }

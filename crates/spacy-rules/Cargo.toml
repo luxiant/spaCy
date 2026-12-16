@@ -1,14 +1,29 @@
 [package]
-name = "spacy-rules"
+name = "spacy-resf-rules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Rule-based matchers (Matcher, PhraseMatcher, DependencyMatcher), rulers, Lemmatizer, KnowledgeBase, and English language rules for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-rules"
+keywords = ["nlp", "spacy", "matcher", "lemmatizer", "knowledge-base"]
+categories = ["text-processing", "algorithms"]
+include = ["/Cargo.toml", "/src/**"]
+
+[lib]
+name = "spacy_rules"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-tensor = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-tensor = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 fancy-regex = { workspace = true }

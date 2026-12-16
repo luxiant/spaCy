@@ -1,9 +1,27 @@
 [package]
-name = "spacy-llm"
+name = "spacy-resf-llm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Independent MIT LLM pipeline satellite crate for the Rust spaCy workspace (LLMWrapper, minijinja prompt templates, sharding, deterministic cache, and REST/HF/mock/external backends)."
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+description = "Structured LLM pipeline components (LLMWrapper, minijinja prompt templates, sharding, cache, and REST/HF/mock/external backends) for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-llm"
+keywords = ["nlp", "spacy", "llm", "prompt-templates", "minijinja"]
+categories = ["text-processing", "science", "network-programming"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_llm"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+features = ["rest", "hf"]
+
+[lints]
+workspace = true
 
 [features]
 default = []
@@ -11,12 +29,12 @@ rest = ["dep:ureq"]
 hf = ["dep:tokenizers", "dep:safetensors"]
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
-spacy-rules = { workspace = true }
-spacy-ml = { workspace = true }
-spacy-training = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
+spacy-resf-rules = { workspace = true }
+spacy-resf-ml = { workspace = true }
+spacy-resf-training = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 minijinja = { workspace = true }
@@ -25,4 +43,4 @@ tokenizers = { workspace = true, optional = true }
 safetensors = { workspace = true, optional = true }
 
 [dev-dependencies]
-spacy-displacy = { workspace = true }
+spacy-resf-displacy = { workspace = true }

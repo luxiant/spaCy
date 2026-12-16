@@ -2,12 +2,12 @@
 //!
 //! Run on an NVIDIA CUDA machine with:
 //! ```text
-//! cargo test --release -p spacy-ml --features cuda --test parity_accel_pipeline -- --ignored --nocapture
+//! cargo test --release -p spacy-resf-ml --features cuda --test parity_accel_pipeline -- --ignored --nocapture
 //! ```
 //!
 //! Run on an Apple Silicon macOS machine with:
 //! ```text
-//! cargo test --release -p spacy-ml --features apple-accelerate --test parity_accel_pipeline -- --ignored --nocapture
+//! cargo test --release -p spacy-resf-ml --features apple-accelerate --test parity_accel_pipeline -- --ignored --nocapture
 //! ```
 //!
 //! Optionally set `SPACY_MODEL_DIR=/path/to/en_core_web_sm` to also cross-check a real spaCy model.
@@ -286,7 +286,7 @@ fn parity_accel_synthetic_six_stage_and_entity_linker() {
 fn parity_accel_real_en_core_web_sm_from_env() {
     let model_dir = std::env::var("SPACY_MODEL_DIR").expect(
         "set SPACY_MODEL_DIR=/path/to/en_core_web_sm to run parity_accel_real_en_core_web_sm_from_env; \
-         example: SPACY_MODEL_DIR=/path/to/en_core_web_sm cargo test --release -p spacy-ml --features cuda \
+         example: SPACY_MODEL_DIR=/path/to/en_core_web_sm cargo test --release -p spacy-resf-ml --features cuda \
          --test parity_accel_pipeline parity_accel_real_en_core_web_sm_from_env -- --ignored --nocapture",
     );
     let accel_ops: Arc<dyn Ops> =

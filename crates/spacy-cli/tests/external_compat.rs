@@ -2,7 +2,7 @@
 //! with `--all-targets` to guarantee zero bit-rot) (`DQ-228`).
 //!
 //! Run manually when network access or a local Python `spaCy` installation is available:
-//! - `cargo test -p spacy-cli --test external_compat -- --ignored --nocapture`
+//! - `cargo test -p spacy-resf-cli --test external_compat -- --ignored --nocapture`
 
 use std::fs;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ fn tier3_live_network_download_and_load_en_core_web_sm() {
     let (io, cap) = CliIo::captured();
     let code = run_cli_from_args(
         [
-            "spacy",
+            "spacy-resf",
             "download",
             "en_core_web_sm",
             "--install-dir",

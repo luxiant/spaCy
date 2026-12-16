@@ -28,6 +28,10 @@
 // DD:DQ-227 — Re-export spacy::displacy, core visualization symbols, and util::default_models_dir through the top-level spacy facade without spacy::prelude.
 // DD:DQ-235 — Re-export spacy_alignments as spacy::alignments while preserving spacy::training::alignment and spacy::Alignment backward compatibility.
 // DD:DQ-238 — Expose spacy::alignments, DocTokenizer, and DocTokenizerFactory through the top-level spacy facade without spacy::prelude.
+// DD:DQ-356 — Rename publishable workspace packages to spacy-resf/spacy-resf-* v1.0.0 while preserving [lib] name = "spacy" and internal library paths.
+// DD:DQ-359 — Declare workspace metadata, include whitelists, and workspace lints with broken_intra_doc_links denied across publishable crates.
+// DD:DQ-360 — Configure portable-only [package.metadata.docs.rs] features across feature-bearing publishable crates.
+// DD:DQ-361 — Gate pkg-docs-1 on Windows/wasm32 cross-target checks, portable docs.rs builds, 8 optional features, and 6-stage CI.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub mod alignments {
     //! Pure safe Rust bidirectional token alignment surface re-exported from `spacy_alignments` (`DQ-235`, `DQ-238`).

@@ -1,19 +1,34 @@
 [package]
-name = "spacy-stanza"
+name = "spacy-resf-stanza"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Independent MIT Stanza DocTokenizer adapter for the Rust spaCy workspace."
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+description = "Stanford Stanza DocTokenizer adapter crate backed by stanza-resf for spacy-resf pipelines"
+documentation = "https://docs.rs/spacy-resf-stanza"
+keywords = ["nlp", "spacy", "stanza", "conllu", "tokenizer"]
+categories = ["text-processing", "parsing"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_stanza"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
-spacy-rules = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
+spacy-resf-rules = { workspace = true }
 stanza-resf = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
-spacy-displacy = { workspace = true }
-spacy-training = { workspace = true }
-spacy-ml = { workspace = true }
+spacy-resf-displacy = { workspace = true }
+spacy-resf-training = { workspace = true }
+spacy-resf-ml = { workspace = true }

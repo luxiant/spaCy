@@ -1,7 +1,7 @@
 //! Dependency-free `std::time::Instant` release allocation benchmarks for `O-3` evaluation.
 //!
 //! Run with:
-//! `cargo test -p spacy-core --release -- --ignored --nocapture`
+//! `cargo test -p spacy-resf-core --release -- --ignored --nocapture`
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -27,7 +27,7 @@ fn build_sample_words(count: usize, vocab_size: usize) -> (Vec<String>, Vec<bool
 }
 
 #[test]
-#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-core --release -- --ignored --nocapture`"]
+#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-resf-core --release -- --ignored --nocapture`"]
 fn bench_o3_single_large_doc_10k_tokens() {
     const N_TOKENS: usize = 10_000;
     const VOCAB_SIZE: usize = 2_000;
@@ -65,7 +65,7 @@ fn bench_o3_single_large_doc_10k_tokens() {
 }
 
 #[test]
-#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-core --release -- --ignored --nocapture`"]
+#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-resf-core --release -- --ignored --nocapture`"]
 fn bench_o3_batch_10k_docs_20_tokens() {
     const N_DOCS: usize = 10_000;
     const TOKENS_PER_DOC: usize = 20;
@@ -108,7 +108,7 @@ fn bench_o3_batch_10k_docs_20_tokens() {
 }
 
 #[test]
-#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-core --release -- --ignored --nocapture`"]
+#[ignore = "O-3 release benchmark: run with `cargo test -p spacy-resf-core --release -- --ignored --nocapture`"]
 fn bench_o3_docbin_roundtrip_and_retokenize_1k_docs() {
     const N_DOCS: usize = 1_000;
     let vocab = Arc::new(Vocab::new());

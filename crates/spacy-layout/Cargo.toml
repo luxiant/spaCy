@@ -1,21 +1,39 @@
 [package]
-name = "spacy-layout"
+name = "spacy-resf-layout"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Independent MIT document layout preprocessing satellite crate backed by docling for the Rust spaCy workspace."
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+description = "Document layout preprocessing crate backed by docling for spacy-resf pipelines"
+documentation = "https://docs.rs/spacy-resf-layout"
+keywords = ["nlp", "spacy", "docling", "layout", "pdf"]
+categories = ["text-processing", "parsing"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_layout"
+path = "src/lib.rs"
+
+[package.metadata.docs.rs]
+features = []
+
+[lints]
+workspace = true
 
 [features]
 default = []
 pdf = ["docling/pdf"]
 
 [dependencies]
-spacy-infra = { workspace = true }
-spacy-core = { workspace = true }
-spacy-language = { workspace = true }
+spacy-resf-infra = { workspace = true }
+spacy-resf-core = { workspace = true }
+spacy-resf-language = { workspace = true }
 serde = { workspace = true }
 docling = { workspace = true }
 
 [dev-dependencies]
-spacy-rules = { workspace = true }
-spacy-displacy = { workspace = true }
+spacy-resf-rules = { workspace = true }
+spacy-resf-displacy = { workspace = true }

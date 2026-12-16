@@ -1,23 +1,40 @@
 [package]
-name = "spacy-cli"
+name = "spacy-resf-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure safe Rust spaCy command-line interface (spacy)"
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Pure safe Rust command-line interface (spacy-resf) for config initialization, conversion, training, evaluation, packaging, and model download"
+documentation = "https://docs.rs/spacy-resf-cli"
+keywords = ["nlp", "spacy", "cli", "conllu", "training"]
+categories = ["command-line-utilities", "text-processing"]
+include = ["/Cargo.toml", "/src/**", "/tests/**"]
+
+[lib]
+name = "spacy_cli"
+path = "src/lib.rs"
 
 [[bin]]
-name = "spacy"
+name = "spacy-resf"
 path = "src/main.rs"
 doc = false
 
+[package.metadata.docs.rs]
+features = []
+
+[lints]
+workspace = true
+
 [features]
 default = []
-cuda = ["spacy/cuda"]
-apple-accelerate = ["spacy/apple-accelerate"]
+cuda = ["spacy-resf/cuda"]
+apple-accelerate = ["spacy-resf/apple-accelerate"]
 
 [dependencies]
-spacy = { path = "../.." }
-spacy-displacy = { workspace = true }
+spacy-resf = { version = "1.0.0", path = "../.." }
+spacy-resf-displacy = { workspace = true }
 serde = { workspace = true }
 flate2 = { workspace = true }
 clap = { workspace = true }

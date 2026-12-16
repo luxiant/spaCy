@@ -923,7 +923,7 @@ fn tier2_real_pdf_conversion_and_downstream_pipeline() {
         panic!(
             "tier2_real_pdf_conversion_and_downstream_pipeline requires `--features pdf` and \
              SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf; run: \
-             SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf cargo test -p spacy-layout --features pdf \
+             SPACY_LAYOUT_TEST_PDF=/path/to/document.pdf cargo test -p spacy-resf-layout --features pdf \
              --test integration tier2_real_pdf_conversion_and_downstream_pipeline -- --ignored --nocapture"
         );
     }

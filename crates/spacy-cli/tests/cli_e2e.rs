@@ -154,7 +154,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
     // 1. init config (tagger + parser + ner + pretraining)
     let cfg_path = root.join("config.cfg");
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "init",
         "config",
         cfg_path.to_str().unwrap(),
@@ -181,7 +181,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
     )
     .unwrap();
     let (fill_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "init",
         "fill-config",
         partial_cfg.to_str().unwrap(),
@@ -202,7 +202,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
     write_sample_conllu(&dev_conllu, 6);
 
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "convert",
         train_conllu.to_str().unwrap(),
         data_dir.to_str().unwrap(),
@@ -212,7 +212,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
         "1",
     ]);
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "convert",
         dev_conllu.to_str().unwrap(),
         data_dir.to_str().unwrap(),
@@ -230,7 +230,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
     let sample_iob = data_dir.join("sample.iob");
     fs::write(&sample_iob, "Apple|NNP|B-ORG builds|VBZ|O code|NN|O\n").unwrap();
     let (iob_json, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "convert",
         sample_iob.to_str().unwrap(),
         "-",
@@ -249,7 +249,7 @@ fn tier1_full_lifecycle_e2e_all_16_subcommands_and_tier2_python_audit() {
     )
     .unwrap();
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "convert",
         sample_jsonl.to_str().unwrap(),
         data_dir.to_str().unwrap(),
@@ -460,7 +460,7 @@ after_init = null
 
     // 4. debug config
     let (dbg_cfg_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "debug",
         "config",
         fast_cfg.to_str().unwrap(),
@@ -472,7 +472,7 @@ after_init = null
 
     // 5. debug data
     let (dbg_data_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "debug",
         "data",
         fast_cfg.to_str().unwrap(),
@@ -484,7 +484,7 @@ after_init = null
     // 6. pretrain -> produces model1.bin
     let pt_dir = root.join("pretrain_out");
     let (pt_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "pretrain",
         fast_cfg.to_str().unwrap(),
         pt_dir.to_str().unwrap(),
@@ -497,7 +497,7 @@ after_init = null
     let train_out_dir = root.join("trained");
     let init_t2v_override = format!("--paths.init_tok2vec={}", init_t2v.display());
     let (train_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "train",
         fast_cfg.to_str().unwrap(),
         "--output",
@@ -511,7 +511,7 @@ after_init = null
 
     // 8. debug model
     let (dbg_model_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "debug",
         "model",
         fast_cfg.to_str().unwrap(),
@@ -527,7 +527,7 @@ after_init = null
     // 9. assemble
     let assembled_dir = root.join("assembled");
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "assemble",
         fast_cfg.to_str().unwrap(),
         assembled_dir.to_str().unwrap(),
@@ -539,7 +539,7 @@ after_init = null
     let displacy_dir = root.join("displacy_html");
     fs::create_dir_all(&displacy_dir).unwrap();
     let (eval_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "evaluate",
         model_best.to_str().unwrap(),
         dev_spacy.to_str().unwrap(),
@@ -560,7 +560,7 @@ after_init = null
     let tc_dev_spacy = root.join("tc_dev.spacy");
     build_tiny_textcat_model_and_dev(&tc_model_dir, &tc_dev_spacy);
     let (ft_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "find-threshold",
         tc_model_dir.to_str().unwrap(),
         tc_dev_spacy.to_str().unwrap(),
@@ -578,7 +578,7 @@ after_init = null
     fs::create_dir_all(&pkg_out_1).unwrap();
     fs::create_dir_all(&pkg_out_2).unwrap();
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "package",
         model_best.to_str().unwrap(),
         pkg_out_1.to_str().unwrap(),
@@ -590,7 +590,7 @@ after_init = null
         "sdist",
     ]);
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "package",
         model_best.to_str().unwrap(),
         pkg_out_2.to_str().unwrap(),
@@ -634,7 +634,7 @@ after_init = null
     let dl_base = format!("{}/releases", mock_http.base_url());
 
     let (dl_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "download",
         "en_demo_web_sm",
         "--compatibility-url",
@@ -648,7 +648,7 @@ after_init = null
 
     // Verify info --url works against mock HTTP server too.
     let (info_url_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "info",
         "en_demo_web_sm",
         "--url",
@@ -677,7 +677,7 @@ after_init = null
     // 14. info on installed model directory
     let installed_model_path = install_dir.join("en_demo_web_sm");
     let (info_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "info",
         installed_model_path.to_str().unwrap(),
         "--markdown",
@@ -694,7 +694,7 @@ after_init = null
     .unwrap();
     let apply_out = root.join("apply_out.spacy");
     run_ok(&[
-        "spacy",
+        "spacy-resf",
         "apply",
         installed_model_path.to_str().unwrap(),
         apply_in.to_str().unwrap(),
@@ -708,7 +708,7 @@ after_init = null
 
     // 16. benchmark speed
     let (bench_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "benchmark",
         "speed",
         installed_model_path.to_str().unwrap(),
@@ -833,12 +833,19 @@ fn build_tiny_textcat_model_and_dev(model_dir: &Path, dev_spacy: &Path) {
 
 #[test]
 fn tier1_real_binary_process_and_exit_codes() {
-    let bin = env!("CARGO_BIN_EXE_spacy");
+    let bin = env!("CARGO_BIN_EXE_spacy-resf");
 
     // Exit 0 on --help and info.
+    // DD:DQ-357 — Verify compiled spacy-resf binary reports its renamed command name in --help.
     let help = Command::new(bin).arg("--help").output().unwrap();
     assert_eq!(help.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&help.stdout).contains("spaCy"));
+    let help_stdout = String::from_utf8_lossy(&help.stdout);
+    assert!(help_stdout.contains("spaCy"));
+    assert!(
+        help_stdout.contains("spacy-resf"),
+        "expected --help output to contain `spacy-resf`, got:
+{help_stdout}"
+    );
 
     let info = Command::new(bin).arg("info").output().unwrap();
     assert_eq!(info.status.code(), Some(0));
@@ -933,7 +940,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
 
     let (_, err_tar) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             bad_tar_path.to_str().unwrap(),
             "--direct",
@@ -965,7 +972,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     }
     let (_, err_sym) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             bad_symlink_tar.to_str().unwrap(),
             "--direct",
@@ -990,7 +997,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     }
     let (_, err_zip) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             bad_zip_path.to_str().unwrap(),
             "--direct",
@@ -1013,7 +1020,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
 
     let (_, err_404) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             "en_core_web_sm",
             "--compatibility-url",
@@ -1026,7 +1033,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     assert!(!err_404.contains("DD:"));
     let (_, err_bad_json) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             "en_core_web_sm",
             "--compatibility-url",
@@ -1040,7 +1047,7 @@ fn tier1_security_zip_slip_and_http_error_rejections() {
     mock.shutdown();
 
     // 5. Usage exit code 2 via in-process parser.
-    run_expect_code(&["spacy", "--unknown-global-flag"], EXIT_USAGE);
+    run_expect_code(&["spacy-resf", "--unknown-global-flag"], EXIT_USAGE);
 
     // 6. Test displacy::SpanRecord helper link sanity.
     let vocab = Arc::new(Vocab::new());
@@ -1079,7 +1086,7 @@ fn tier1_all_16_subcommands_error_exit1_no_dd_and_clap_exit2_matrix() {
         db.to_disk(&tiny_dev).unwrap();
     }
     let (acc_out, _) = run_ok(&[
-        "spacy",
+        "spacy-resf",
         "benchmark",
         "accuracy",
         tiny_model.to_str().unwrap(),
@@ -1095,20 +1102,30 @@ fn tier1_all_16_subcommands_error_exit1_no_dd_and_clap_exit2_matrix() {
     let err1_cases: &[(&str, &[&str])] = &[
         (
             "init config",
-            &["spacy", "init", "config", "-", "--pipeline", "transformer"],
+            &[
+                "spacy-resf",
+                "init",
+                "config",
+                "-",
+                "--pipeline",
+                "transformer",
+            ],
         ),
         (
             "init fill-config",
-            &["spacy", "init", "fill-config", mf, "-"],
+            &["spacy-resf", "init", "fill-config", mf, "-"],
         ),
-        ("convert", &["spacy", "convert", mf, od]),
-        ("debug config", &["spacy", "debug", "config", mf]),
-        ("debug data", &["spacy", "debug", "data", mf]),
-        ("debug model", &["spacy", "debug", "model", mf, "tagger"]),
+        ("convert", &["spacy-resf", "convert", mf, od]),
+        ("debug config", &["spacy-resf", "debug", "config", mf]),
+        ("debug data", &["spacy-resf", "debug", "data", mf]),
+        (
+            "debug model",
+            &["spacy-resf", "debug", "model", mf, "tagger"],
+        ),
         (
             "find-threshold",
             &[
-                "spacy",
+                "spacy-resf",
                 "find-threshold",
                 mm,
                 ms,
@@ -1117,21 +1134,31 @@ fn tier1_all_16_subcommands_error_exit1_no_dd_and_clap_exit2_matrix() {
                 "cats_macro_f",
             ],
         ),
-        ("info", &["spacy", "info", mm]),
-        ("train", &["spacy", "train", mf]),
-        ("pretrain", &["spacy", "pretrain", mf, od]),
-        ("evaluate", &["spacy", "evaluate", mm, ms]),
+        ("info", &["spacy-resf", "info", mm]),
+        ("train", &["spacy-resf", "train", mf]),
+        ("pretrain", &["spacy-resf", "pretrain", mf, od]),
+        ("evaluate", &["spacy-resf", "evaluate", mm, ms]),
         (
             "benchmark accuracy",
-            &["spacy", "benchmark", "accuracy", mm, ms],
+            &["spacy-resf", "benchmark", "accuracy", mm, ms],
         ),
-        ("assemble", &["spacy", "assemble", mf, od]),
-        ("apply", &["spacy", "apply", mm, ms, od]),
-        ("benchmark speed", &["spacy", "benchmark", "speed", mm, ms]),
-        ("package", &["spacy", "package", mm, od]),
+        ("assemble", &["spacy-resf", "assemble", mf, od]),
+        ("apply", &["spacy-resf", "apply", mm, ms, od]),
+        (
+            "benchmark speed",
+            &["spacy-resf", "benchmark", "speed", mm, ms],
+        ),
+        ("package", &["spacy-resf", "package", mm, od]),
         (
             "download",
-            &["spacy", "download", mf, "--direct", "--install-dir", od],
+            &[
+                "spacy-resf",
+                "download",
+                mf,
+                "--direct",
+                "--install-dir",
+                od,
+            ],
         ),
     ];
     assert_eq!(err1_cases.len(), 17);
@@ -1149,23 +1176,26 @@ fn tier1_all_16_subcommands_error_exit1_no_dd_and_clap_exit2_matrix() {
 
     // 2. clap argument syntax error matrix (exit 2) for all 16 subcommands + benchmark accuracy.
     let err2_cases: &[(&str, &[&str])] = &[
-        ("init config", &["spacy", "init", "config"]),
-        ("init fill-config", &["spacy", "init", "fill-config"]),
-        ("convert", &["spacy", "convert"]),
-        ("debug config", &["spacy", "debug", "config"]),
-        ("debug data", &["spacy", "debug", "data"]),
-        ("debug model", &["spacy", "debug", "model"]),
-        ("find-threshold", &["spacy", "find-threshold"]),
-        ("info", &["spacy", "info", "--definitely-unknown-flag"]),
-        ("train", &["spacy", "train"]),
-        ("pretrain", &["spacy", "pretrain"]),
-        ("evaluate", &["spacy", "evaluate"]),
-        ("benchmark accuracy", &["spacy", "benchmark", "accuracy"]),
-        ("assemble", &["spacy", "assemble"]),
-        ("apply", &["spacy", "apply"]),
-        ("benchmark speed", &["spacy", "benchmark", "speed"]),
-        ("package", &["spacy", "package"]),
-        ("download", &["spacy", "download"]),
+        ("init config", &["spacy-resf", "init", "config"]),
+        ("init fill-config", &["spacy-resf", "init", "fill-config"]),
+        ("convert", &["spacy-resf", "convert"]),
+        ("debug config", &["spacy-resf", "debug", "config"]),
+        ("debug data", &["spacy-resf", "debug", "data"]),
+        ("debug model", &["spacy-resf", "debug", "model"]),
+        ("find-threshold", &["spacy-resf", "find-threshold"]),
+        ("info", &["spacy-resf", "info", "--definitely-unknown-flag"]),
+        ("train", &["spacy-resf", "train"]),
+        ("pretrain", &["spacy-resf", "pretrain"]),
+        ("evaluate", &["spacy-resf", "evaluate"]),
+        (
+            "benchmark accuracy",
+            &["spacy-resf", "benchmark", "accuracy"],
+        ),
+        ("assemble", &["spacy-resf", "assemble"]),
+        ("apply", &["spacy-resf", "apply"]),
+        ("benchmark speed", &["spacy-resf", "benchmark", "speed"]),
+        ("package", &["spacy-resf", "package"]),
+        ("download", &["spacy-resf", "download"]),
     ];
     assert_eq!(err2_cases.len(), 17);
     for (label, args) in err2_cases {
@@ -1212,7 +1242,7 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
         fs::write(&p, content).unwrap();
         let (_, stderr) = run_expect_code(
             &[
-                "spacy",
+                "spacy-resf",
                 "convert",
                 p.to_str().unwrap(),
                 out_dir.to_str().unwrap(),
@@ -1235,7 +1265,7 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
     let mock = MockHttpServer::start(routes);
     let (_, meta_err) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             "en_core_web_sm",
             "--compatibility-url",
@@ -1272,7 +1302,7 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
     }
     let (_, entry_err) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "download",
             many_entries_tar.to_str().unwrap(),
             "--direct",
@@ -1300,7 +1330,7 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
 
     let (_, apply_err) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "apply",
             tiny_model.to_str().unwrap(),
             corrupt_spacy.to_str().unwrap(),
@@ -1313,7 +1343,7 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
 
     let (_, eval_err) = run_expect_code(
         &[
-            "spacy",
+            "spacy-resf",
             "evaluate",
             tiny_model.to_str().unwrap(),
             corrupt_spacy.to_str().unwrap(),
