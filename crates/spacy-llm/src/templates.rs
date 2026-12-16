@@ -1,15 +1,19 @@
 //! Opaque `minijinja` prompt template wrappers, neutral [`ExtValue`]-backed [`TemplateContext`],
-//! and statically embedded `.jinja` template assets (`DQ-3`, `DQ-318`, `DQ-321`).
+//! Python-compatible template method/function bridges, and all 16 statically embedded `.jinja`
+//! template assets (`DQ-3`, `DQ-318`, `DQ-321`, `DQ-331`–`DQ-338`).
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use minijinja::{Environment, UndefinedBehavior, Value};
+use minijinja::value::ValueKind;
+use minijinja::{
+    Environment, Error as MjError, ErrorKind as MjErrorKind, UndefinedBehavior, Value,
+};
 use serde::{Deserialize, Serialize};
 use spacy_core::tokens::underscore::ExtValue;
 use spacy_infra::error::{Result, SpacyError};
-use spacy_infra::serde::{msgpack_dumps, msgpack_loads};
+use spacy_infra::serde::{json_dumps, msgpack_dumps, msgpack_loads};
 
 use crate::error::{config_err, invalid_input_err};
 
@@ -21,6 +25,58 @@ const COMPILED_TEMPLATE_NAME: &str = "prompt";
 
 /// Built-in `raw.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
 pub const DEFAULT_RAW_TEMPLATE_V1: &str = include_str!("templates/raw.v1.jinja");
+/// Built-in `ner.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_NER_TEMPLATE_V1: &str = include_str!("templates/ner.v1.jinja");
+/// Built-in `ner.v2` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_NER_TEMPLATE_V2: &str = include_str!("templates/ner.v2.jinja");
+/// Built-in `ner.v3` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_NER_TEMPLATE_V3: &str = include_str!("templates/ner.v3.jinja");
+/// Built-in `spancat.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_SPANCAT_TEMPLATE_V1: &str = include_str!("templates/spancat.v1.jinja");
+/// Built-in `spancat.v2` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_SPANCAT_TEMPLATE_V2: &str = include_str!("templates/spancat.v2.jinja");
+/// Built-in `spancat.v3` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_SPANCAT_TEMPLATE_V3: &str = include_str!("templates/spancat.v3.jinja");
+/// Built-in `textcat.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_TEXTCAT_TEMPLATE_V1: &str = include_str!("templates/textcat.v1.jinja");
+/// Built-in `textcat.v2` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_TEXTCAT_TEMPLATE_V2: &str = include_str!("templates/textcat.v2.jinja");
+/// Built-in `textcat.v3` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_TEXTCAT_TEMPLATE_V3: &str = include_str!("templates/textcat.v3.jinja");
+/// Built-in `lemma.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_LEMMA_TEMPLATE_V1: &str = include_str!("templates/lemma.v1.jinja");
+/// Built-in `rel.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_REL_TEMPLATE_V1: &str = include_str!("templates/rel.v1.jinja");
+/// Built-in `entity_linker.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_ENTITY_LINKER_TEMPLATE_V1: &str =
+    include_str!("templates/entity_linker.v1.jinja");
+/// Built-in `sentiment.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_SENTIMENT_TEMPLATE_V1: &str = include_str!("templates/sentiment.v1.jinja");
+/// Built-in `summarization.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_SUMMARIZATION_TEMPLATE_V1: &str =
+    include_str!("templates/summarization.v1.jinja");
+/// Built-in `translation.v1` Jinja2 prompt template matching upstream `spacy-llm` v0.7.4 verbatim.
+pub const DEFAULT_TRANSLATION_TEMPLATE_V1: &str = include_str!("templates/translation.v1.jinja");
+
+/// Ordered list of all 16 statically embedded built-in template names.
+pub const BUILTIN_TEMPLATE_NAMES: &[&str] = &[
+    "entity_linker.v1",
+    "lemma.v1",
+    "ner.v1",
+    "ner.v2",
+    "ner.v3",
+    "raw.v1",
+    "rel.v1",
+    "sentiment.v1",
+    "spancat.v1",
+    "spancat.v2",
+    "spancat.v3",
+    "summarization.v1",
+    "textcat.v1",
+    "textcat.v2",
+    "textcat.v3",
+    "translation.v1",
+];
 
 /// Deterministically ordered, crate-neutral context map passed to [`PromptTemplate::render`].
 pub type TemplateContext = BTreeMap<String, ExtValue>;
@@ -44,10 +100,26 @@ impl UndefinedPolicy {
     }
 }
 
-/// Look up a statically embedded built-in `.jinja` template by name (for example `"raw.v1"`).
+/// Look up any of the 16 statically embedded built-in `.jinja` templates by name
+/// (for example `"ner.v3"`, `"rel.v1"`, `"raw.v1"`).
 pub fn builtin_template(name: &str) -> Result<&'static str> {
     match name {
         "raw.v1" => Ok(DEFAULT_RAW_TEMPLATE_V1),
+        "ner.v1" => Ok(DEFAULT_NER_TEMPLATE_V1),
+        "ner.v2" => Ok(DEFAULT_NER_TEMPLATE_V2),
+        "ner.v3" => Ok(DEFAULT_NER_TEMPLATE_V3),
+        "spancat.v1" => Ok(DEFAULT_SPANCAT_TEMPLATE_V1),
+        "spancat.v2" => Ok(DEFAULT_SPANCAT_TEMPLATE_V2),
+        "spancat.v3" => Ok(DEFAULT_SPANCAT_TEMPLATE_V3),
+        "textcat.v1" => Ok(DEFAULT_TEXTCAT_TEMPLATE_V1),
+        "textcat.v2" => Ok(DEFAULT_TEXTCAT_TEMPLATE_V2),
+        "textcat.v3" => Ok(DEFAULT_TEXTCAT_TEMPLATE_V3),
+        "lemma.v1" => Ok(DEFAULT_LEMMA_TEMPLATE_V1),
+        "rel.v1" => Ok(DEFAULT_REL_TEMPLATE_V1),
+        "entity_linker.v1" => Ok(DEFAULT_ENTITY_LINKER_TEMPLATE_V1),
+        "sentiment.v1" => Ok(DEFAULT_SENTIMENT_TEMPLATE_V1),
+        "summarization.v1" => Ok(DEFAULT_SUMMARIZATION_TEMPLATE_V1),
+        "translation.v1" => Ok(DEFAULT_TRANSLATION_TEMPLATE_V1),
         other => Err(config_err(format!(
             "unknown built-in prompt template '{other}'"
         ))),
@@ -95,9 +167,217 @@ fn context_to_minijinja(ctx: &TemplateContext) -> Result<Value> {
     Ok(Value::from(map))
 }
 
+/// Convert a `minijinja::Value` back into a crate-neutral [`ExtValue`] for deterministic JSON
+/// serialization inside `model_dump_json()`.
+fn minijinja_to_ext_value(val: &Value) -> std::result::Result<ExtValue, MjError> {
+    match val.kind() {
+        ValueKind::Undefined | ValueKind::None => Ok(ExtValue::Null),
+        ValueKind::Bool => Ok(ExtValue::Bool(val.is_true())),
+        ValueKind::Number => {
+            if let Ok(i) = i64::try_from(val.clone()) {
+                Ok(ExtValue::Int(i))
+            } else if let Ok(f) = f64::try_from(val.clone()) {
+                Ok(ExtValue::Float(f))
+            } else {
+                Err(MjError::new(
+                    MjErrorKind::InvalidOperation,
+                    "cannot convert numeric template value to JSON",
+                ))
+            }
+        }
+        ValueKind::String => Ok(ExtValue::String(val.to_string())),
+        ValueKind::Bytes => {
+            let bytes = match val.as_bytes() {
+                Some(b) => b.to_vec(),
+                None => Vec::new(),
+            };
+            Ok(ExtValue::Bytes(bytes))
+        }
+        ValueKind::Seq | ValueKind::Iterable => {
+            let iter = val.try_iter()?;
+            let mut items = Vec::new();
+            for item in iter {
+                items.push(minijinja_to_ext_value(&item)?);
+            }
+            Ok(ExtValue::Array(items))
+        }
+        ValueKind::Map => {
+            let iter = val.try_iter()?;
+            let mut map = BTreeMap::new();
+            for key in iter {
+                let k_str = key.to_string();
+                let v = val.get_item(&key)?;
+                map.insert(k_str, minijinja_to_ext_value(&v)?);
+            }
+            Ok(ExtValue::Map(map))
+        }
+        _ => Ok(ExtValue::String(val.to_string())),
+    }
+}
+
+/// Format a `SpanReason`-shaped map (`{ text, is_entity, label, reason }`) matching upstream
+/// `SpanReason.to_str(sep="|")`.
+fn format_span_reason_to_str(value: &Value, args: &[Value]) -> std::result::Result<Value, MjError> {
+    let sep = if let Some(arg) = args.first() {
+        arg.to_string()
+    } else {
+        String::from("|")
+    };
+    let text = value.get_attr("text")?;
+    let is_entity = value.get_attr("is_entity")?;
+    let label = value.get_attr("label")?;
+    let reason = value.get_attr("reason")?;
+    if text.is_undefined()
+        || is_entity.is_undefined()
+        || label.is_undefined()
+        || reason.is_undefined()
+    {
+        return Err(MjError::new(
+            MjErrorKind::InvalidOperation,
+            "to_str() requires 'text', 'is_entity', 'label', and 'reason' attributes",
+        ));
+    }
+    let bool_str = if is_entity.is_true() { "True" } else { "False" };
+    Ok(Value::from(format!(
+        "{text} {sep} {bool_str} {sep} {label} {sep} {reason}"
+    )))
+}
+
+/// Serialize a map value to deterministic JSON matching upstream `item.model_dump_json()`.
+fn format_model_dump_json(value: &Value) -> std::result::Result<Value, MjError> {
+    let ext = minijinja_to_ext_value(value)?;
+    // Specialize canonical key order for RelationItem { dep, dest, relation } when all three are present.
+    if let ExtValue::Map(ref map) = ext
+        && map.len() == 3
+        && let (Some(dep), Some(dest), Some(relation)) =
+            (map.get("dep"), map.get("dest"), map.get("relation"))
+    {
+        let dep_json = json_dumps(dep)
+            .map_err(|e| MjError::new(MjErrorKind::InvalidOperation, e.to_string()))?;
+        let dest_json = json_dumps(dest)
+            .map_err(|e| MjError::new(MjErrorKind::InvalidOperation, e.to_string()))?;
+        let rel_json = json_dumps(relation)
+            .map_err(|e| MjError::new(MjErrorKind::InvalidOperation, e.to_string()))?;
+        return Ok(Value::from(format!(
+            "{{\"dep\": {dep_json}, \"dest\": {dest_json}, \"relation\": {rel_json}}}"
+        )));
+    }
+    let rendered =
+        json_dumps(&ext).map_err(|e| MjError::new(MjErrorKind::InvalidOperation, e.to_string()))?;
+    Ok(Value::from(rendered))
+}
+
+/// Jinja2 global function `preannotate(example)` used verbatim by upstream `rel.v1.jinja`.
+///
+/// Inserts `[ENT{idx}:{label}]` immediately after each entity span specified by character offsets
+/// `(start_char, end_char, label)` in `example.ents`.
+fn preannotate_rel_example(example: Value) -> std::result::Result<Value, MjError> {
+    if example.kind() != ValueKind::Map {
+        return Err(MjError::new(
+            MjErrorKind::InvalidOperation,
+            "preannotate() expects a map-like REL example with 'text' and 'ents'",
+        ));
+    }
+    let pre = example.get_attr("preannotated_text")?;
+    if !pre.is_undefined() && !pre.is_none() {
+        return Ok(Value::from(pre.to_string()));
+    }
+    let text_val = example.get_attr("text")?;
+    if text_val.is_undefined() {
+        return Err(MjError::new(
+            MjErrorKind::InvalidOperation,
+            "preannotate() example is missing required 'text' field",
+        ));
+    }
+    let text = text_val.to_string();
+    let ents_val = example.get_attr("ents")?;
+    if ents_val.is_undefined() || ents_val.is_none() {
+        return Ok(Value::from(text));
+    }
+
+    let chars: Vec<char> = text.chars().collect();
+    let mut ent_spans: Vec<(usize, usize, String)> = Vec::new();
+    for ent in ents_val.try_iter()? {
+        let start_v = ent.get_attr("start_char")?;
+        let end_v = ent.get_attr("end_char")?;
+        let label_v = ent.get_attr("label")?;
+        let start = usize::try_from(start_v).map_err(|_| {
+            MjError::new(
+                MjErrorKind::InvalidOperation,
+                "preannotate() entity 'start_char' must be a non-negative integer",
+            )
+        })?;
+        let end = usize::try_from(end_v).map_err(|_| {
+            MjError::new(
+                MjErrorKind::InvalidOperation,
+                "preannotate() entity 'end_char' must be a non-negative integer",
+            )
+        })?;
+        let label = label_v.to_string();
+        if start <= end && end <= chars.len() {
+            ent_spans.push((start, end, label));
+        }
+    }
+    ent_spans.sort_by_key(|(start, end, _)| (*start, *end));
+
+    let mut out = String::with_capacity(text.len() + ent_spans.len() * 16);
+    let mut cursor = 0usize;
+    for (idx, (start, end, label)) in ent_spans.into_iter().enumerate() {
+        if start < cursor {
+            continue;
+        }
+        for ch in &chars[cursor..end] {
+            out.push(*ch);
+        }
+        out.push_str(&format!("[ENT{idx}:{label}]"));
+        cursor = end;
+    }
+    for ch in &chars[cursor..] {
+        out.push(*ch);
+    }
+    Ok(Value::from(out))
+}
+
 fn compile_env(source: &str, policy: UndefinedPolicy) -> Result<Environment<'static>> {
     let mut env = Environment::new();
     env.set_undefined_behavior(policy.to_minijinja());
+    // Bridge Python-style methods used verbatim in upstream spacy-llm .jinja templates while
+    // keeping all minijinja details opaque behind this module (DQ-3).
+    env.set_unknown_method_callback(|state, value, method, args| match (value.kind(), method) {
+        (ValueKind::Map, "items") => {
+            if !args.is_empty() {
+                return Err(MjError::new(
+                    MjErrorKind::TooManyArguments,
+                    "dict.items() takes no arguments",
+                ));
+            }
+            state.apply_filter("items", std::slice::from_ref(value))
+        }
+        (ValueKind::String, "join") => {
+            if args.len() != 1 {
+                return Err(MjError::new(
+                    MjErrorKind::MissingArgument,
+                    "str.join() expects exactly 1 iterable argument",
+                ));
+            }
+            let sep = value.to_string();
+            let iter = args[0].try_iter()?;
+            let parts: Vec<String> = iter.map(|item| item.to_string()).collect();
+            Ok(Value::from(parts.join(&sep)))
+        }
+        (ValueKind::Map, "to_str") => format_span_reason_to_str(value, args),
+        (ValueKind::Map, "model_dump_json") => {
+            if !args.is_empty() {
+                return Err(MjError::new(
+                    MjErrorKind::TooManyArguments,
+                    "model_dump_json() takes no arguments",
+                ));
+            }
+            format_model_dump_json(value)
+        }
+        _ => Err(MjError::from(MjErrorKind::UnknownMethod)),
+    });
+    env.add_function("preannotate", preannotate_rel_example);
     env.add_template_owned(String::from(COMPILED_TEMPLATE_NAME), source.to_string())
         .map_err(|err| config_err(format!("invalid Jinja2 prompt template syntax: {err}")))?;
     Ok(env)
@@ -307,5 +587,113 @@ mod tests {
         let bytes = tpl.to_bytes().unwrap();
         let restored = PromptTemplate::from_bytes(&bytes).unwrap();
         assert_eq!(tpl, restored);
+    }
+
+    #[test]
+    fn all_16_builtin_templates_compile_and_python_bridges_work_under_strict() {
+        assert_eq!(BUILTIN_TEMPLATE_NAMES.len(), 16);
+        for &name in BUILTIN_TEMPLATE_NAMES {
+            let src = builtin_template(name).unwrap();
+            assert!(!src.is_empty());
+            let _compiled = PromptTemplate::from_str(src).unwrap();
+        }
+        assert!(builtin_template("nonexistent.v1").is_err());
+
+        // Verify ner.v3 (str.join + dict.items + SpanReason.to_str)
+        let ner_v3 = PromptTemplate::from_str(DEFAULT_NER_TEMPLATE_V3).unwrap();
+        let mut span = BTreeMap::new();
+        span.insert(String::from("text"), ExtValue::String(String::from("Ada")));
+        span.insert(String::from("is_entity"), ExtValue::Bool(true));
+        span.insert(
+            String::from("label"),
+            ExtValue::String(String::from("PERSON")),
+        );
+        span.insert(
+            String::from("reason"),
+            ExtValue::String(String::from("is a person")),
+        );
+        let mut ex = BTreeMap::new();
+        ex.insert(
+            String::from("text"),
+            ExtValue::String(String::from("Ada coded.")),
+        );
+        ex.insert(
+            String::from("spans"),
+            ExtValue::Array(vec![ExtValue::Map(span)]),
+        );
+        let mut defs = BTreeMap::new();
+        defs.insert(
+            String::from("PERSON"),
+            ExtValue::String(String::from("A human individual")),
+        );
+        let mut ctx = TemplateContext::new();
+        ctx.insert(
+            String::from("labels"),
+            ExtValue::Array(vec![ExtValue::String(String::from("PERSON"))]),
+        );
+        ctx.insert(String::from("description"), ExtValue::String(String::new()));
+        ctx.insert(String::from("label_definitions"), ExtValue::Map(defs));
+        ctx.insert(
+            String::from("prompt_examples"),
+            ExtValue::Array(vec![ExtValue::Map(ex)]),
+        );
+        ctx.insert(
+            String::from("text"),
+            ExtValue::String(String::from("Alan visited.")),
+        );
+        let rendered_ner = ner_v3.render(&ctx).unwrap();
+        assert!(rendered_ner.contains("1. Ada | True | PERSON | is a person"));
+        assert!(rendered_ner.contains("PERSON: A human individual"));
+
+        // Verify rel.v1 (preannotate + item.model_dump_json)
+        let rel_v1 = PromptTemplate::from_str(DEFAULT_REL_TEMPLATE_V1).unwrap();
+        let mut ent0 = BTreeMap::new();
+        ent0.insert(String::from("start_char"), ExtValue::Int(0));
+        ent0.insert(String::from("end_char"), ExtValue::Int(4));
+        ent0.insert(String::from("label"), ExtValue::String(String::from("ORG")));
+        let mut ent1 = BTreeMap::new();
+        ent1.insert(String::from("start_char"), ExtValue::Int(14));
+        ent1.insert(String::from("end_char"), ExtValue::Int(20));
+        ent1.insert(String::from("label"), ExtValue::String(String::from("GPE")));
+        let mut rel_item = BTreeMap::new();
+        rel_item.insert(String::from("dep"), ExtValue::Int(0));
+        rel_item.insert(String::from("dest"), ExtValue::Int(1));
+        rel_item.insert(
+            String::from("relation"),
+            ExtValue::String(String::from("LOCATED_IN")),
+        );
+        let mut rel_ex = BTreeMap::new();
+        rel_ex.insert(
+            String::from("text"),
+            ExtValue::String(String::from("Acme is based Berlin.")),
+        );
+        rel_ex.insert(
+            String::from("ents"),
+            ExtValue::Array(vec![ExtValue::Map(ent0), ExtValue::Map(ent1)]),
+        );
+        rel_ex.insert(
+            String::from("relations"),
+            ExtValue::Array(vec![ExtValue::Map(rel_item)]),
+        );
+        let mut rel_ctx = TemplateContext::new();
+        rel_ctx.insert(
+            String::from("labels"),
+            ExtValue::Array(vec![ExtValue::String(String::from("LOCATED_IN"))]),
+        );
+        rel_ctx.insert(
+            String::from("label_definitions"),
+            ExtValue::Map(BTreeMap::new()),
+        );
+        rel_ctx.insert(
+            String::from("prompt_examples"),
+            ExtValue::Array(vec![ExtValue::Map(rel_ex)]),
+        );
+        rel_ctx.insert(
+            String::from("text"),
+            ExtValue::String(String::from("Beta[ENT0:ORG] in Paris[ENT1:GPE].")),
+        );
+        let rendered_rel = rel_v1.render(&rel_ctx).unwrap();
+        assert!(rendered_rel.contains("Acme[ENT0:ORG] is based Berlin[ENT1:GPE]."));
+        assert!(rendered_rel.contains(r#"{"dep": 0, "dest": 1, "relation": "LOCATED_IN"}"#));
     }
 }

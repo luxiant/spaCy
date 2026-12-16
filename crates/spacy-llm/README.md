@@ -1,31 +1,31 @@
 # spacy-llm
 
-`spacy-llm` is an independent MIT-licensed satellite crate for the Rust `spacy` workspace. It implements the pipeline wrapper, Jinja2 prompt templating, sharding, deterministic caching, backend protocols, and explicit registry integration corresponding to upstream `explosion/spacy-llm` (v0.7.4), while keeping the core `spacy` library crates free of template, HTTP, and tokenizer dependencies.
+`spacy-llm` is an independent MIT-licensed satellite crate for the Rust `spacy` workspace. It implements the structured LLM pipeline wrapper, Jinja2 prompt templating, document sharding, deterministic caching, backend protocols, explicit registries, and all 11 standard task families corresponding to upstream `explosion/spacy-llm` (v0.7.4), while keeping the core `spacy` library crates free of template, HTTP, and tokenizer dependencies.
 
-## Scope (Phase 1)
+## Features and Architecture
 
-Phase 1 (`sat-llm-1`) delivers the foundation and baseline tasks:
-
-- Core protocols (`spacy_llm::ty`): `PromptInput` (`Text`, `Messages`), `ChatMessage`, `FewShotExample` (`ExtValue`-backed), `ShardSpan`, `DocPrompts`, object-safe `LlmBackend: Send + Sync` and `LlmTask: Send + Sync`, `TokenEstimator`, `ShardMapper`, `ShardReducer`, `Normalizer`, and `TaskResponseParser`.
-- Prompt templates (`spacy_llm::templates`): opaque `PromptTemplate` and `TemplateEngine` wrapping `minijinja` (`UndefinedPolicy::Strict` by default), neutral `TemplateContext = BTreeMap<String, ExtValue>`, deterministic serialization, and statically embedded `raw.v1.jinja`.
-- Readers and normalizers (`spacy_llm::readers`, `spacy_llm::normalizer`): `spacy.FileReader.v1` (UTF-8), `spacy.FewShotReader.v1` (`.json`, `.json.gz`, `.jsonl`, `.jsonl.gz`, `.yml`, `.yaml`), and serializable built-in normalizers (`Strip`, `Lowercase`, `StripAndLowercase`, `Identity`) alongside non-serializable custom hooks.
-- Compositional task cores and sharding (`spacy_llm::tasks::{builtin_task, sharding}`): `BuiltinTaskCore` (`"cfg"`, `"template"`, `"examples"` `exclude` serialization), `LabelledTaskCore` (deterministic `BTreeSet` labels, `E187` validation, `cfg["labels"]` sync), `WhitespaceTokenEstimator` (`spacy.NTokenEstimator.v1`), and greedy binary-search `ShardMapperKind::Sharded` (`spacy.ShardMapper.v1`).
-- Deterministic cache (`spacy_llm::cache`): `LlmCache` (`spacy.BatchCache.v1`) keyed by `spacy_infra::hash::hash64`, persisting `prompt_template.txt`, `index.jsonl`, and `<batch_id>.spacy` (`DocBin` with `store_user_data = true`), protected by an independent `Mutex`.
-- Backends (`spacy_llm::models`):
-  - `models::mock`: `MockBackend` (included in default builds) with fixed, sequential, or closure responses and thread-safe prompt recording.
-  - `models::rest`: feature-independent `HttpTransport`, retry policy (`429`, `500`, `502`, `503`, `504`, and timeouts with exponential backoff), all 46 upstream REST `@llm_models` identifiers across OpenAI, Anthropic, Cohere, PaLM, Azure OpenAI, and NoOp, plus synchronous `UreqHttpTransport` under `--features rest`.
+- **Core protocols (`spacy_llm::ty`)**: `PromptInput` (`Text`, `Messages`), `ChatMessage`, `FewShotExample` (`ExtValue`-backed), `ShardSpan`, `DocPrompts`, object-safe `LlmBackend: Send + Sync` and `LlmTask: Send + Sync` (with `score(&self, &[Example]) -> Result<ScoreMap>`), `TokenEstimator`, `ShardMapper`, `ShardReducer`, `Normalizer`, and `TaskResponseParser`.
+- **Prompt templates (`spacy_llm::templates`)**: opaque `PromptTemplate` and `TemplateEngine` wrapping `minijinja` 3.1 (`UndefinedPolicy::Strict` by default), crate-neutral `TemplateContext = BTreeMap<String, ExtValue>`, Python-compatible method/function bridges (`dict.items()`, `str.join()`, `span.to_str()`, `item.model_dump_json()`, `preannotate(example)`), deterministic serialization, and all **16** statically embedded verbatim `.jinja` templates (`raw.v1`, `ner.v1`–`v3`, `spancat.v1`–`v3`, `textcat.v1`–`v3`, `lemma.v1`, `rel.v1`, `entity_linker.v1`, `sentiment.v1`, `summarization.v1`, `translation.v1`).
+- **Readers and normalizers (`spacy_llm::readers`, `spacy_llm::normalizer`)**: `spacy.FileReader.v1` (UTF-8), `spacy.FewShotReader.v1` (`.json`, `.json.gz`, `.jsonl`, `.jsonl.gz`, `.yml`, `.yaml`), and serializable built-in normalizers (`Strip`, `Lowercase`, `StripAndLowercase`, `Identity`) alongside non-serializable custom closures.
+- **Task cores and sharding (`spacy_llm::tasks::{builtin_task, sharding, span}`)**: `BuiltinTaskCore` (`"cfg"`, `"template"`, `"examples"` `exclude` serialization), `LabelledTaskCore` (deterministic `BTreeSet` labels, `E187` validation, `cfg["labels"]` sync), `SpanTaskCore` (standard `v1`/`v2` and Chain-of-Thought `v3` parsing, UTF-8 character-offset matching, `LabelCheck.v1` / `LabelCheckCoT.v1`), `WhitespaceTokenEstimator` (`spacy.NTokenEstimator.v1`), and greedy binary-search `ShardMapperKind::Sharded` (`spacy.ShardMapper.v1`).
+- **All 11 standard task families (`18` `@llm_tasks` factories)**:
+  - Baseline: `NoOpTask` (`spacy.NoOp.v1`, `spacy.NoOpNoShards.v1`), `RawTask` (`spacy.Raw.v1`).
+  - Core NLP: `NerTask` (`spacy.NER.v1`–`v3`, `filter_spans` + strict `Doc::set_ents`, `get_ner_prf`), `SpanCatTask` (`spacy.SpanCat.v1`–`v3`, overlapping `SpanGroup`, `score_spans`), `TextCatTask` (`spacy.TextCat.v1`–`v3`, binary auto-exclusive promotion, `score_cats`), `LemmaTask` (`spacy.Lemma.v1`, `LemmaParser.v1`, `LemmaScorer.v1`, `score_token_attr`).
+  - Extended / Relational / Linking: `RelTask` (`spacy.REL.v1`, `RelationItem`, entity-offset shard merging, `rel_p`/`rel_r`/`rel_f`/`rel_per_type`), `EntityLinkerTask` (`spacy.EntityLinker.v1`, stateless `CandidateSelector`, `spacy_rules::kb::KnowledgeBase` via `KBFileLoader.v1`/`KBObjectLoader.v1`/`EntityDescriptionReader.v1`/`CandidateSelector.v1`, `score_links`), `SentimentTask` (`spacy.Sentiment.v1`, finite `f64` / `Null` recovery, `acc_sentiment`), `SummarizationTask` (`spacy.Summarization.v1`, `max_n_words`), `TranslationTask` (`spacy.Translation.v1`, required `target_lang`, optional `source_lang`).
+- **Explicit `Vocab` extensions and `LlmDocExt` (`spacy_llm::extensions`)**: global-singleton-free registration (`register_llm_extensions`, `ensure_llm_extensions`) for all 6 standard `Doc` extensions (`llm_io`, `llm_reply`, `rel`, `sentiment`, `summary`, `translation`) and strongly-typed single-storage access via `LlmDocExt`, preserved across `DocBin::with_options(attrs, true)` into fresh `Vocab` instances.
+- **Deterministic cache (`spacy_llm::cache`)**: `LlmCache` (`spacy.BatchCache.v1`) keyed by `spacy_infra::hash::hash64`, persisting `prompt_template.txt`, `index.jsonl`, and `<batch_id>.spacy` (`DocBin(store_user_data = true)`), with `Option<u64>` batch lookup and strict rejection of `0` limits.
+- **Backends (`spacy_llm::models`)**:
+  - `models::mock`: `MockBackend` (`spacy.Mock.v1`) with fixed, sequential, or closure responses and thread-safe prompt recording.
+  - `models::rest`: feature-independent `HttpTransport`, retry policy (`429`, `500`, `502`, `503`, `504`, and timeouts with exponential backoff), explicit `verify_auth(&self)`, all 46 upstream REST `@llm_models` identifiers across OpenAI, Anthropic, Cohere, PaLM, Azure OpenAI, and NoOp, plus synchronous `UreqHttpTransport` under `--features rest`.
   - `models::hf`: `HfModelConfig`, allowlists and context lengths for all 6 upstream causal LM families (`Dolly`, `Falcon`, `Llama2`, `Mistral`, `OpenLLaMA`, `StableLM`), `LocalTextGenerator`, `HfBackend`, and optional local directory validation (`config.json`, `tokenizer.json`, `*.safetensors`; pickle `.bin`/`.pt`/`.pth` strictly rejected) under `--features hf`.
   - `models::external`: `ClosureBackend`, `ExternalBackendAdapter`, and explicit `SpacyError::Config` rejection for Python-only LangChain wrappers.
-- Pipeline component and baseline tasks (`spacy_llm::pipeline::llm`, `spacy_llm::tasks::{noop, raw}`): `LLMWrapper` (`"llm"`), explicit `Vocab` registration for `doc._.llm_io` (`save_io`), 3-key (`"cfg"`, `"vocab"`, `"task"`) `exclude` serialization without persisting credentials, `NoOpTask` (`spacy.NoOp.v1` / `spacy.NoOpNoShards.v1`), and `RawTask` (`spacy.Raw.v1`, default `field = "llm_reply"`).
-- Explicit registries (`spacy_llm::registry`): `register_llm_factories` / `llm_factory_registry`, `register_llm_registries` / `llm_registry_hub` (5 upstream namespaces: `"misc"`, `"llm_tasks"`, `"llm_models"`, `"llm_misc"`, `"llm_queries"`), `register_llm_dispatch` / `llm_dispatch_registry`, and convenience entry points (`blank`, `from_config`, `load_from_disk`).
-
-Domain-specific tasks (`NER`, `SpanCat`, `TextCat`, `Lemma`, `REL`, `Sentiment`, `Summarization`, `Translation`, `EntityLinker`) are scheduled for Phase 2 (`sat-llm-2`).
+- **Pipeline wrapper and 5-namespace registries (`spacy_llm::pipeline::llm`, `spacy_llm::registry`)**: `LLMWrapper` (`"llm"`, `Pipe + ScorablePipe`, 3-key `"cfg"`/`"vocab"`/`"task"` `exclude` serialization without persisting credentials), `register_llm_factories` (`"llm"` 1), `register_llm_registries` (`"llm_tasks"` 18, `"llm_misc"` 22, `"misc"` 4, `"llm_models"` 53, `"llm_queries"` 1), `register_llm_dispatch` (`ScorablePipe`), and convenience entry points (`blank`, `from_config`, `load_from_disk`).
 
 ## Cargo Features
 
 | Feature | Default | Dependencies Added | Purpose |
 | --- | --- | --- | --- |
-| `default` | enabled | none (`minijinja` only) | Pure CPU, offline builds with `MockBackend`, `PromptTemplate`, `LlmCache`, `HttpTransport`, and `LocalTextGenerator`. |
+| `default` | enabled | none (`minijinja` only) | Pure CPU, offline builds with all 11 task families, 16 templates, `MockBackend`, `LlmCache`, `HttpTransport`, and `LocalTextGenerator`. |
 | `rest` | disabled | `ureq` (`rustls`, `gzip`) | Synchronous HTTPS client (`UreqHttpTransport`) without `tokio`, `reqwest`, or OpenSSL. |
 | `hf` | disabled | `tokenizers`, `safetensors` | Local Hugging Face directory validation (`HfLocalModelBundle`) and opaque tokenizer adapter (`HfTokenizerAdapter`). |
 
@@ -33,7 +33,7 @@ Domain-specific tasks (`NER`, `SpanCat`, `TextCat`, `Lemma`, `REL`, `Sentiment`,
 
 ## Installation
 
-Add `spacy-llm` alongside the workspace or as a path dependency:
+Add `spacy-llm` as a path or workspace dependency:
 
 ```toml
 [dependencies]
@@ -42,51 +42,92 @@ spacy-llm = { path = "crates/spacy-llm" }
 # spacy-llm = { path = "crates/spacy-llm", features = ["rest", "hf"] }
 ```
 
-## Explicit Registry Usage
-
-`spacy-llm` avoids global mutable singletons and dynamic plugin scanning. Register factories explicitly or use the convenience entry points:
+## Multi-Stage Pipeline, Extensions, KnowledgeBase, and Evaluation Example
 
 ```rust,no_run
+use spacy_core::tokens::doc::SetEntsDefault;
+use spacy_core::tokens::span_group::SpanRecord;
 use spacy_infra::config::Config;
-use spacy_llm::{
-    from_config, llm_dispatch_registry, llm_factory_registry, llm_registry_hub,
-};
+use spacy_llm::{LlmDocExt, from_config, llm_dispatch_registry};
+use spacy_training::example::Example;
+use spacy_training::traits::{EvaluateOptions, LanguageTrainingExt};
 
 fn main() -> spacy_infra::error::Result<()> {
     let cfg = Config::from_str(
         r#"
 [nlp]
 lang = "en"
-pipeline = ["llm"]
+pipeline = ["llm_ner", "llm_rel"]
 
 [components]
 
-[components.llm]
+[components.llm_ner]
 factory = "llm"
 save_io = true
 
-[components.llm.task]
-@llm_tasks = "spacy.Raw.v1"
-field = "llm_reply"
+[components.llm_ner.task]
+@llm_tasks = "spacy.NER.v2"
+labels = ["PERSON", "GPE"]
 
-[components.llm.model]
+[components.llm_ner.model]
 @llm_models = "spacy.Mock.v1"
-fixed_response = "42"
+fixed_response = "PERSON: Ada\nGPE: Paris"
+
+[components.llm_rel]
+factory = "llm"
+
+[components.llm_rel.task]
+@llm_tasks = "spacy.REL.v1"
+labels = ["VISITED"]
+
+[components.llm_rel.model]
+@llm_models = "spacy.Mock.v1"
+fixed_response = "{\"dep\": 0, \"dest\": 1, \"relation\": \"VISITED\"}"
 "#,
     )?;
 
-    // Convenience entry point pre-injects all three registries.
     let nlp = from_config(&cfg)?;
-    let doc = nlp.call("What is 6 * 7?")?;
-    println!("tokens={}, reply={:?}", doc.len(), doc.ext().get("llm_reply")?);
+    let doc = nlp.call("Ada visited Paris")?;
+    println!("ents={}, rels={:?}", doc.ents().len(), doc.llm_rel()?);
 
-    // Explicit registry builders remain available for custom composition.
-    let _factories = llm_factory_registry()?;
-    let _hub = llm_registry_hub()?;
-    let _dispatch = llm_dispatch_registry();
+    // Evaluate LLM components through ScorablePipe dispatch.
+    let mut gold = nlp.make_doc("Ada visited Paris")?;
+    let per = gold.vocab().strings().add("PERSON")?;
+    let gpe = gold.vocab().strings().add("GPE")?;
+    gold.set_ents(
+        &[SpanRecord::with_label(0, 1, per), SpanRecord::with_label(2, 3, gpe)],
+        SetEntsDefault::Outside,
+    )?;
+    let dispatch = llm_dispatch_registry();
+    let scores = nlp.evaluate_with_options(
+        &[Example::new(nlp.make_doc("Ada visited Paris")?, gold)?],
+        &EvaluateOptions {
+            dispatch: Some(&dispatch),
+            ..EvaluateOptions::default()
+        },
+    )?;
+    println!("scores={scores:?}");
     Ok(())
 }
 ```
+
+## Two-Tier Testing
+
+- **Tier 1 (always-on offline CI)**:
+  ```bash
+  cargo test -p spacy-llm
+  cargo test -p spacy-llm --features "rest,hf"
+  ```
+- **Tier 2 (optional live REST API and local HF model smoke tests, `#[ignore]`)**:
+  ```bash
+  # Live REST API smoke test (--features rest)
+  SPACY_LLM_REST_MODEL=spacy.GPT-4.v3 SPACY_LLM_API_KEY=... \
+    cargo test -p spacy-llm --features rest --test live_backends -- --ignored --nocapture
+
+  # Local Hugging Face safetensors directory smoke test (--features hf)
+  SPACY_LLM_HF_MODEL_DIR=/path/to/hf-model \
+    cargo test -p spacy-llm --features hf --test live_backends -- --ignored --nocapture
+  ```
 
 ## Origin and Third-Party Licenses
 

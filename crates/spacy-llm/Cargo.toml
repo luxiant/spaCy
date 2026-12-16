@@ -23,3 +23,6 @@ minijinja = { workspace = true }
 ureq = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 safetensors = { workspace = true, optional = true }
+
+[dev-dependencies]
+spacy-displacy = { workspace = true }

@@ -1,12 +1,16 @@
 //! Explicit, global-singleton-free registration across all three spaCy registries
-//! (`FactoryRegistry`, `RegistryHub`, `TrainingDispatchRegistry`) plus convenience entry points
-//! (`blank`, `from_config`, `load_from_disk`) (`DQ-328`, `rej:catalogue-entry-points`).
+//! (`FactoryRegistry`, `RegistryHub`, `TrainingDispatchRegistry`) covering the full upstream
+//! `spacy-llm` v0.7.4 production catalog (`"llm_tasks"` 18, `"llm_misc"` 22, `"misc"` 4,
+//! `"llm_models"` 53, `"llm_queries"` 1) plus convenience entry points (`blank`, `from_config`,
+//! `load_from_disk`) (`DQ-328`, `DQ-340`, `rej:catalogue-entry-points`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use spacy_core::tokens::doc::AlignmentMode;
 use spacy_core::tokens::underscore::ExtValue;
+use spacy_core::vocab::Vocab;
 use spacy_infra::config::{Config, ConfigSection, ConfigValue, ResolvedSection};
 use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::registry::RegistryHub;
@@ -14,6 +18,8 @@ use spacy_language::lang::LanguageRegistry;
 use spacy_language::language::{FromConfigOptions, Language};
 use spacy_language::pipeline::{FactoryContext, FactoryRegistry};
 use spacy_ml::pipeline::connect_tok2vec_listeners;
+use spacy_training::example::Example;
+use spacy_training::scorer::ScoreMap;
 use spacy_training::traits::TrainingDispatchRegistry;
 
 use crate::cache::{
@@ -32,27 +38,72 @@ use crate::pipeline::llm::{
     DEFAULT_SAVE_IO, DEFAULT_VALIDATE_TYPES, LLM_FACTORY_NAME, LLMWrapper, llm_factory_meta,
 };
 use crate::readers::{read_fewshot_examples, read_file};
+use crate::tasks::entity_linker::{
+    CANDIDATE_SELECTOR_NAME, CandidateSelector, DEFAULT_CANDIDATE_TOP_N,
+    ENTITY_DESCRIPTION_READER_NAME, ENTITY_LINKER_SHARD_REDUCER_NAME, ENTITY_LINKER_TASK_NAME,
+    EntityLinkerShardReducer, EntityLinkerTask, KB_FILE_LOADER_NAME, KB_OBJECT_LOADER_NAME,
+    KbCandidateSelector, KbFileLoader, KbLoader, KbObjectLoader, read_entity_descriptions_csv,
+};
+use crate::tasks::lemma::{
+    LEMMA_PARSER_NAME, LEMMA_SCORER_NAME, LEMMA_SHARD_REDUCER_NAME, LEMMA_TASK_NAME,
+    LemmaShardReducer, LemmaTask, score_lemmas,
+};
+use crate::tasks::ner::{NER_SHARD_REDUCER_NAME, NerShardReducer, NerTask, NerVersion};
 use crate::tasks::noop::{NOOP_NO_SHARDS_TASK_NAME, NOOP_TASK_NAME, NoOpTask};
 use crate::tasks::raw::{
     DEFAULT_RAW_FIELD, RAW_PARSER_NAME, RAW_SHARD_REDUCER_NAME, RAW_TASK_NAME, RawShardReducer,
     RawTask,
 };
+use crate::tasks::rel::{
+    DEFAULT_REL_FIELD, REL_SHARD_REDUCER_NAME, REL_TASK_NAME, RelShardReducer, RelTask,
+};
+use crate::tasks::sentiment::{
+    DEFAULT_SENTIMENT_FIELD, SENTIMENT_SHARD_REDUCER_NAME, SENTIMENT_TASK_NAME,
+    SentimentShardReducer, SentimentTask,
+};
 use crate::tasks::sharding::{
     DEFAULT_SHARD_BUFFER_FRAC, ShardMapperKind, WhitespaceTokenEstimator,
 };
-use crate::templates::{DEFAULT_RAW_TEMPLATE_V1, PromptTemplate};
+use crate::tasks::span::{
+    LABEL_CHECK_COT_NAME, LABEL_CHECK_NAME, SpanLabelCheckKind, parse_alignment_mode,
+};
+use crate::tasks::spancat::{
+    DEFAULT_SPANS_KEY, SPANCAT_SHARD_REDUCER_NAME, SpanCatShardReducer, SpanCatTask, SpanCatVersion,
+};
+use crate::tasks::summarization::{
+    DEFAULT_SUMMARIZATION_FIELD, SUMMARIZATION_SHARD_REDUCER_NAME, SUMMARIZATION_TASK_NAME,
+    SummarizationShardReducer, SummarizationTask,
+};
+use crate::tasks::textcat::{
+    TEXTCAT_SHARD_REDUCER_NAME, TextCatShardReducer, TextCatTask, TextCatVersion,
+};
+use crate::tasks::translation::{
+    DEFAULT_TRANSLATION_FIELD, TRANSLATION_SHARD_REDUCER_NAME, TRANSLATION_TASK_NAME,
+    TranslationShardReducer, TranslationTask,
+};
+use crate::templates::{
+    DEFAULT_ENTITY_LINKER_TEMPLATE_V1, DEFAULT_LEMMA_TEMPLATE_V1, DEFAULT_NER_TEMPLATE_V1,
+    DEFAULT_NER_TEMPLATE_V2, DEFAULT_NER_TEMPLATE_V3, DEFAULT_RAW_TEMPLATE_V1,
+    DEFAULT_REL_TEMPLATE_V1, DEFAULT_SENTIMENT_TEMPLATE_V1, DEFAULT_SPANCAT_TEMPLATE_V1,
+    DEFAULT_SPANCAT_TEMPLATE_V2, DEFAULT_SPANCAT_TEMPLATE_V3, DEFAULT_SUMMARIZATION_TEMPLATE_V1,
+    DEFAULT_TEXTCAT_TEMPLATE_V1, DEFAULT_TEXTCAT_TEMPLATE_V2, DEFAULT_TEXTCAT_TEMPLATE_V3,
+    DEFAULT_TRANSLATION_TEMPLATE_V1, PromptTemplate,
+};
 use crate::ty::{
     FewShotExample, LlmBackend, LlmTask, ShardReducer, TaskResponseParser, TokenEstimator,
 };
 
 // DD:DQ-328 — Provide explicit 3-registry builders (FactoryRegistry, RegistryHub, TrainingDispatchRegistry) and convenience entry points (blank, from_config, load_from_disk) with caller custom registry precedence.
+// DD:DQ-340 — Complete all 5 upstream spacy-llm 0.7.4 production namespaces ("llm_tasks" 18, "llm_misc" 22, "misc" 4, "llm_models" 53, "llm_queries" 1) and ScorablePipe evaluation dispatch.
 // DD:rej:catalogue-entry-points — Register all factories explicitly without global mutable singletons or runtime plugin scanning.
+
+type TaskBuilderFn = dyn Fn(Option<&Arc<Vocab>>) -> Result<Box<dyn LlmTask>> + Send + Sync;
 
 /// Cloneable factory handle placed in `RegistryHub` (`@llm_tasks`) that constructs an owned
 /// `Box<dyn LlmTask>` when assembled into [`LLMWrapper`].
 #[derive(Clone)]
 pub struct RegisteredLlmTask {
-    builder: Arc<dyn Fn() -> Result<Box<dyn LlmTask>> + Send + Sync>,
+    builder: Arc<TaskBuilderFn>,
 }
 
 impl std::fmt::Debug for RegisteredLlmTask {
@@ -62,20 +113,139 @@ impl std::fmt::Debug for RegisteredLlmTask {
 }
 
 impl RegisteredLlmTask {
-    /// Wrap a task-construction closure into a [`RegisteredLlmTask`].
+    /// Wrap a vocab-independent task-construction closure into a [`RegisteredLlmTask`].
     #[must_use]
     pub fn new<F>(builder: F) -> Self
     where
         F: Fn() -> Result<Box<dyn LlmTask>> + Send + Sync + 'static,
     {
         Self {
+            builder: Arc::new(move |_| builder()),
+        }
+    }
+
+    /// Wrap a vocab-aware task-construction closure (such as `spacy.EntityLinker.v1` with a
+    /// [`RegisteredCandidateSelector`]) into a [`RegisteredLlmTask`].
+    #[must_use]
+    pub fn new_with_vocab<F>(builder: F) -> Self
+    where
+        F: Fn(Option<&Arc<Vocab>>) -> Result<Box<dyn LlmTask>> + Send + Sync + 'static,
+    {
+        Self {
             builder: Arc::new(builder),
         }
     }
 
-    /// Instantiate a fresh owned [`LlmTask`].
+    /// Instantiate a fresh owned [`LlmTask`] without an explicit [`Vocab`].
     pub fn build(&self) -> Result<Box<dyn LlmTask>> {
-        (self.builder)()
+        (self.builder)(None)
+    }
+
+    /// Instantiate a fresh owned [`LlmTask`] bound to `vocab`.
+    pub fn build_with_vocab(&self, vocab: &Arc<Vocab>) -> Result<Box<dyn LlmTask>> {
+        (self.builder)(Some(vocab))
+    }
+}
+
+type LlmScorerFn = dyn Fn(&[Example]) -> Result<ScoreMap> + Send + Sync;
+type EntityDescReaderFn = dyn Fn(&Path) -> Result<BTreeMap<String, String>> + Send + Sync;
+
+/// Cloneable scorer handle registered under `@llm_misc` (for example `spacy.LemmaScorer.v1`).
+#[derive(Clone)]
+pub struct RegisteredLlmScorer {
+    func: Arc<LlmScorerFn>,
+}
+
+impl std::fmt::Debug for RegisteredLlmScorer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RegisteredLlmScorer(<fn>)")
+    }
+}
+
+impl RegisteredLlmScorer {
+    /// Wrap a scoring function into a [`RegisteredLlmScorer`].
+    #[must_use]
+    pub fn new<F>(func: F) -> Self
+    where
+        F: Fn(&[Example]) -> Result<ScoreMap> + Send + Sync + 'static,
+    {
+        Self {
+            func: Arc::new(func),
+        }
+    }
+
+    /// Evaluate `examples`.
+    pub fn score(&self, examples: &[Example]) -> Result<ScoreMap> {
+        (self.func)(examples)
+    }
+}
+
+/// Cloneable entity-description reader handle registered as `spacy.EntityDescriptionReader.v1`.
+#[derive(Clone)]
+pub struct RegisteredEntityDescReader {
+    func: Arc<EntityDescReaderFn>,
+}
+
+impl std::fmt::Debug for RegisteredEntityDescReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RegisteredEntityDescReader(<fn>)")
+    }
+}
+
+impl RegisteredEntityDescReader {
+    /// Wrap an entity-description CSV reader function.
+    #[must_use]
+    pub fn new<F>(func: F) -> Self
+    where
+        F: Fn(&Path) -> Result<BTreeMap<String, String>> + Send + Sync + 'static,
+    {
+        Self {
+            func: Arc::new(func),
+        }
+    }
+
+    /// Read entity descriptions from `path`.
+    pub fn read(&self, path: &Path) -> Result<BTreeMap<String, String>> {
+        (self.func)(path)
+    }
+}
+
+/// Lazy candidate-selector builder registered as `spacy.CandidateSelector.v1` that materializes
+/// a [`KbCandidateSelector`] once bound to a pipeline [`Vocab`].
+#[derive(Clone)]
+pub struct RegisteredCandidateSelector {
+    kb_loader: Arc<dyn KbLoader>,
+    top_n: usize,
+}
+
+impl std::fmt::Debug for RegisteredCandidateSelector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RegisteredCandidateSelector")
+            .field("top_n", &self.top_n)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RegisteredCandidateSelector {
+    /// Construct a validated [`RegisteredCandidateSelector`], rejecting `top_n == 0`.
+    pub fn new(kb_loader: Arc<dyn KbLoader>, top_n: usize) -> Result<Self> {
+        if top_n == 0 {
+            return Err(config_err("CandidateSelector top_n must be > 0"));
+        }
+        Ok(Self { kb_loader, top_n })
+    }
+
+    /// Materialize a [`KbCandidateSelector`] against `vocab`.
+    pub fn initialize(&self, vocab: Arc<Vocab>) -> Result<Arc<dyn CandidateSelector>> {
+        let selector =
+            KbCandidateSelector::from_loader(self.kb_loader.as_ref(), vocab, self.top_n)?;
+        Ok(Arc::new(selector))
+    }
+
+    /// Return the configured `top_n` limit.
+    #[must_use]
+    pub const fn top_n(&self) -> usize {
+        self.top_n
     }
 }
 
@@ -277,6 +447,105 @@ fn opt_string_vec(sec: &ResolvedSection, key: &str) -> Result<Option<Vec<String>
     }
 }
 
+/// Extract labels from either a string array (`["PER", "ORG"]`) or a comma-delimited string
+/// (`"PER, ORG"`), matching upstream `split_labels`.
+fn opt_labels(sec: &ResolvedSection, key: &str) -> Result<Vec<String>> {
+    match sec.get_value(key) {
+        None | Some(ConfigValue::Null) => Ok(Vec::new()),
+        Some(ConfigValue::String(s)) => Ok(s
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect()),
+        Some(ConfigValue::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    ConfigValue::String(s) => out.push(s.clone()),
+                    other => {
+                        return Err(config_err(format!(
+                            "expected string label in '{key}', got {other:?}"
+                        )));
+                    }
+                }
+            }
+            Ok(out)
+        }
+        Some(other) => Err(config_err(format!(
+            "expected string or string array for '{key}', got {other:?}"
+        ))),
+    }
+}
+
+fn extract_template(sec: &ResolvedSection, default_tpl: &str) -> Result<PromptTemplate> {
+    let src = if let Ok(loaded) = sec.get_object_as::<String>("template") {
+        loaded.clone()
+    } else {
+        opt_string(sec, "template", default_tpl)?
+    };
+    PromptTemplate::from_str(&src)
+}
+
+fn extract_examples(sec: &ResolvedSection, task_name: &str) -> Result<Vec<FewShotExample>> {
+    if let Ok(loaded) = sec.get_object_as::<Vec<FewShotExample>>("examples") {
+        return Ok(loaded.clone());
+    }
+    match sec.get_value("examples") {
+        None | Some(ConfigValue::Null) => Ok(Vec::new()),
+        Some(ConfigValue::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let ext = config_value_to_ext(item)?;
+                out.push(FewShotExample::from_ext_value(ext)?);
+            }
+            Ok(out)
+        }
+        Some(other) => Err(config_err(format!(
+            "expected FewShotExample list or null for {task_name} 'examples', got {other:?}"
+        ))),
+    }
+}
+
+fn extract_shard_mapper(sec: &ResolvedSection) -> ShardMapperKind {
+    if let Ok(m) = sec.get_object_as::<ShardMapperKind>("shard_mapper") {
+        m.clone()
+    } else {
+        ShardMapperKind::default()
+    }
+}
+
+fn extract_normalizer(sec: &ResolvedSection) -> NormalizerKind {
+    if let Ok(n) = sec.get_object_as::<NormalizerKind>("normalizer") {
+        n.clone()
+    } else {
+        NormalizerKind::default()
+    }
+}
+
+fn extract_response_parser(sec: &ResolvedSection, default_name: &str) -> TaskResponseParser {
+    if let Ok(p) = sec.get_object_as::<TaskResponseParser>("parse_responses") {
+        p.clone()
+    } else {
+        TaskResponseParser::builtin(default_name)
+    }
+}
+
+fn extract_shard_reducer(sec: &ResolvedSection) -> Option<Arc<dyn ShardReducer>> {
+    sec.get_object_as::<Arc<dyn ShardReducer>>("shard_reducer")
+        .ok()
+        .cloned()
+}
+
+fn extract_alignment_mode(sec: &ResolvedSection) -> Result<AlignmentMode> {
+    match sec.get_value("alignment_mode") {
+        None | Some(ConfigValue::Null) => Ok(AlignmentMode::Contract),
+        Some(ConfigValue::String(s)) => parse_alignment_mode(s),
+        Some(other) => Err(config_err(format!(
+            "expected string for 'alignment_mode', got {other:?}"
+        ))),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 1. FactoryRegistry ("llm")
 // ---------------------------------------------------------------------------
@@ -335,7 +604,7 @@ pub fn register_llm_factories(registry: &mut FactoryRegistry) -> Result<()> {
             let resolved_task = task_cfg.resolve(hub)?;
             let task = resolved_task
                 .get_object_as::<RegisteredLlmTask>("task")?
-                .build()?;
+                .build_with_vocab(ctx.vocab())?;
 
             let model_sec = match pipe_cfg.get("model") {
                 Some(ConfigValue::Section(sec)) => sec,
@@ -412,7 +681,7 @@ pub fn llm_factory_registry() -> Result<FactoryRegistry> {
 }
 
 // ---------------------------------------------------------------------------
-// 2. RegistryHub (all 5 upstream namespaces)
+// 2. RegistryHub (all 5 upstream namespaces — complete v0.7.4 production catalog)
 // ---------------------------------------------------------------------------
 
 fn parse_cache_config(sec: &ResolvedSection) -> Result<LlmCacheConfig> {
@@ -505,12 +774,189 @@ fn build_hf_backend_from_section(
     )))
 }
 
-/// Register all `sat-llm-1` factories across all 5 upstream namespaces (`"misc"`, `"llm_tasks"`,
-/// `"llm_models"`, `"llm_misc"`, `"llm_queries"`) into `hub` (`DQ-328`).
+fn register_ner_factory(
+    hub: &mut RegistryHub,
+    version: NerVersion,
+    default_tpl: &'static str,
+) -> Result<()> {
+    let task_name = version.task_name();
+    hub.register("llm_tasks", task_name, move |sec| {
+        let template = extract_template(&sec, default_tpl)?;
+        let labels = opt_labels(&sec, "labels")?;
+        let label_definitions = opt_string_map(&sec, "label_definitions")?;
+        let examples = extract_examples(&sec, task_name)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, task_name);
+        let alignment_mode = extract_alignment_mode(&sec)?;
+        let case_sensitive = opt_bool(&sec, "case_sensitive_matching", false)?;
+        let single_match = opt_bool(&sec, "single_match", false)?;
+        let description = opt_string_opt(&sec, "description")?;
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = NerTask::new(
+            version,
+            template.clone(),
+            labels.clone(),
+            label_definitions.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+            alignment_mode,
+            case_sensitive,
+            single_match,
+            description.clone(),
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = NerTask::new(
+                version,
+                template.clone(),
+                labels.clone(),
+                label_definitions.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+                alignment_mode,
+                case_sensitive,
+                single_match,
+                description.clone(),
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })
+}
+
+fn register_spancat_factory(
+    hub: &mut RegistryHub,
+    version: SpanCatVersion,
+    default_tpl: &'static str,
+) -> Result<()> {
+    let task_name = version.task_name();
+    hub.register("llm_tasks", task_name, move |sec| {
+        let template = extract_template(&sec, default_tpl)?;
+        let labels = opt_labels(&sec, "labels")?;
+        let label_definitions = opt_string_map(&sec, "label_definitions")?;
+        let examples = extract_examples(&sec, task_name)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, task_name);
+        let alignment_mode = extract_alignment_mode(&sec)?;
+        let case_sensitive = opt_bool(&sec, "case_sensitive_matching", false)?;
+        let single_match = opt_bool(&sec, "single_match", false)?;
+        let spans_key = opt_string(&sec, "spans_key", DEFAULT_SPANS_KEY)?;
+        let description = opt_string_opt(&sec, "description")?;
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = SpanCatTask::new(
+            version,
+            template.clone(),
+            labels.clone(),
+            label_definitions.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+            alignment_mode,
+            case_sensitive,
+            single_match,
+            spans_key.clone(),
+            description.clone(),
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = SpanCatTask::new(
+                version,
+                template.clone(),
+                labels.clone(),
+                label_definitions.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+                alignment_mode,
+                case_sensitive,
+                single_match,
+                spans_key.clone(),
+                description.clone(),
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })
+}
+
+fn register_textcat_factory(
+    hub: &mut RegistryHub,
+    version: TextCatVersion,
+    default_tpl: &'static str,
+) -> Result<()> {
+    let task_name = version.task_name();
+    hub.register("llm_tasks", task_name, move |sec| {
+        let template = extract_template(&sec, default_tpl)?;
+        let labels = opt_labels(&sec, "labels")?;
+        let label_definitions = opt_string_map(&sec, "label_definitions")?;
+        let examples = extract_examples(&sec, task_name)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, task_name);
+        let exclusive_classes = opt_bool(&sec, "exclusive_classes", false)?;
+        let allow_none = opt_bool(&sec, "allow_none", true)?;
+        let verbose = opt_bool(&sec, "verbose", false)?;
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = TextCatTask::new(
+            version,
+            template.clone(),
+            labels.clone(),
+            label_definitions.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+            exclusive_classes,
+            allow_none,
+            verbose,
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = TextCatTask::new(
+                version,
+                template.clone(),
+                labels.clone(),
+                label_definitions.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+                exclusive_classes,
+                allow_none,
+                verbose,
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })
+}
+
+/// Register the complete upstream `spacy-llm` v0.7.4 production catalog across all 5 namespaces
+/// (`"misc"` 4, `"llm_misc"` 22, `"llm_tasks"` 18, `"llm_models"` 53, `"llm_queries"` 1) into
+/// `hub` (`DQ-328`, `DQ-340`).
 ///
 /// Rejects duplicate registration with [`SpacyError::Registry`].
 pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
-    // 1. "misc" (readers + normalizers)
+    // -----------------------------------------------------------------------
+    // 1. "misc" (4 entries: readers + normalizers)
+    // -----------------------------------------------------------------------
     hub.register("misc", FILE_READER_FACTORY, |sec| {
         let path = req_string(&sec, "path")?;
         let text = read_file(path)?;
@@ -534,7 +980,9 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
         )))
     })?;
 
-    // 2. "llm_misc" (cache, sharding, raw parser & shard reducer)
+    // -----------------------------------------------------------------------
+    // 2. "llm_misc" (22 entries: cache, sharding, parsers, reducers, checks, KB helpers, scorer)
+    // -----------------------------------------------------------------------
     hub.register("llm_misc", BATCH_CACHE_FACTORY, |sec| {
         let cfg = parse_cache_config(&sec)?;
         Ok(Box::new(cfg))
@@ -567,7 +1015,109 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
         Ok(Box::new(reducer))
     })?;
 
-    // 3. "llm_tasks" (NoOp.v1, NoOpNoShards.v1, Raw.v1)
+    hub.register("llm_misc", LABEL_CHECK_NAME, |_sec| {
+        Ok(Box::new(SpanLabelCheckKind::Standard))
+    })?;
+
+    hub.register("llm_misc", LABEL_CHECK_COT_NAME, |_sec| {
+        Ok(Box::new(SpanLabelCheckKind::ChainOfThought))
+    })?;
+
+    hub.register("llm_misc", NER_SHARD_REDUCER_NAME, |_sec| {
+        let reducer: Arc<dyn ShardReducer> = Arc::new(NerShardReducer::new());
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", SPANCAT_SHARD_REDUCER_NAME, |_sec| {
+        let reducer: Arc<dyn ShardReducer> = Arc::new(SpanCatShardReducer::new());
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", TEXTCAT_SHARD_REDUCER_NAME, |_sec| {
+        let reducer: Arc<dyn ShardReducer> = Arc::new(TextCatShardReducer::new());
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", LEMMA_PARSER_NAME, |_sec| {
+        Ok(Box::new(TaskResponseParser::builtin(LEMMA_PARSER_NAME)))
+    })?;
+
+    hub.register("llm_misc", LEMMA_SCORER_NAME, |_sec| {
+        Ok(Box::new(RegisteredLlmScorer::new(score_lemmas)))
+    })?;
+
+    hub.register("llm_misc", LEMMA_SHARD_REDUCER_NAME, |_sec| {
+        let reducer: Arc<dyn ShardReducer> = Arc::new(LemmaShardReducer::new());
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", REL_SHARD_REDUCER_NAME, |sec| {
+        let field = opt_string(&sec, "field", DEFAULT_REL_FIELD)?;
+        let reducer: Arc<dyn ShardReducer> = Arc::new(RelShardReducer::new(field)?);
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", ENTITY_DESCRIPTION_READER_NAME, |_sec| {
+        Ok(Box::new(RegisteredEntityDescReader::new(|path: &Path| {
+            read_entity_descriptions_csv(path)
+        })))
+    })?;
+
+    hub.register("llm_misc", KB_FILE_LOADER_NAME, |sec| {
+        let path = req_string(&sec, "path")?;
+        let loader: Arc<dyn KbLoader> = Arc::new(KbFileLoader::new(path)?);
+        Ok(Box::new(loader))
+    })?;
+
+    hub.register("llm_misc", KB_OBJECT_LOADER_NAME, |sec| {
+        let path = req_string(&sec, "path")?;
+        let nlp_path = opt_string_opt(&sec, "nlp_path")?.map(PathBuf::from);
+        let desc_path = opt_string_opt(&sec, "desc_path")?.map(PathBuf::from);
+        let loader: Arc<dyn KbLoader> = Arc::new(KbObjectLoader::new(path, nlp_path, desc_path)?);
+        Ok(Box::new(loader))
+    })?;
+
+    hub.register("llm_misc", CANDIDATE_SELECTOR_NAME, |sec| {
+        let loader = sec
+            .get_object_as::<Arc<dyn KbLoader>>("kb_loader")
+            .map_err(|_| {
+                config_err(
+                    "spacy.CandidateSelector.v1 requires a resolved 'kb_loader' (KBFileLoader.v1 or KBObjectLoader.v1)",
+                )
+            })?
+            .clone();
+        let top_n = opt_usize(&sec, "top_n", DEFAULT_CANDIDATE_TOP_N)?;
+        let reg_sel = RegisteredCandidateSelector::new(loader, top_n)?;
+        Ok(Box::new(reg_sel))
+    })?;
+
+    hub.register("llm_misc", ENTITY_LINKER_SHARD_REDUCER_NAME, |_sec| {
+        let reducer: Arc<dyn ShardReducer> = Arc::new(EntityLinkerShardReducer::new());
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", SENTIMENT_SHARD_REDUCER_NAME, |sec| {
+        let field = opt_string(&sec, "field", DEFAULT_SENTIMENT_FIELD)?;
+        let reducer: Arc<dyn ShardReducer> = Arc::new(SentimentShardReducer::new(field)?);
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", SUMMARIZATION_SHARD_REDUCER_NAME, |sec| {
+        let field = opt_string(&sec, "field", DEFAULT_SUMMARIZATION_FIELD)?;
+        let reducer: Arc<dyn ShardReducer> = Arc::new(SummarizationShardReducer::new(field)?);
+        Ok(Box::new(reducer))
+    })?;
+
+    hub.register("llm_misc", TRANSLATION_SHARD_REDUCER_NAME, |sec| {
+        let field = opt_string(&sec, "field", DEFAULT_TRANSLATION_FIELD)?;
+        let reducer: Arc<dyn ShardReducer> = Arc::new(TranslationShardReducer::new(field)?);
+        Ok(Box::new(reducer))
+    })?;
+
+    // -----------------------------------------------------------------------
+    // 3. "llm_tasks" (18 entries: NoOp x2, Raw, NER v1~v3, SpanCat v1~v3, TextCat v1~v3,
+    //                 Lemma, REL, EntityLinker, Sentiment, Summarization, Translation)
+    // -----------------------------------------------------------------------
     hub.register("llm_tasks", NOOP_TASK_NAME, |_sec| {
         Ok(Box::new(RegisteredLlmTask::new(|| {
             Ok(Box::new(NoOpTask::new()))
@@ -581,62 +1131,14 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
     })?;
 
     hub.register("llm_tasks", RAW_TASK_NAME, |sec| {
-        let template_src = if let Ok(loaded) = sec.get_object_as::<String>("template") {
-            loaded.clone()
-        } else {
-            opt_string(&sec, "template", DEFAULT_RAW_TEMPLATE_V1)?
-        };
-        let compiled_tpl = PromptTemplate::from_str(&template_src)?;
+        let compiled_tpl = extract_template(&sec, DEFAULT_RAW_TEMPLATE_V1)?;
         let field = opt_string(&sec, "field", DEFAULT_RAW_FIELD)?;
+        let examples = extract_examples(&sec, RAW_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, RAW_PARSER_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
 
-        let examples: Vec<FewShotExample> = if let Ok(loaded) =
-            sec.get_object_as::<Vec<FewShotExample>>("examples")
-        {
-            loaded.clone()
-        } else {
-            match sec.get_value("examples") {
-                None | Some(ConfigValue::Null) => Vec::new(),
-                Some(ConfigValue::Array(items)) => {
-                    let mut out = Vec::with_capacity(items.len());
-                    for item in items {
-                        let ext = config_value_to_ext(item)?;
-                        out.push(FewShotExample::from_ext_value(ext)?);
-                    }
-                    out
-                }
-                Some(other) => {
-                    return Err(config_err(format!(
-                        "expected FewShotExample list or null for Raw.v1 'examples', got {other:?}"
-                    )));
-                }
-            }
-        };
-
-        let shard_mapper = if let Ok(m) = sec.get_object_as::<ShardMapperKind>("shard_mapper") {
-            m.clone()
-        } else {
-            ShardMapperKind::default()
-        };
-
-        let normalizer = if let Ok(n) = sec.get_object_as::<NormalizerKind>("normalizer") {
-            n.clone()
-        } else {
-            NormalizerKind::default()
-        };
-
-        let response_parser =
-            if let Ok(p) = sec.get_object_as::<TaskResponseParser>("parse_responses") {
-                p.clone()
-            } else {
-                TaskResponseParser::builtin(RAW_PARSER_NAME)
-            };
-
-        let shard_reducer = sec
-            .get_object_as::<Arc<dyn ShardReducer>>("shard_reducer")
-            .ok()
-            .cloned();
-
-        // Validate field eagerly before returning factory closure
         let _validated = RawTask::new(
             compiled_tpl.clone(),
             field.clone(),
@@ -662,7 +1164,238 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
         })))
     })?;
 
-    // 4. "llm_models" (46 REST + 6 HF + Mock.v1)
+    register_ner_factory(hub, NerVersion::V1, DEFAULT_NER_TEMPLATE_V1)?;
+    register_ner_factory(hub, NerVersion::V2, DEFAULT_NER_TEMPLATE_V2)?;
+    register_ner_factory(hub, NerVersion::V3, DEFAULT_NER_TEMPLATE_V3)?;
+
+    register_spancat_factory(hub, SpanCatVersion::V1, DEFAULT_SPANCAT_TEMPLATE_V1)?;
+    register_spancat_factory(hub, SpanCatVersion::V2, DEFAULT_SPANCAT_TEMPLATE_V2)?;
+    register_spancat_factory(hub, SpanCatVersion::V3, DEFAULT_SPANCAT_TEMPLATE_V3)?;
+
+    register_textcat_factory(hub, TextCatVersion::V1, DEFAULT_TEXTCAT_TEMPLATE_V1)?;
+    register_textcat_factory(hub, TextCatVersion::V2, DEFAULT_TEXTCAT_TEMPLATE_V2)?;
+    register_textcat_factory(hub, TextCatVersion::V3, DEFAULT_TEXTCAT_TEMPLATE_V3)?;
+
+    hub.register("llm_tasks", LEMMA_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_LEMMA_TEMPLATE_V1)?;
+        let examples = extract_examples(&sec, LEMMA_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, LEMMA_PARSER_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = LemmaTask::new(
+                template.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+            );
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })?;
+
+    hub.register("llm_tasks", REL_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_REL_TEMPLATE_V1)?;
+        let labels = opt_labels(&sec, "labels")?;
+        let label_definitions = opt_string_map(&sec, "label_definitions")?;
+        let examples = extract_examples(&sec, REL_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, REL_TASK_NAME);
+        let verbose = opt_bool(&sec, "verbose", false)?;
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = RelTask::new(
+            template.clone(),
+            labels.clone(),
+            label_definitions.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+            verbose,
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = RelTask::new(
+                template.clone(),
+                labels.clone(),
+                label_definitions.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+                verbose,
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })?;
+
+    hub.register("llm_tasks", ENTITY_LINKER_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_ENTITY_LINKER_TEMPLATE_V1)?;
+        let examples = extract_examples(&sec, ENTITY_LINKER_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, ENTITY_LINKER_TASK_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
+        let lazy_selector = sec
+            .get_object_as::<RegisteredCandidateSelector>("candidate_selector")
+            .ok()
+            .cloned();
+        let ready_selector = sec
+            .get_object_as::<Arc<dyn CandidateSelector>>("candidate_selector")
+            .ok()
+            .cloned();
+
+        Ok(Box::new(RegisteredLlmTask::new_with_vocab(
+            move |vocab_opt| {
+                let mut task = EntityLinkerTask::new(
+                    template.clone(),
+                    examples.clone(),
+                    shard_mapper.clone(),
+                    normalizer.clone(),
+                    response_parser.clone(),
+                );
+                if let Some(ref sel) = ready_selector {
+                    task.set_candidate_selector(Arc::clone(sel))?;
+                } else if let Some(ref lazy) = lazy_selector {
+                    let vocab = match vocab_opt {
+                        Some(v) => Arc::clone(v),
+                        None => Arc::new(Vocab::new()),
+                    };
+                    let sel = lazy.initialize(vocab)?;
+                    task.set_candidate_selector(sel)?;
+                }
+                if let Some(ref reducer) = shard_reducer {
+                    task = task.with_shard_reducer(Arc::clone(reducer));
+                }
+                Ok(Box::new(task))
+            },
+        )))
+    })?;
+
+    hub.register("llm_tasks", SENTIMENT_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_SENTIMENT_TEMPLATE_V1)?;
+        let field = opt_string(&sec, "field", DEFAULT_SENTIMENT_FIELD)?;
+        let examples = extract_examples(&sec, SENTIMENT_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, SENTIMENT_TASK_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = SentimentTask::new(
+            template.clone(),
+            field.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = SentimentTask::new(
+                template.clone(),
+                field.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })?;
+
+    hub.register("llm_tasks", SUMMARIZATION_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_SUMMARIZATION_TEMPLATE_V1)?;
+        let field = opt_string(&sec, "field", DEFAULT_SUMMARIZATION_FIELD)?;
+        let max_n_words = opt_usize_opt(&sec, "max_n_words")?;
+        let examples = extract_examples(&sec, SUMMARIZATION_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, SUMMARIZATION_TASK_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = SummarizationTask::new(
+            template.clone(),
+            field.clone(),
+            max_n_words,
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = SummarizationTask::new(
+                template.clone(),
+                field.clone(),
+                max_n_words,
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })?;
+
+    hub.register("llm_tasks", TRANSLATION_TASK_NAME, |sec| {
+        let template = extract_template(&sec, DEFAULT_TRANSLATION_TEMPLATE_V1)?;
+        let field = opt_string(&sec, "field", DEFAULT_TRANSLATION_FIELD)?;
+        let target_lang = req_string(&sec, "target_lang")?;
+        let source_lang = opt_string_opt(&sec, "source_lang")?;
+        let examples = extract_examples(&sec, TRANSLATION_TASK_NAME)?;
+        let shard_mapper = extract_shard_mapper(&sec);
+        let normalizer = extract_normalizer(&sec);
+        let response_parser = extract_response_parser(&sec, TRANSLATION_TASK_NAME);
+        let shard_reducer = extract_shard_reducer(&sec);
+
+        let _validated = TranslationTask::new(
+            template.clone(),
+            field.clone(),
+            target_lang.clone(),
+            source_lang.clone(),
+            examples.clone(),
+            shard_mapper.clone(),
+            normalizer.clone(),
+            response_parser.clone(),
+        )?;
+
+        Ok(Box::new(RegisteredLlmTask::new(move || {
+            let mut task = TranslationTask::new(
+                template.clone(),
+                field.clone(),
+                target_lang.clone(),
+                source_lang.clone(),
+                examples.clone(),
+                shard_mapper.clone(),
+                normalizer.clone(),
+                response_parser.clone(),
+            )?;
+            if let Some(ref reducer) = shard_reducer {
+                task = task.with_shard_reducer(Arc::clone(reducer));
+            }
+            Ok(Box::new(task))
+        })))
+    })?;
+
+    // -----------------------------------------------------------------------
+    // 4. "llm_models" (53 entries: 46 REST + 6 HF + Mock.v1)
+    // -----------------------------------------------------------------------
     for spec in REST_MODEL_SPECS {
         hub.register("llm_models", spec.registry_id, move |sec| {
             let backend = build_rest_backend_from_section(spec, &sec)?;
@@ -692,7 +1425,9 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
         Ok(Box::new(arc_backend))
     })?;
 
-    // 5. "llm_queries" (explicit rejection for Python-only LangChain query helper)
+    // -----------------------------------------------------------------------
+    // 5. "llm_queries" (1 entry: explicit rejection for Python-only LangChain query helper)
+    // -----------------------------------------------------------------------
     hub.register("llm_queries", CALL_LANGCHAIN_QUERY_FACTORY, |_sec| {
         Err(reject_unsupported_python_wrapper(
             CALL_LANGCHAIN_QUERY_FACTORY,
@@ -703,7 +1438,7 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
 }
 
 /// Build a pre-populated [`RegistryHub`] combining `spacy-training` built-ins with all
-/// `spacy-llm` registries (`DQ-328`).
+/// `spacy-llm` registries (`DQ-328`, `DQ-340`).
 pub fn llm_registry_hub() -> Result<RegistryHub> {
     let mut hub = spacy_training::builtin_training_registry_hub()?;
     register_llm_registries(&mut hub)?;
@@ -711,15 +1446,17 @@ pub fn llm_registry_hub() -> Result<RegistryHub> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. TrainingDispatchRegistry (scorable LLMWrapper skeleton)
+// 3. TrainingDispatchRegistry (evaluation-only ScorablePipe dispatch for LLMWrapper)
 // ---------------------------------------------------------------------------
 
-/// Register [`LLMWrapper`] as an evaluation-only scorable component in `registry` (`DQ-328`).
+/// Register [`LLMWrapper`] as an evaluation-only scorable component in `registry` (`DQ-328`,
+/// `DQ-340`).
 pub fn register_llm_dispatch(registry: &mut TrainingDispatchRegistry) {
     registry.register_scorable::<LLMWrapper>();
 }
 
-/// Build a pre-populated [`TrainingDispatchRegistry`] with `spacy-llm` dispatch hooks (`DQ-328`).
+/// Build a pre-populated [`TrainingDispatchRegistry`] with `spacy-llm` dispatch hooks (`DQ-328`,
+/// `DQ-340`).
 #[must_use]
 pub fn llm_dispatch_registry() -> TrainingDispatchRegistry {
     let mut reg = TrainingDispatchRegistry::new();
@@ -800,12 +1537,26 @@ pub fn from_config_with_options(
     config: &Config,
     options: FromConfigOptions<'_>,
 ) -> Result<Language> {
+    let owned_langs = match options.lang_registry {
+        Some(_) => None,
+        None => Some(spacy_rules::builtin_language_registry()?),
+    };
+    let effective_langs = match (options.lang_registry, &owned_langs) {
+        (Some(reg), _) => reg,
+        (None, Some(reg)) => reg,
+        (None, None) => {
+            return Err(SpacyError::Internal(String::from(
+                "missing language registry in spacy_llm::from_config_with_options",
+            )));
+        }
+    };
+
     let owned_factories = match options.factory_registry {
         Some(_) => None,
         None => Some(llm_factory_registry()?),
     };
-    let effective_factories = match (&options.factory_registry, &owned_factories) {
-        (Some(reg), _) => *reg,
+    let effective_factories = match (options.factory_registry, &owned_factories) {
+        (Some(reg), _) => reg,
         (None, Some(reg)) => reg,
         (None, None) => {
             return Err(SpacyError::Internal(String::from(
@@ -813,12 +1564,13 @@ pub fn from_config_with_options(
             )));
         }
     };
+
     let owned_hub = match options.registry_hub {
         Some(_) => None,
         None => Some(llm_registry_hub()?),
     };
-    let effective_hub = match (&options.registry_hub, &owned_hub) {
-        (Some(hub), _) => *hub,
+    let effective_hub = match (options.registry_hub, &owned_hub) {
+        (Some(hub), _) => hub,
         (None, Some(hub)) => hub,
         (None, None) => {
             return Err(SpacyError::Internal(String::from(
@@ -827,9 +1579,10 @@ pub fn from_config_with_options(
         }
     };
 
-    let mut nlp = spacy_ml::from_config_with_options(
+    let mut nlp = Language::from_config_with_options(
         config,
         FromConfigOptions {
+            lang_registry: Some(effective_langs),
             factory_registry: Some(effective_factories),
             registry_hub: Some(effective_hub),
             ..options
@@ -839,14 +1592,13 @@ pub fn from_config_with_options(
     Ok(nlp)
 }
 
-/// Load a [`Language`] pipeline from `path` with `spacy-llm` factories and registries
-/// pre-injected (`DQ-328`).
+/// Load a persisted [`Language`] pipeline containing `"llm"` components from `path` (`DQ-328`).
 pub fn load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
     load_from_disk_with_options(path, FromConfigOptions::default())
 }
 
-/// Load a [`Language`] pipeline from `path` with explicit [`FromConfigOptions`], giving
-/// caller-supplied registries precedence (`DQ-328`).
+/// Load a persisted [`Language`] pipeline containing `"llm"` components from `path` with explicit
+/// [`FromConfigOptions`], giving caller-supplied registries precedence (`DQ-328`).
 pub fn load_from_disk_with_options(
     path: impl AsRef<Path>,
     options: FromConfigOptions<'_>,
@@ -895,37 +1647,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn duplicate_registration_and_missing_keys_fail_explicitly() {
-        let mut fac = FactoryRegistry::new();
-        register_llm_factories(&mut fac).unwrap();
-        let dup_fac = register_llm_factories(&mut fac).unwrap_err();
-        assert!(matches!(dup_fac, SpacyError::Registry(_)));
-
+    fn all_five_namespaces_match_upstream_v074_production_counts_and_reject_duplicates() {
         let mut hub = RegistryHub::new();
         register_llm_registries(&mut hub).unwrap();
-        let dup_hub = register_llm_registries(&mut hub).unwrap_err();
-        assert!(matches!(dup_hub, SpacyError::Registry(_)));
 
-        // Verify all 5 namespaces and key registrations exist
-        assert!(hub.contains("misc", FILE_READER_FACTORY));
-        assert!(hub.contains("misc", FEWSHOT_READER_FACTORY));
-        assert!(hub.contains("misc", STRIP_NORMALIZER_FACTORY));
-        assert!(hub.contains("misc", LOWERCASE_NORMALIZER_FACTORY));
-        assert!(hub.contains("llm_tasks", NOOP_TASK_NAME));
-        assert!(hub.contains("llm_tasks", NOOP_NO_SHARDS_TASK_NAME));
-        assert!(hub.contains("llm_tasks", RAW_TASK_NAME));
-        assert!(hub.contains("llm_misc", BATCH_CACHE_FACTORY));
-        assert!(hub.contains("llm_misc", N_TOKEN_ESTIMATOR_FACTORY));
-        assert!(hub.contains("llm_misc", SHARD_MAPPER_FACTORY));
-        assert!(hub.contains("llm_misc", RAW_PARSER_NAME));
-        assert!(hub.contains("llm_misc", RAW_SHARD_REDUCER_NAME));
-        assert!(hub.contains("llm_queries", CALL_LANGCHAIN_QUERY_FACTORY));
-        assert!(hub.contains("llm_models", MOCK_MODEL_FACTORY));
-        for spec in REST_MODEL_SPECS {
-            assert!(hub.contains("llm_models", spec.registry_id));
-        }
-        for &family in ALL_HF_MODEL_FAMILIES {
-            assert!(hub.contains("llm_models", family.registry_id()));
-        }
+        assert_eq!(hub.names("misc").len(), 4);
+        assert_eq!(hub.names("llm_misc").len(), 22);
+        assert_eq!(hub.names("llm_tasks").len(), 18);
+        assert_eq!(hub.names("llm_models").len(), 53);
+        assert_eq!(hub.names("llm_queries").len(), 1);
+
+        assert!(register_llm_registries(&mut hub).is_err());
+
+        let mut factories = FactoryRegistry::new();
+        register_llm_factories(&mut factories).unwrap();
+        assert!(register_llm_factories(&mut factories).is_err());
+
+        // Missing task section fails explicitly
+        let mut bad_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["llm"]
+
+[components]
+
+[components.llm]
+factory = "llm"
+"#,
+        )
+        .unwrap();
+        let _ = &mut bad_cfg;
+        assert!(from_config(&bad_cfg).is_err());
+
+        // LangChain query factory fails with Config error
+        let lc_cfg = Config::from_str(
+            r#"
+[q]
+@llm_queries = "spacy.CallLangChain.v1"
+"#,
+        )
+        .unwrap();
+        assert!(matches!(lc_cfg.resolve(&hub), Err(SpacyError::Config(_))));
     }
 }

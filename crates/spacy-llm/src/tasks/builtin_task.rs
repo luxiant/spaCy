@@ -98,11 +98,15 @@ impl BuiltinTaskCore {
                 self.shard_mapper
                     .map_doc(doc, context_length, &|span, i_shard, n_shards| {
                         let mut ctx = extra_data(doc, span, i_shard, i_doc, n_shards)?;
-                        ctx.insert(
-                            String::from("text"),
-                            ExtValue::String(shard_text(doc, span)?),
-                        );
-                        ctx.insert(String::from("prompt_examples"), examples_val.clone());
+                        if !ctx.contains_key("text") {
+                            ctx.insert(
+                                String::from("text"),
+                                ExtValue::String(shard_text(doc, span)?),
+                            );
+                        }
+                        if !ctx.contains_key("prompt_examples") {
+                            ctx.insert(String::from("prompt_examples"), examples_val.clone());
+                        }
                         self.template.render(&ctx)
                     })?;
 
@@ -110,11 +114,15 @@ impl BuiltinTaskCore {
             let mut prompts = Vec::with_capacity(n_shards);
             for (i_shard, &span) in shards.iter().enumerate() {
                 let mut ctx = extra_data(doc, span, i_shard, i_doc, n_shards)?;
-                ctx.insert(
-                    String::from("text"),
-                    ExtValue::String(shard_text(doc, span)?),
-                );
-                ctx.insert(String::from("prompt_examples"), examples_val.clone());
+                if !ctx.contains_key("text") {
+                    ctx.insert(
+                        String::from("text"),
+                        ExtValue::String(shard_text(doc, span)?),
+                    );
+                }
+                if !ctx.contains_key("prompt_examples") {
+                    ctx.insert(String::from("prompt_examples"), examples_val.clone());
+                }
                 let rendered = self.template.render(&ctx)?;
                 prompts.push(PromptInput::Text(rendered));
             }

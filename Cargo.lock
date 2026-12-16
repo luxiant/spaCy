@@ -3887,6 +3887,7 @@ dependencies = [
  "safetensors",
  "serde",
  "spacy-core",
+ "spacy-displacy",
  "spacy-infra",
  "spacy-language",
  "spacy-ml",

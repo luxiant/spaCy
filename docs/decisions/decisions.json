@@ -2641,6 +2641,110 @@
       "basis": "sat-llm-1의 STOP-0 단계에서 원본 spacy-llm 0.7.4 5개 영역, 현행 워크스페이스, 및 /tmp 격리 minijinja 3.1.0을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 6건의 세부 분기를 원장에 영구 보존하여, F-1 원본 호환성과 F-2 최소 의존성·안전성 및 조용한 폴백 차단 기준을 명확히 유지하기 위함이다.",
       "source": "sat-llm-1 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-331",
+      "title": "spacy_llm::tasks::span 공통 스팬 추출 합성 코어(SpanTaskCore) 및 예시 라벨 검증기(LabelCheck.v1·LabelCheckCoT.v1) 계약",
+      "statement": "spacy_llm::tasks::span에 LabelledTaskCore(DQ-323, DQ-330)를 합성하는 소유형 공통 스팬 추출 코어 SpanTaskCore(alignment_mode: AlignmentMode, case_sensitive_matching, single_match, 비-CoT v1/v2 및 Chain-of-Thought v3 파싱 전략)를 구현한다. LLM 응답의 (label, text) 항목을 normalizer와 label_map으로 정규화 대조하되 미등록 라벨·미발견 텍스트·Doc::char_span 정렬 실패·비정형 응답 줄은 패닉이나 전체 실패로 이어지지 않도록 spacy_llm::diag를 통해 tracing::warn! 진단을 발행하고 안전하게 건너뛰며, 예시 라벨 정합성 검증기 LabelCheck.v1과 LabelCheckCoT.v1을 \"llm_misc\" 네임스페이스에 등록한다.",
+      "basis": "NER과 SpanCat이 공통 스팬 정렬·정규화·실패 복구·예시 검증 로직을 중복 없이 공유하고, 비정형 LLM 출력에서도 파이프라인 안정성과 관측성(DQ-59)을 유지하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-332",
+      "title": "spacy_llm::tasks::ner 개체명 인식 태스크(spacy.NER.v1~v3) 및 NERShardReducer.v1 계약",
+      "statement": "spacy_llm::tasks::ner에 SpanTaskCore를 합성한 개체명 인식 태스크 NerTask(spacy.NER.v1~v3, assigns = [\"doc.ents\", \"token.ent_iob\", \"token.ent_type\"], requires = [], is_serializable() == true)를 구현한다. 원본 ner.v1.jinja~ner.v3.jinja 3종을 include_str!로 내장하고(Strict 미정의 변수 정책 정합), 후보 스팬은 spacy_rules::matcher::filter_spans(DQ-88, DQ-97)로 겹침을 해소한 뒤 Doc::set_ents 엄격 검증(DQ-46, DQ-57)으로 기록하며, 다중 샤드 병합용 NERShardReducer.v1을 \"llm_misc\"에 등록한다.",
+      "basis": "원본 spacy-llm의 제로샷·퓨샷·CoT 개체명 인식 경험(F-1)을 본체 개체명 겹침 차단 불변식(DQ-46, DQ-57) 및 다중 샤드 오프셋 재매핑 규약과 정합되게 제공하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-333",
+      "title": "spacy_llm::tasks::spancat 스팬 분류 태스크(spacy.SpanCat.v1~v3) 및 SpanCatShardReducer.v1 계약",
+      "statement": "spacy_llm::tasks::spancat에 SpanTaskCore를 합성한 스팬 분류 태스크 SpanCatTask(spacy.SpanCat.v1~v3, assigns = [\"doc.spans\"], requires = [], is_serializable() == true)를 구현한다. 원본 spancat.v1.jinja~spancat.v3.jinja 3종을 include_str!로 내장하고, 빈·공백 전용 spans_key를 SpacyError::InvalidInput으로 거부하며, 겹침 허용 스팬을 SpanGroup(DQ-47)으로 기록하고 다중 샤드 병합용 SpanCatShardReducer.v1을 \"llm_misc\"에 등록한다.",
+      "basis": "겹침이 허용되는 임의 스팬 분류 태스크를 본체 SpanGroup 모델(DQ-47)과 원본 v1~v3 템플릿·샤드 병합 의미론에 맞추어 안전하게 제공하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-334",
+      "title": "spacy_llm::tasks::textcat 문서 분류 태스크(spacy.TextCat.v1~v3) 및 TextCatShardReducer.v1 계약",
+      "statement": "spacy_llm::tasks::textcat에 LabelledTaskCore를 합성한 문서 분류 태스크 TextCatTask(spacy.TextCat.v1~v3, assigns = [\"doc.cats\"], requires = [], is_serializable() == true)를 구현한다. 원본 textcat.v1.jinja~textcat.v3.jinja 3종을 include_str!로 내장하고, exclusive_classes·allow_none·verbose 설정 아래 이진·배타적 다중 클래스·다중 라벨 응답 파싱과 실패 복구(비정형·미인식 응답 시 경고 발행 및 0.0 안전 처리), 및 다중 샤드 집계용 TextCatShardReducer.v1(\"llm_misc\")을 제공한다.",
+      "basis": "단일·다중 라벨 LLM 문서 분류의 프롬프트, 파싱, 및 실패 복구 동작을 원본 spacy-llm v1~v3 규약(F-1)과 일치시키기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-335",
+      "title": "spacy_llm::tasks::lemma 표제어 추출 태스크(spacy.Lemma.v1) 및 핵심 4종 태스크 공통 계약",
+      "statement": "spacy_llm::tasks::lemma에 BuiltinTaskCore를 합성한 표제어 추출 태스크 LemmaTask(spacy.Lemma.v1, assigns = [\"token.lemma\"], requires = [], is_serializable() == true)를 구현한다. 원본 lemma.v1.jinja를 include_str!로 내장하고 LemmaParser.v1·LemmaShardReducer.v1·LemmaScorer.v1(\"llm_misc\")을 함께 구현하여 토큰별 표제어를 TokenMut::set_lemma_str로 기록하되 토큰 누락·개수 불일치 시 패닉 없이 tracing::warn! 진단 후 원본 복구 규약을 따른다. 핵심 4종 태스크(NerTask, SpanCatTask, TextCatTask, LemmaTask) 모두 &self 무락 Send + Sync 추론, \"cfg\"·\"template\"·\"examples\" 3종 exclude 직렬화, 비직렬화 Custom 콜백 거부(SpacyError::Serialization), 빈 문서 안전 통과, 및 빈 라벨 E187 거부를 공통 준수한다.",
+      "basis": "LLM 기반 표제어 추출의 부분 실패 복구와 핵심 4종 태스크 전반의 동시성·직렬화·오류 규약을 단일 기준으로 통일하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-336",
+      "title": "spacy_llm::tasks::rel 관계 추출 태스크(spacy.REL.v1), RelationItem 중립 모델, 및 RELShardReducer.v1 계약",
+      "statement": "spacy_llm::tasks::rel에 LabelledTaskCore(DQ-323, DQ-330)를 합성한 관계 추출 태스크 RelTask(spacy.REL.v1, assigns = [\"doc._.rel\"], requires = [\"doc.ents\"], is_serializable() == true)와 중립 데이터 모델 RelationItem { dep: usize, dest: usize, relation: String }(Serialize, Deserialize, Clone, Debug, PartialEq, Send + Sync, ExtValue 상호 변환)를 구현한다. 원본 rel.v1.jinja를 include_str!로 내장하며 선행 doc.ents 인덱스를 기준으로 관계를 파싱해 명시적 Vocab 확장 속성 doc._.rel에 기록하되, 범위 이탈 엔티티 인덱스·미등록 관계 라벨·비정형 응답 줄은 패닉 없이 tracing::warn! 진단을 발행하고 안전하게 건너뛰며, 다중 샤드 병합용 RELShardReducer.v1을 \"llm_misc\"에 등록한다.",
+      "basis": "외부 JSON 타입 노출(DQ-3) 없이 개체 간 관계 추출 결과를 중립 ExtValue와 강타입 구조체로 안전하게 저장·직렬화하고 비정형 출력의 실패를 격리하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-337",
+      "title": "spacy_llm::tasks::entity_linker 엔티티 링킹 태스크(spacy.EntityLinker.v1), 본체 KnowledgeBase 연동, 및 보조 팩토리 4종 계약",
+      "statement": "spacy_llm::tasks::entity_linker에 BuiltinTaskCore를 합성하고 본체 spacy_rules::kb::KnowledgeBase(DQ-92, DQ-93, DQ-123)를 단방향 소비하는 엔티티 링킹 태스크 EntityLinkerTask(spacy.EntityLinker.v1, assigns = [\"token.ent_kb_id\"], requires = [\"doc.ents\"], is_serializable() == true)와 보조 팩토리 4종(KBFileLoader.v1, KBObjectLoader.v1, EntityDescriptionReader.v1, CandidateSelector.v1) 및 EntityLinkerShardReducer.v1을 구현한다. 원본 entity_linker.v1.jinja를 include_str!로 내장하며, 미설정·빈 KB, 미존재 경로, 손상 페이로드는 명시적 SpacyError로 거부하고, 후보 외 ID나 비정형 응답은 tracing::warn! 진단 후 \"NIL\"로 안전 복구해 TokenMut::set_ent_kb_id로 기록한다.",
+      "basis": "기존 본체 지식 베이스 자산(spacy-rules::kb)을 LLM 기반 후보 선별·엔티티 링킹 태스크에 단방향으로 결합하고 잘못된 KB 설정의 조용한 폴백을 차단하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-338",
+      "title": "문서 단위 확장 태스크 3종(SentimentTask·SummarizationTask·TranslationTask) 및 확장 5종 공통 계약",
+      "statement": "spacy_llm::tasks::{sentiment, summarization, translation}에 문서 단위 확장 태스크 3종을 BuiltinTaskCore 합성으로 구현한다(is_serializable() == true). SentimentTask(spacy.Sentiment.v1, sentiment.v1.jinja, assigns = [\"doc._.sentiment\"], 유한 f64 기록 및 비유한·파싱 불가 시 경고 후 ExtValue::Null 복구, SentimentShardReducer.v1), SummarizationTask(spacy.Summarization.v1, summarization.v1.jinja, assigns = [\"doc._.summary\"], max_n_words: Option<usize> [Some(0) 거부], SummarizationShardReducer.v1), TranslationTask(spacy.Translation.v1, translation.v1.jinja, assigns = [\"doc._.translation\"], 비공백 target_lang 필수·선택적 source_lang, TranslationShardReducer.v1)을 제공하며, 확장 5종 태스크(RelTask, EntityLinkerTask, SentimentTask, SummarizationTask, TranslationTask) 모두 &self 무락 Send + Sync 추론, \"cfg\"·\"template\"·\"examples\" 3종 exclude 직렬화, 비직렬화 Custom 콜백 거부(SpacyError::Serialization), 및 빈 문서 안전 통과를 공통 준수한다.",
+      "basis": "원본 spacy-llm의 감성·요약·번역 문서 단위 확장 태스크를 NaN/Inf·빈 언어·0단어 상한 검증 및 공통 동시성·직렬화 계약 아래 완결하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-339",
+      "title": "spacy_llm::extensions 통합 명시적 Vocab 확장 등록 6종, LlmDocExt 강타입 단일 저장소 조회, 및 DocBin 보존 계약",
+      "statement": "crates/spacy-llm/src/extensions.rs를 신설하여 전역 가변 싱글턴 없이 Vocab 내장 ExtensionRegistry에 LLM 파이프라인 확장 속성 6종(doc._.llm_io, doc._.llm_reply, doc._.rel, doc._.sentiment, doc._.summary, doc._.translation 및 커스텀 field; 빈·공백 전용 확장명 SpacyError::InvalidInput 거부)을 일괄 등록하는 register_llm_extensions·멱등 ensure_llm_extensions와 개별 등록 헬퍼를 제공한다. 아울러 동적 doc.ext()와 동일한 doc.user_data 중립 ExtValue 저장소를 직접 읽어 강타입으로 조회하는 LlmDocExt 트레이트를 제공하며, DocBin::with_options(attrs, true) 왕복 직렬화 후 ensure_llm_extensions 적용 시 6종 확장 속성이 손실 없이 복원됨을 보장한다.",
+      "basis": "DQ-50~DQ-55·DQ-253·DQ-254·DQ-291의 전역 상태 배제 및 단일 저장소 패턴을 LLM 확장 속성 전반으로 통합해 동적 확장 경로와 Rust 강타입 조회 경로 간 불일치를 차단하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-340",
+      "title": "LlmTask::score·LLMWrapper ScorablePipe 평가 연동 및 원본 전수 5종 네임스페이스 명시적 레지스트리 완결 계약",
+      "statement": "spacy_llm::ty::LlmTask에 기본 구현(빈 ScoreMap)을 갖춘 score(&self, examples: &[Example]) -> Result<ScoreMap> 메서드를 추가하고 LLMWrapper의 ScorablePipe::score가 보유 태스크의 score로 위임하도록 연결하여 본체 spacy_training::scorer::Scorer 기반 정량 평가(NerTask, SpanCatTask, TextCatTask, LemmaTask, EntityLinkerTask, RelTask 등)를 완결한다. 아울러 spacy_llm::registry의 5종 네임스페이스를 원본 spacy-llm 0.7.4 프로덕션 전수 목록(\"llm_tasks\" 19종, \"llm_misc\" 22종, \"misc\" 4종, \"llm_models\" 53종, \"llm_queries\" 1종, FactoryRegistry \"llm\" 1종, TrainingDispatchRegistry 전 태스크 평가 디스패치)으로 완결 등록한다.",
+      "basis": "모든 표준 LLM 태스크를 본체 evaluate_language_with_options 평가 루프와 config.cfg 상향식 레지스트리 해석에 누락 없이 통합하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-341",
+      "title": "sat-llm-2 2층 통합 검증 체계(1층 오프라인 전 태스크·모의 HTTP E2E CI + 2층 선택적 실 API·실 모델 #[ignore] 하네스) 계약",
+      "statement": "sat-llm-2의 통합 검증을 2층 체계로 구축한다. 1층(crates/spacy-llm/tests/phase2_integration.rs)은 상시 오프라인 CI에서 표준 태스크 9종(ner v1~v3, spancat v1~v3, textcat v1~v3, lemma v1, rel v1, entity_linker v1, sentiment v1, summarization v1, translation v1)의 16종 내장 .jinja 제로샷·퓨샷 렌더링, 구조화 응답 파싱·비정형 실패 복구, 다중 샤드 병합, 빈 문서 처리, 3종 exclude 직렬화 왕복, std::thread::scope 멀티스레드 결정론, 6종 확장 속성·LlmDocExt·DocBin(store_user_data = true) 왕복, ScorablePipe::score·evaluate_language_with_options, 다단 파이프라인([\"llm_ner\", \"llm_rel\"], [\"llm_ner\", \"llm_entity_linker\"], 본체 규칙 컴포넌트 + llm, 테스트 전용 spacy-displacy render_doc 연계), 및 #[cfg(feature = \"rest\")] 로컬 TcpListener 모의 HTTP 서버 E2E를 검증한다. 2층(crates/spacy-llm/tests/live_backends.rs)은 상시 컴파일을 보장하는 선택적 #[ignore] 하네스로 #[cfg(feature = \"rest\")] 환경변수(SPACY_LLM_*) 실 REST API 스모크와 #[cfg(feature = \"hf\")] SPACY_LLM_HF_MODEL_DIR 실 로컬 디렉터리 스모크를 분리 제공한다.",
+      "basis": "오프라인 재현 가능 CI(DQ-6)를 유지하면서도 11종 전체 LLM 태스크의 동작·평가·직렬화·다단 연계를 상시 검증하고, 실 API 키·로컬 모델 환경에서 즉시 실행 가능한 검증 경로를 분리 제공하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-342",
+      "title": "sat-llm-2 신규 외부 크레이트 0건, 본체 10종·기존 위성 5종 무변경, 및 6단계 CI·선택 피처 5종 격리 증명 계약",
+      "statement": "sat-llm-2에서는 신규 외부 크레이트를 추가하지 않고 루트 Cargo.toml 무변경을 유지하며, 1층 통합 테스트의 시각화 연계를 위해 crates/spacy-llm/Cargo.toml의 [dev-dependencies]에만 spacy-displacy = { workspace = true }를 단독 추가할 수 있다(DQ-282·DQ-316 선례, Cargo.lock 내부 spacy-llm 블록 1행 추가 한정). 루트 src/lib.rs, 본체 10종 라이브러리 크레이트, crates/spacy-cli, crates/xtask, 기존 위성 5종, 및 .agents/rules/*는 무변경을 유지하며, cargo xtask ci 6단계(check-isolation 루트 spacy 본체 10종·외부 81종 불변 증명 포함)와 선택 피처 5종(--features cuda, --features apple-accelerate, -p spacy-llm --features rest, -p spacy-llm --features hf, -p spacy-llm --features \"rest,hf\")의 경고·오류 0건 통과를 필수 관문으로 삼는다.",
+      "basis": "sat-llm 아크 및 전체 위성 확장 로드맵 완결 시점에도 루트 spacy 순수 MIT 의존성 트리 격리(DQ-236, DQ-237, DQ-319)와 워크스페이스 피처 비상충 규율이 훼손되지 않음을 기계적으로 증명하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-343",
+      "title": "crates/spacy-llm/README.md 완결 갱신 및 docs/architecture.md 18개 멤버 일괄 갱신 계약",
+      "statement": "crates/spacy-llm/README.md를 전체 11종 태스크(\"llm_tasks\" 19종, \"llm_misc\" 22종, \"misc\" 4종, \"llm_models\" 53종, \"llm_queries\" 1종), 16종 내장 .jinja 템플릿, 6종 확장 속성·LlmDocExt, KnowledgeBase·Scorer 연동 예제, 피처 경계(default = [], rest, hf), 2층 #[ignore] 실행 안내(SPACY_LLM_*), 및 원본·외부 크레이트 라이선스 고지로 완결 갱신한다. 아울러 sat-llm-1에서 보류해 둔 docs/architecture.md를 18개 워크스페이스 멤버 기준으로 일괄 갱신하여, 기존 14개 대절 번호를 유지한 채 ## 12. 하위에 ### 12-8. crates/spacy-llm 독립 배포 LLM 주석 위성을 신설하고 1절·2절·12-1절(minijinja 블랙리스트)·13절·14절(본체 6개 아크 + 위성 확장 로드맵 5개 아크 18개 멤버 최종 완결 현황)을 통합 반영한다.",
+      "basis": "sat-llm 아크 2개 페이즈의 모든 아키텍처 변경과 전체 위성 확장 로드맵 18개 멤버 최종 구성을 상주 설계 문서와 위성 README에 단일 기준으로 정합화하기 위함이다.",
+      "source": "sat-llm-2 (2026-12-16)",
+      "status": "active"
     }
   ]
 }
