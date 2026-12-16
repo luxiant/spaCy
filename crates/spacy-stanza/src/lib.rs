@@ -18,7 +18,7 @@ mod options;
 mod registry;
 mod tokenizer;
 
-pub use mapping::conllu_to_doc;
+pub use mapping::{MAX_CONLLU_INPUT_BYTES, conllu_to_doc};
 pub use options::{StanzaDownloadMethod, StanzaDownloadSummary, StanzaOptions};
 pub use registry::{
     STANZA_TOKENIZER_FACTORY, download_model, load_offline_pretokenized, load_pipeline,

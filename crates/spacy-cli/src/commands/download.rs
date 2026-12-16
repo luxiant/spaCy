@@ -14,12 +14,17 @@ use spacy::serde::{json_loads, read_json};
 use spacy::util::default_models_dir;
 
 use crate::cli_io::CliIo;
-use crate::commands::archive::{extract_targz_secure, extract_zip_secure};
-use crate::commands::http::{HttpTransport, UreqHttpTransport};
+use crate::commands::archive::{
+    ArchiveExtractLimits, extract_targz_secure_with_limits, extract_zip_secure_with_limits,
+};
+use crate::commands::http::{
+    HttpTransport, MAX_ARCHIVE_DOWNLOAD_BYTES, MAX_METADATA_BYTES, UreqHttpTransport,
+};
 use crate::commands::package::validate_package_meta;
 
 // DD:DQ-224 — Perform HTTPS model downloads through the private HttpTransport trait backed by ureq.
 // DD:DQ-226 — Verify compatibility.json, enforce secure Zip Slip-free extraction, stage-validate config.cfg/meta.json, and install atomically.
+// DD:DQ-349 — Enforce metadata/archive HTTP byte caps and RAII staging directory cleanup on any extraction or installation failure.
 
 /// Default spaCy minor compatibility version matching upstream spaCy 3.8 wire format.
 pub const DEFAULT_SPACY_COMPAT_VERSION: &str = "3.8";
@@ -131,7 +136,12 @@ fn resolve_model_url_with_transport(
 ) -> Result<ResolvedModelUrl> {
     let resolved_name = resolve_shortcut_name(model).unwrap_or(model).to_string();
     let compat_url = compatibility_url.unwrap_or(DEFAULT_COMPATIBILITY_URL);
-    let raw_bytes = transport.get_bytes(compat_url)?;
+    let raw_bytes = transport.get_metadata_bytes(compat_url)?;
+    if (raw_bytes.len() as u64) > MAX_METADATA_BYTES {
+        return Err(SpacyError::InvalidInput(format!(
+            "Metadata payload from '{compat_url}' exceeds maximum size limit of {MAX_METADATA_BYTES} bytes."
+        )));
+    }
     let raw_str = String::from_utf8(raw_bytes).map_err(|err| SpacyError::Serialization {
         format: "json",
         message: format!("compatibility.json is not valid UTF-8: {err}"),
@@ -215,7 +225,7 @@ pub(crate) fn run_download_with_transport(
             "Downloading '{}' v{} from '{}'...",
             resolved.model_name, resolved.version, resolved.download_url
         ))?;
-        match transport.get_bytes(&resolved.download_url) {
+        match transport.get_archive_bytes(&resolved.download_url) {
             Ok(bytes) => (
                 bytes,
                 resolved.download_url.ends_with(".whl") || resolved.download_url.ends_with(".zip"),
@@ -228,7 +238,7 @@ pub(crate) fn run_download_with_transport(
                     io.eprintln(&format!(
                         "Primary archive unavailable ({primary_err}); falling back to '{fallback}'..."
                     ))?;
-                    let bytes = transport.get_bytes(&fallback)?;
+                    let bytes = transport.get_archive_bytes(&fallback)?;
                     (
                         bytes,
                         fallback.ends_with(".whl") || fallback.ends_with(".zip"),
@@ -262,7 +272,7 @@ fn fetch_direct_archive(
     // Case 1: Direct HTTP(S) URL.
     if target.starts_with("http://") || target.starts_with("https://") {
         io.println(&format!("Downloading directly from '{target}'..."))?;
-        let bytes = transport.get_bytes(target)?;
+        let bytes = transport.get_archive_bytes(target)?;
         let is_zip = target.ends_with(".whl") || target.ends_with(".zip");
         return Ok((bytes, is_zip, None));
     }
@@ -270,6 +280,14 @@ fn fetch_direct_archive(
     // Case 2: Existing local archive file path.
     let local_path = Path::new(target);
     if local_path.is_file() {
+        let meta = fs::metadata(local_path)?;
+        if meta.len() > MAX_ARCHIVE_DOWNLOAD_BYTES {
+            return Err(SpacyError::InvalidInput(format!(
+                "Local archive '{}' ({} bytes) exceeds maximum archive size limit of {MAX_ARCHIVE_DOWNLOAD_BYTES} bytes.",
+                local_path.display(),
+                meta.len()
+            )));
+        }
         io.println(&format!(
             "Installing directly from local archive '{}'...",
             local_path.display()
@@ -307,7 +325,7 @@ fn fetch_direct_archive(
     io.println(&format!(
         "Downloading '{model_name}' v{version} directly from '{primary_url}'..."
     ))?;
-    match transport.get_bytes(&primary_url) {
+    match transport.get_archive_bytes(&primary_url) {
         Ok(bytes) => Ok((
             bytes,
             primary_url.ends_with(".whl"),
@@ -315,7 +333,7 @@ fn fetch_direct_archive(
         )),
         Err(primary_err) => {
             if !args.sdist {
-                let bytes = transport.get_bytes(&fallback_url)?;
+                let bytes = transport.get_archive_bytes(&fallback_url)?;
                 Ok((
                     bytes,
                     fallback_url.ends_with(".whl"),
@@ -328,11 +346,55 @@ fn fetch_direct_archive(
     }
 }
 
+/// RAII cleanup guard ensuring temporary staging directories are removed on error unwind.
+struct TempStagingGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl TempStagingGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempStagingGuard {
+    fn drop(&mut self) {
+        if self.armed && self.path.exists() && fs::remove_dir_all(&self.path).is_err() {
+            // Best-effort cleanup during error unwind; primary error is already propagating.
+        }
+    }
+}
+
 fn stage_validate_and_install(
     archive_bytes: &[u8],
     is_zip: bool,
     install_root: &Path,
     hint_name: Option<&str>,
+) -> Result<String> {
+    stage_validate_and_install_with_limits(
+        archive_bytes,
+        is_zip,
+        install_root,
+        hint_name,
+        ArchiveExtractLimits::DEFAULT,
+    )
+}
+
+fn stage_validate_and_install_with_limits(
+    archive_bytes: &[u8],
+    is_zip: bool,
+    install_root: &Path,
+    hint_name: Option<&str>,
+    limits: ArchiveExtractLimits,
 ) -> Result<String> {
     let seq = STAGING_COUNTER.fetch_add(1, Ordering::Relaxed);
     let staging_dir = install_root.join(format!(
@@ -343,113 +405,103 @@ fn stage_validate_and_install(
     if staging_dir.exists() {
         fs::remove_dir_all(&staging_dir)?;
     }
+    let mut staging_guard = TempStagingGuard::new(staging_dir);
 
-    let result = (|| -> Result<String> {
-        if is_zip {
-            extract_zip_secure(archive_bytes, &staging_dir)?;
-        } else {
-            extract_targz_secure(archive_bytes, &staging_dir)?;
-        }
+    let staged_final_path = install_root.join(format!(
+        ".spacy_install_ready_{}_{}",
+        std::process::id(),
+        seq
+    ));
+    if staged_final_path.exists() {
+        fs::remove_dir_all(&staged_final_path)?;
+    }
+    let mut staged_final_guard = TempStagingGuard::new(staged_final_path);
 
-        let payload_dir = locate_extracted_model_dir(&staging_dir)?;
-        let cfg_path = payload_dir.join("config.cfg");
-        let meta_path = payload_dir.join("meta.json");
-        if !cfg_path.is_file() {
-            return Err(SpacyError::domain(
-                "E053",
-                format!(
-                    "Downloaded archive is missing required config.cfg at '{}'.",
-                    payload_dir.display()
-                ),
-            ));
-        }
-        if !meta_path.is_file() {
-            return Err(SpacyError::InvalidInput(format!(
-                "Downloaded archive is missing required meta.json at '{}'.",
+    if is_zip {
+        extract_zip_secure_with_limits(archive_bytes, staging_guard.path(), limits)?;
+    } else {
+        extract_targz_secure_with_limits(archive_bytes, staging_guard.path(), limits)?;
+    }
+
+    let payload_dir = locate_extracted_model_dir(staging_guard.path())?;
+    let cfg_path = payload_dir.join("config.cfg");
+    let meta_path = payload_dir.join("meta.json");
+    if !cfg_path.is_file() {
+        return Err(SpacyError::domain(
+            "E053",
+            format!(
+                "Downloaded archive is missing required config.cfg at '{}'.",
                 payload_dir.display()
-            )));
-        }
-
-        // Validate config.cfg syntax and meta.json required fields before installing.
-        let _cfg = Config::from_file(&cfg_path)?;
-        let meta: LanguageMeta = read_json(&meta_path)?;
-        validate_package_meta(&meta)?;
-
-        let pkg_name = if meta.name.starts_with(&format!("{}_", meta.lang)) {
-            meta.name.clone()
-        } else if let Some(hint) = hint_name
-            && !hint.is_empty()
-        {
-            hint.to_string()
-        } else {
-            format!("{}_{}", meta.lang, meta.name)
-        };
-        let versioned_dir_name = format!("{pkg_name}-{}", meta.version);
-
-        // Assemble final clean staged target matching spacy::load resolution:
-        // <install_root>/<pkg_name>/meta.json + <install_root>/<pkg_name>/<pkg_name>-<version>/config.cfg
-        let staged_final = install_root.join(format!(
-            ".spacy_install_ready_{}_{}",
-            std::process::id(),
-            seq
+            ),
         ));
-        if staged_final.exists() {
-            fs::remove_dir_all(&staged_final)?;
-        }
-        let nested_target = staged_final.join(&versioned_dir_name);
-        copy_tree(&payload_dir, &nested_target)?;
-        fs::copy(&meta_path, staged_final.join("meta.json"))?;
+    }
+    if !meta_path.is_file() {
+        return Err(SpacyError::InvalidInput(format!(
+            "Downloaded archive is missing required meta.json at '{}'.",
+            payload_dir.display()
+        )));
+    }
 
-        let dest_dir = install_root.join(&pkg_name);
-        let backup_dir = install_root.join(format!(
-            ".spacy_install_backup_{}_{}",
-            std::process::id(),
-            seq
-        ));
-        let had_existing = dest_dir.exists();
-        if had_existing {
-            if backup_dir.exists() {
+    // Validate config.cfg syntax and meta.json required fields before installing.
+    let _cfg = Config::from_file(&cfg_path)?;
+    let meta: LanguageMeta = read_json(&meta_path)?;
+    validate_package_meta(&meta)?;
+
+    let pkg_name = if meta.name.starts_with(&format!("{}_", meta.lang)) {
+        meta.name.clone()
+    } else if let Some(hint) = hint_name
+        && !hint.is_empty()
+    {
+        hint.to_string()
+    } else {
+        format!("{}_{}", meta.lang, meta.name)
+    };
+    let versioned_dir_name = format!("{pkg_name}-{}", meta.version);
+
+    // Assemble final clean staged target matching spacy::load resolution:
+    // <install_root>/<pkg_name>/meta.json + <install_root>/<pkg_name>/<pkg_name>-<version>/config.cfg
+    let nested_target = staged_final_guard.path().join(&versioned_dir_name);
+    copy_tree(&payload_dir, &nested_target)?;
+    fs::copy(&meta_path, staged_final_guard.path().join("meta.json"))?;
+
+    let dest_dir = install_root.join(&pkg_name);
+    let backup_dir = install_root.join(format!(
+        ".spacy_install_backup_{}_{}",
+        std::process::id(),
+        seq
+    ));
+    let had_existing = dest_dir.exists();
+    if had_existing {
+        if backup_dir.exists() {
+            fs::remove_dir_all(&backup_dir)?;
+        }
+        fs::rename(&dest_dir, &backup_dir)?;
+    }
+
+    match fs::rename(staged_final_guard.path(), &dest_dir) {
+        Ok(()) => {
+            staged_final_guard.disarm();
+            if had_existing && backup_dir.exists() {
                 fs::remove_dir_all(&backup_dir)?;
             }
-            fs::rename(&dest_dir, &backup_dir)?;
-        }
-
-        match fs::rename(&staged_final, &dest_dir) {
-            Ok(()) => {
-                if had_existing && backup_dir.exists() {
-                    let cleanup_backup = fs::remove_dir_all(&backup_dir);
-                    if let Err(err) = cleanup_backup {
-                        return Err(SpacyError::Io(err));
-                    }
-                }
-                Ok(pkg_name)
+            if staging_guard.path().exists() {
+                fs::remove_dir_all(staging_guard.path())?;
+                staging_guard.disarm();
             }
-            Err(err) => {
-                // Roll back previous installation if rename failed.
-                if had_existing
-                    && backup_dir.exists()
-                    && !dest_dir.exists()
-                    && let Err(rb_err) = fs::rename(&backup_dir, &dest_dir)
-                {
-                    return Err(SpacyError::Io(rb_err));
-                }
-                if staged_final.exists()
-                    && let Err(rm_err) = fs::remove_dir_all(&staged_final)
-                {
-                    return Err(SpacyError::Io(rm_err));
-                }
-                Err(SpacyError::Io(err))
-            }
+            Ok(pkg_name)
         }
-    })();
-
-    if staging_dir.exists() {
-        let rm_res = fs::remove_dir_all(&staging_dir);
-        if result.is_ok() {
-            rm_res?;
+        Err(err) => {
+            // Roll back previous installation if rename failed.
+            if had_existing
+                && backup_dir.exists()
+                && !dest_dir.exists()
+                && let Err(rb_err) = fs::rename(&backup_dir, &dest_dir)
+            {
+                return Err(SpacyError::Io(rb_err));
+            }
+            Err(SpacyError::Io(err))
         }
     }
-    result
 }
 
 /// Find the extracted directory containing both `config.cfg` and `meta.json` (up to depth 4).
@@ -522,4 +574,91 @@ pub(crate) fn resolve_shortcut_name(name: &str) -> Option<&'static str> {
         .iter()
         .find(|&&(short, _)| short == name)
         .map(|&(_, full)| full)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    use std::time::Duration;
+
+    use flate2::{Compression, GzBuilder};
+
+    struct OversizedMetadataTransport;
+
+    impl HttpTransport for OversizedMetadataTransport {
+        fn get_bytes_with_limit(
+            &self,
+            _url: &str,
+            _max_bytes: u64,
+            _timeout: Duration,
+        ) -> Result<Vec<u8>> {
+            Ok(vec![b' '; (MAX_METADATA_BYTES as usize) + 1])
+        }
+    }
+
+    #[test]
+    fn download_rejects_oversized_metadata_and_cleans_staging_on_limit_failure() {
+        let err = resolve_model_url_with_transport(
+            &OversizedMetadataTransport,
+            "en_core_web_sm",
+            DEFAULT_SPACY_COMPAT_VERSION,
+            Some("http://localhost/compatibility.json"),
+            None,
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+
+        // Build a small tar.gz exceeding an injected 32-byte limit and verify staging cleanup.
+        let mut tar_gz = Vec::new();
+        {
+            let gz = GzBuilder::new()
+                .mtime(0)
+                .write(&mut tar_gz, Compression::default());
+            let mut builder = tar::Builder::new(gz);
+            let data = vec![b'Z'; 128];
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Regular);
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(0);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, "pkg/payload.bin", Cursor::new(&data))
+                .unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+
+        let root =
+            std::env::temp_dir().join(format!("spacy_cli_download_cleanup_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root).unwrap();
+        }
+        fs::create_dir_all(&root).unwrap();
+
+        let err = stage_validate_and_install_with_limits(
+            &tar_gz,
+            false,
+            &root,
+            Some("en_test_pkg"),
+            ArchiveExtractLimits {
+                max_entries: 10,
+                max_single_file_bytes: 32,
+                max_total_bytes: 64,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+
+        let remaining: Vec<PathBuf> = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert!(
+            remaining.is_empty(),
+            "expected all staging directories to be cleaned up on failure, found: {remaining:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }

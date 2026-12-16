@@ -18,8 +18,13 @@ use crate::error::{config_err, ser_err};
 use crate::ty::{LlmBackend, PromptInput};
 
 // DD:DQ-325 — Provide HfModelConfig, 6 upstream HF family specs, LocalTextGenerator, HfBackend, and optional hf feature infrastructure.
+// DD:DQ-350 — Enforce 100 MiB safetensors header cap, pickle magic/extension rejection, checked_mul shape validation, and NaN/Inf rejection.
 // DD:rej:pickle-serialization — Strictly reject .bin/.pt/.pth pickle weight files in local HF model directories.
 // DD:DQ-3 — Hide tokenizers and safetensors types completely behind crate-owned structs.
+
+/// Maximum `safetensors` JSON metadata header size accepted during local HF bundle validation
+/// (100 MiB, `DQ-350`).
+pub const MAX_SAFETENSORS_HEADER_BYTES: usize = 100 * 1024 * 1024;
 
 const PICKLE_EXTENSIONS: &[&str] = &["bin", "pt", "pth", "pkl", "pickle"];
 
@@ -452,13 +457,17 @@ impl HfLocalModelBundle {
         let mut tensor_count = 0usize;
         for st_path in &safetensors_files {
             let raw = std::fs::read(st_path)?;
-            let parsed = safetensors::SafeTensors::deserialize(&raw).map_err(|err| {
-                ser_err(
-                    "safetensors",
-                    format!("invalid safetensors file '{}': {err}", st_path.display()),
-                )
-            })?;
-            tensor_count += parsed.len();
+            tensor_count = tensor_count
+                .checked_add(validate_safetensors_bytes(&raw, st_path)?)
+                .ok_or_else(|| {
+                    ser_err(
+                        "safetensors",
+                        format!(
+                            "tensor count overflow while reading '{}'",
+                            st_path.display()
+                        ),
+                    )
+                })?;
         }
 
         let metadata = HfLocalModelMetadata {
@@ -548,6 +557,182 @@ impl LocalTextGenerator for HfLocalGeneratorAdapter {
     }
 }
 
+#[cfg(feature = "hf")]
+fn validate_safetensors_bytes(raw: &[u8], path: &Path) -> Result<usize> {
+    if raw.is_empty() {
+        return Err(ser_err(
+            "safetensors",
+            format!("safetensors file '{}' is empty", path.display()),
+        ));
+    }
+    if raw.len() >= 2 && (raw[0..2] == *b"PK" || raw[0] == 0x80) {
+        return Err(ser_err(
+            "safetensors",
+            format!(
+                "refusing to deserialize pickle/ZIP binary payload '{}' as safetensors",
+                path.display()
+            ),
+        ));
+    }
+    if raw.len() < 8 {
+        return Err(ser_err(
+            "safetensors",
+            format!(
+                "safetensors file '{}' is too short ({} bytes; minimum 8-byte header prefix required)",
+                path.display(),
+                raw.len()
+            ),
+        ));
+    }
+    let header_len_bytes: [u8; 8] = raw[0..8].try_into().map_err(|_| {
+        ser_err(
+            "safetensors",
+            String::from("failed to decode 8-byte safetensors header prefix"),
+        )
+    })?;
+    let header_len = u64::from_le_bytes(header_len_bytes);
+    if header_len == 0 || header_len > MAX_SAFETENSORS_HEADER_BYTES as u64 {
+        return Err(ser_err(
+            "safetensors",
+            format!(
+                "safetensors metadata header length {header_len} in '{}' exceeds maximum limit of {MAX_SAFETENSORS_HEADER_BYTES} bytes",
+                path.display()
+            ),
+        ));
+    }
+
+    let parsed = safetensors::SafeTensors::deserialize(raw).map_err(|err| {
+        ser_err(
+            "safetensors",
+            format!("invalid safetensors file '{}': {err}", path.display()),
+        )
+    })?;
+
+    let mut names: Vec<String> = parsed.names().into_iter().map(str::to_string).collect();
+    names.sort();
+
+    for name in &names {
+        let view = parsed.tensor(name).map_err(|err| {
+            ser_err(
+                "safetensors",
+                format!(
+                    "failed to read tensor '{name}' from '{}': {err}",
+                    path.display()
+                ),
+            )
+        })?;
+        let elem_count = view.shape().iter().try_fold(1usize, |acc, &dim| {
+            acc.checked_mul(dim).ok_or_else(|| {
+                ser_err(
+                    "safetensors",
+                    format!(
+                        "tensor '{name}' in '{}' has shape {:?} overflowing usize",
+                        path.display(),
+                        view.shape()
+                    ),
+                )
+            })
+        })?;
+        let elem_bits = view.dtype().bitsize();
+        let total_bits = elem_count.checked_mul(elem_bits).ok_or_else(|| {
+            ser_err(
+                "safetensors",
+                format!(
+                    "tensor '{name}' in '{}' bit size overflows usize",
+                    path.display()
+                ),
+            )
+        })?;
+        if !total_bits.is_multiple_of(8) {
+            return Err(ser_err(
+                "safetensors",
+                format!(
+                    "tensor '{name}' in '{}' total bit size {total_bits} is not byte-aligned",
+                    path.display()
+                ),
+            ));
+        }
+        let expected_bytes = total_bits / 8;
+        let data = view.data();
+        if data.len() != expected_bytes {
+            return Err(ser_err(
+                "safetensors",
+                format!(
+                    "tensor '{name}' in '{}' byte length {} does not match shape {:?} ({expected_bytes} bytes)",
+                    path.display(),
+                    data.len(),
+                    view.shape()
+                ),
+            ));
+        }
+
+        match view.dtype() {
+            safetensors::Dtype::F32 => {
+                for chunk in data.chunks_exact(4) {
+                    let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                    if !v.is_finite() {
+                        return Err(ser_err(
+                            "safetensors",
+                            format!(
+                                "tensor '{name}' in '{}' contains non-finite F32 value {v}",
+                                path.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            safetensors::Dtype::F64 => {
+                for chunk in data.chunks_exact(8) {
+                    let v = f64::from_le_bytes([
+                        chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6],
+                        chunk[7],
+                    ]);
+                    if !v.is_finite() {
+                        return Err(ser_err(
+                            "safetensors",
+                            format!(
+                                "tensor '{name}' in '{}' contains non-finite F64 value {v}",
+                                path.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            safetensors::Dtype::F16 => {
+                for chunk in data.chunks_exact(2) {
+                    let bits = u16::from_le_bytes([chunk[0], chunk[1]]);
+                    if (bits & 0x7C00) == 0x7C00 {
+                        return Err(ser_err(
+                            "safetensors",
+                            format!(
+                                "tensor '{name}' in '{}' contains non-finite F16 value (0x{bits:04x})",
+                                path.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            safetensors::Dtype::BF16 => {
+                for chunk in data.chunks_exact(2) {
+                    let bits = u16::from_le_bytes([chunk[0], chunk[1]]);
+                    if (bits & 0x7F80) == 0x7F80 {
+                        return Err(ser_err(
+                            "safetensors",
+                            format!(
+                                "tensor '{name}' in '{}' contains non-finite BF16 value (0x{bits:04x})",
+                                path.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(names.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,5 +767,55 @@ mod tests {
         assert!(reject_pickle_path(Path::new("weights.pt")).is_err());
         assert!(reject_pickle_path(Path::new("weights.pth")).is_err());
         assert!(reject_pickle_path(Path::new("model.safetensors")).is_ok());
+    }
+
+    #[cfg(feature = "hf")]
+    #[test]
+    fn hf_safetensors_validator_rejects_oversized_header_pickle_and_non_finite() {
+        assert_eq!(MAX_SAFETENSORS_HEADER_BYTES, 100 * 1024 * 1024);
+        let dummy = Path::new("model.safetensors");
+
+        // 1. Oversized header (> 100 MiB)
+        let mut big_hdr = ((MAX_SAFETENSORS_HEADER_BYTES as u64) + 1)
+            .to_le_bytes()
+            .to_vec();
+        big_hdr.extend_from_slice(b"{}");
+        assert!(validate_safetensors_bytes(&big_hdr, dummy).is_err());
+
+        // 2. Pickle / ZIP magic bytes
+        assert!(validate_safetensors_bytes(b"PK\x03\x04dummy", dummy).is_err());
+        assert!(validate_safetensors_bytes(b"\x80\x04\x95dummy", dummy).is_err());
+
+        // 3. F32 NaN and F16/BF16 non-finite rejected
+        let nan_f32 = f32::NAN.to_le_bytes();
+        let tv_f32 =
+            safetensors::tensor::TensorView::new(safetensors::Dtype::F32, vec![1], &nan_f32)
+                .unwrap();
+        let st_f32 = safetensors::serialize([("w", tv_f32)], None).unwrap();
+        assert!(validate_safetensors_bytes(&st_f32, dummy).is_err());
+
+        let inf_f16 = 0x7C00_u16.to_le_bytes();
+        let tv_f16 =
+            safetensors::tensor::TensorView::new(safetensors::Dtype::F16, vec![1], &inf_f16)
+                .unwrap();
+        let st_f16 = safetensors::serialize([("w", tv_f16)], None).unwrap();
+        assert!(validate_safetensors_bytes(&st_f16, dummy).is_err());
+
+        let nan_bf16 = 0x7FC0_u16.to_le_bytes();
+        let tv_bf16 =
+            safetensors::tensor::TensorView::new(safetensors::Dtype::BF16, vec![1], &nan_bf16)
+                .unwrap();
+        let st_bf16 = safetensors::serialize([("w", tv_bf16)], None).unwrap();
+        assert!(validate_safetensors_bytes(&st_bf16, dummy).is_err());
+
+        // 4. Valid finite F32 safetensors accepted
+        let ok_f32: Vec<u8> = [1.0_f32, -2.5_f32]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let tv_ok = safetensors::tensor::TensorView::new(safetensors::Dtype::F32, vec![2], &ok_f32)
+            .unwrap();
+        let st_ok = safetensors::serialize([("w", tv_ok)], None).unwrap();
+        assert_eq!(validate_safetensors_bytes(&st_ok, dummy).unwrap(), 1);
     }
 }

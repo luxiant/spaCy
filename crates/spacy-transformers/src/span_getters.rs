@@ -285,10 +285,8 @@ pub fn get_strided_spans(
         let mut broke = false;
         for _ in 0..(doc_len / stride) {
             let end = (start + window).min(doc_len);
-            let text = doc
-                .slice(start, end)
-                .map(|s| s.text().to_string())
-                .unwrap_or_default();
+            // DD:DQ-347 — Propagate Doc::slice errors explicitly instead of unwrap_or_default.
+            let text = doc.slice(start, end)?.text().to_string();
             spans.push(SpanRecord {
                 doc_index,
                 span_index: spans.len(),
@@ -303,10 +301,7 @@ pub fn get_strided_spans(
             start += stride;
         }
         if !broke && start < doc_len {
-            let text = doc
-                .slice(start, doc_len)
-                .map(|s| s.text().to_string())
-                .unwrap_or_default();
+            let text = doc.slice(start, doc_len)?.text().to_string();
             spans.push(SpanRecord {
                 doc_index,
                 span_index: spans.len(),

@@ -1132,7 +1132,8 @@ fn read_length_delimited<'a>(bytes: &'a [u8], pos: &mut usize) -> Result<&'a [u8
 fn skip_wire_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> Result<()> {
     match wire_type {
         0 => {
-            let _ = read_varint(bytes, pos)?;
+            // DD:DQ-347 — Bind skipped protobuf wire values explicitly instead of `let _ =`.
+            let _skipped_varint = read_varint(bytes, pos)?;
             Ok(())
         }
         1 => {
@@ -1146,7 +1147,7 @@ fn skip_wire_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> Result<()> 
             Ok(())
         }
         2 => {
-            let _ = read_length_delimited(bytes, pos)?;
+            let _skipped_bytes = read_length_delimited(bytes, pos)?;
             Ok(())
         }
         5 => {

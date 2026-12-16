@@ -3831,7 +3831,6 @@ dependencies = [
 name = "spacy-experimental"
 version = "0.1.0"
 dependencies = [
- "serde",
  "spacy-core",
  "spacy-displacy",
  "spacy-infra",

@@ -1,5 +1,6 @@
 //! Stanza [`Document`]-to-spaCy [`Doc`] mapping and offline CoNLL-U conversion.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -13,6 +14,10 @@ use stanza_resf::{CoNLL, ConllReadOptions, Document, Token};
 use crate::error::map_stanza_error;
 
 // DD:DQ-246 — Enforce sent_start -> UPOS/XPOS/UFeats/LEMMA -> HEAD/DEPREL -> doc.ents order with MWT span mapping.
+// DD:DQ-350 — Enforce 256 MiB CoNLL-U input cap and explicit InvalidInput rejection on reversed/overlapping MWTs and bad HEADs.
+
+/// Maximum CoNLL-U input byte size accepted by [`conllu_to_doc`] (256 MiB, `DQ-350`).
+pub const MAX_CONLLU_INPUT_BYTES: usize = 256 * 1024 * 1024;
 
 /// Map an optional Universal Dependencies `UPOS` tag into a spaCy [`Pos`] variant.
 ///
@@ -32,11 +37,28 @@ pub(crate) fn map_upos(raw: Option<&str>) -> Pos {
 /// Parse a CoNLL-U document string offline using `stanza-resf` (`reconstruct_text = true`)
 /// and map UD annotations plus NER spans (`doc.ents`) into a spaCy [`Doc`].
 ///
-/// Empty or whitespace-only inputs produce a zero-token [`Doc`].
+/// Empty or whitespace-only inputs produce a zero-token [`Doc`]. Inputs exceeding
+/// [`MAX_CONLLU_INPUT_BYTES`], reversed/overlapping MWT ranges, or out-of-bounds dependency
+/// heads return [`SpacyError::InvalidInput`].
 pub fn conllu_to_doc(vocab: Arc<Vocab>, conllu: &str) -> Result<Doc> {
+    conllu_to_doc_with_limit(vocab, conllu, MAX_CONLLU_INPUT_BYTES)
+}
+
+fn conllu_to_doc_with_limit(
+    vocab: Arc<Vocab>,
+    conllu: &str,
+    max_input_bytes: usize,
+) -> Result<Doc> {
+    if conllu.len() > max_input_bytes {
+        return Err(SpacyError::InvalidInput(format!(
+            "CoNLL-U input length {} exceeds maximum limit of {max_input_bytes} bytes",
+            conllu.len()
+        )));
+    }
     if conllu.trim().is_empty() {
         return Doc::from_words(vocab, &[] as &[&str], Some(&[]));
     }
+    validate_conllu_structure(conllu)?;
     let read_opts = ConllReadOptions::new().with_reconstruct_text(true);
     let mut stanza_doc =
         CoNLL::conll2doc_with_options(conllu, &read_opts).map_err(map_stanza_error)?;
@@ -58,6 +80,89 @@ pub fn conllu_to_doc(vocab: Arc<Vocab>, conllu: &str) -> Result<Doc> {
     }
 
     stanza_doc_to_spacy_doc(vocab, &stanza_doc)
+}
+
+fn validate_conllu_structure(conllu: &str) -> Result<()> {
+    let mut mwt_covered: BTreeSet<usize> = BTreeSet::new();
+    let mut mwt_ranges: Vec<(usize, usize)> = Vec::new();
+    let mut heads: Vec<usize> = Vec::new();
+
+    let flush_sentence = |mwt_covered: &mut BTreeSet<usize>,
+                          mwt_ranges: &mut Vec<(usize, usize)>,
+                          heads: &mut Vec<usize>|
+     -> Result<()> {
+        let sent_len = heads.len();
+        for &(start, end) in mwt_ranges.iter() {
+            if end > sent_len {
+                return Err(SpacyError::InvalidInput(format!(
+                    "CoNLL-U multiword token range {start}-{end} is out of bounds for sentence of length {sent_len}"
+                )));
+            }
+        }
+        for (idx, &h) in heads.iter().enumerate() {
+            if h > sent_len {
+                return Err(SpacyError::InvalidInput(format!(
+                    "CoNLL-U head index {h} for word {} is out of bounds for sentence of length {sent_len}",
+                    idx + 1
+                )));
+            }
+        }
+        mwt_covered.clear();
+        mwt_ranges.clear();
+        heads.clear();
+        Ok(())
+    };
+
+    for raw_line in conllu.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            flush_sentence(&mut mwt_covered, &mut mwt_ranges, &mut heads)?;
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let id = cols[0];
+        if id.contains('.') {
+            continue;
+        }
+        if let Some((s, e)) = id.split_once('-') {
+            let start: usize = s.parse().map_err(|_| {
+                SpacyError::InvalidInput(format!("invalid CoNLL-U multiword token ID '{id}'"))
+            })?;
+            let end: usize = e.parse().map_err(|_| {
+                SpacyError::InvalidInput(format!("invalid CoNLL-U multiword token ID '{id}'"))
+            })?;
+            if start == 0 || end < start {
+                return Err(SpacyError::InvalidInput(format!(
+                    "invalid reversed or zero-based CoNLL-U multiword token range '{id}'"
+                )));
+            }
+            for wid in start..=end {
+                if !mwt_covered.insert(wid) {
+                    return Err(SpacyError::InvalidInput(format!(
+                        "overlapping CoNLL-U multiword token range '{id}' at word ID {wid}"
+                    )));
+                }
+            }
+            mwt_ranges.push((start, end));
+        } else {
+            let head_str = cols[6].trim();
+            let head_val = if head_str == "_" || head_str.is_empty() {
+                0usize
+            } else {
+                head_str.parse::<usize>().map_err(|_| {
+                    SpacyError::InvalidInput(format!("invalid CoNLL-U head index '{head_str}'"))
+                })?
+            };
+            heads.push(head_val);
+        }
+    }
+    flush_sentence(&mut mwt_covered, &mut mwt_ranges, &mut heads)
 }
 
 /// Convert a `stanza_resf::Document` into a spaCy [`Doc`] following the strict 4-stage
@@ -309,4 +414,39 @@ fn resolve_token_trailing_space(
         return next_start > tok_end;
     }
     !token.spaces_after().is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stanza_conllu_rejects_oversized_bad_head_and_reversed_or_overlapping_mwt() {
+        assert_eq!(MAX_CONLLU_INPUT_BYTES, 256 * 1024 * 1024);
+        let vocab = Arc::new(Vocab::new());
+
+        let valid = "1\tHello\thello\tINTJ\tUH\t_\t0\troot\t_\t_\n";
+        assert!(matches!(
+            conllu_to_doc_with_limit(Arc::clone(&vocab), valid, valid.len() - 1),
+            Err(SpacyError::InvalidInput(_))
+        ));
+
+        let bad_head = "1\tHello\thello\tINTJ\tUH\t_\t5\troot\t_\t_\n";
+        assert!(matches!(
+            conllu_to_doc(Arc::clone(&vocab), bad_head),
+            Err(SpacyError::InvalidInput(_))
+        ));
+
+        let reversed_mwt = "2-1\tdel\t_\t_\t_\t_\t_\t_\t_\t_\n1\tde\tde\tADP\t_\t_\t2\tcase\t_\t_\n2\tel\tel\tDET\t_\t_\t0\troot\t_\t_\n";
+        assert!(matches!(
+            conllu_to_doc(Arc::clone(&vocab), reversed_mwt),
+            Err(SpacyError::InvalidInput(_))
+        ));
+
+        let overlapping_mwt = "1-2\tab\t_\t_\t_\t_\t_\t_\t_\t_\n2-3\tbc\t_\t_\t_\t_\t_\t_\t_\t_\n1\ta\ta\tNOUN\t_\t_\t0\troot\t_\t_\n2\tb\tb\tNOUN\t_\t_\t1\tdep\t_\t_\n3\tc\tc\tNOUN\t_\t_\t1\tdep\t_\t_\n";
+        assert!(matches!(
+            conllu_to_doc(Arc::clone(&vocab), overlapping_mwt),
+            Err(SpacyError::InvalidInput(_))
+        ));
+    }
 }

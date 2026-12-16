@@ -447,7 +447,12 @@ impl HFTextClassificationPipe {
     /// Predict `(label, f64 score)` mappings for a single text lock-free (`&self`).
     pub fn predict_text(&self, text: &str) -> Result<BTreeMap<String, f64>> {
         let mut results = self.predict_texts(&[text])?;
-        Ok(results.pop().unwrap_or_default())
+        // DD:DQ-347 — Return an explicit internal error instead of unwrap_or_default when batch output is missing.
+        results.pop().ok_or_else(|| {
+            SpacyError::Internal(String::from(
+                "HFTextClassificationPipe::predict_texts returned empty batch for single input",
+            ))
+        })
     }
 
     /// Predict `(label, f64 score)` mappings for a batch of texts lock-free (`&self`).

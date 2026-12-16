@@ -33,7 +33,8 @@ pub use render::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use serve::{
-    DEFAULT_SERVE_HOST, DEFAULT_SERVE_PORT, DisplacyServer, MAX_REQUEST_HEADER_BYTES, ServeOptions,
-    serve, serve_manual,
+    DEFAULT_SERVE_HOST, DEFAULT_SERVE_PORT, DisplacyServer, MAX_CONCURRENT_CONNECTIONS,
+    MAX_REQUEST_HEADER_BYTES, SOCKET_READ_TIMEOUT, SOCKET_WRITE_TIMEOUT, ServeOptions, serve,
+    serve_manual,
 };
 pub use span::{SpanRenderer, parse_spans};

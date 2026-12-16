@@ -18,6 +18,10 @@ use crate::cli_io::CliIo;
 use crate::common::walk_directory;
 
 // DD:DQ-221 — Implement deterministic convert supporting conllu/conllubio/conll/ner/iob/json/jsonl/.spacy into .spacy DocBin or JSON.
+// DD:DQ-350 — Enforce 256 MiB CoNLL-U input cap and explicit InvalidInput rejection on out-of-bounds HEAD and reversed/overlapping MWT ranges.
+
+/// Maximum single CoNLL-U input size accepted by `spacy convert` (256 MiB, `DQ-350`).
+pub const MAX_CONLLU_INPUT_BYTES: usize = 256 * 1024 * 1024;
 
 const DOC_DELIMITER: &str = "-DOCSTART- -X- O O";
 
@@ -327,6 +331,14 @@ fn convert_file(
             db.get_docs(vocab)
         }
         "conllu" | "conllubio" => {
+            let meta = fs::metadata(path)?;
+            if meta.len() > MAX_CONLLU_INPUT_BYTES as u64 {
+                return Err(SpacyError::InvalidInput(format!(
+                    "CoNLL-U input file '{}' ({} bytes) exceeds maximum size limit of {MAX_CONLLU_INPUT_BYTES} bytes.",
+                    path.display(),
+                    meta.len()
+                )));
+            }
             let raw = fs::read_to_string(path)?;
             parse_conllu(
                 &raw,
@@ -367,6 +379,32 @@ fn parse_conllu(
     merge_subtokens: bool,
     ner_map: Option<&BTreeMap<String, String>>,
 ) -> Result<Vec<Doc>> {
+    parse_conllu_with_limit(
+        raw,
+        vocab,
+        n_sents,
+        append_morphology,
+        merge_subtokens,
+        ner_map,
+        MAX_CONLLU_INPUT_BYTES,
+    )
+}
+
+fn parse_conllu_with_limit(
+    raw: &str,
+    vocab: Arc<Vocab>,
+    n_sents: usize,
+    append_morphology: bool,
+    merge_subtokens: bool,
+    ner_map: Option<&BTreeMap<String, String>>,
+    max_input_bytes: usize,
+) -> Result<Vec<Doc>> {
+    if raw.len() > max_input_bytes {
+        return Err(SpacyError::InvalidInput(format!(
+            "CoNLL-U input length {} exceeds maximum limit of {max_input_bytes} bytes.",
+            raw.len()
+        )));
+    }
     let normalized = raw.replace("\r\n", "\n");
     let mut sentences: Vec<Vec<&str>> = Vec::new();
     let mut current: Vec<&str> = Vec::new();
@@ -451,6 +489,7 @@ fn conllu_sentence_to_doc(
     let mut deps: Vec<String> = Vec::new();
     let mut raw_iob: Vec<String> = Vec::new();
     let mut subtok_ranges: Vec<(usize, usize, String, bool)> = Vec::new();
+    let mut covered_mwt_ids: BTreeSet<usize> = BTreeSet::new();
 
     let mut active_subtok: Option<(usize, String, bool)> = None;
 
@@ -482,11 +521,21 @@ fn conllu_sentence_to_doc(
             let end_id: usize = end_s.parse().map_err(|_| {
                 SpacyError::InvalidInput(format!("Invalid CoNLL-U multiword ID '{id_str}'"))
             })?;
-            let space_after = !misc.contains("SpaceAfter=No");
-            if end_id >= start_id && start_id >= 1 {
-                subtok_ranges.push((start_id - 1, end_id, word.to_string(), space_after));
-                active_subtok = Some((end_id, word.to_string(), space_after));
+            if start_id == 0 || end_id < start_id {
+                return Err(SpacyError::InvalidInput(format!(
+                    "Invalid reversed or zero-based CoNLL-U multiword token range '{id_str}'."
+                )));
             }
+            for wid in start_id..=end_id {
+                if !covered_mwt_ids.insert(wid) {
+                    return Err(SpacyError::InvalidInput(format!(
+                        "Overlapping CoNLL-U multiword token range '{id_str}' at token ID {wid}."
+                    )));
+                }
+            }
+            let space_after = !misc.contains("SpaceAfter=No");
+            subtok_ranges.push((start_id - 1, end_id, word.to_string(), space_after));
+            active_subtok = Some((end_id, word.to_string(), space_after));
             continue;
         }
 
@@ -498,7 +547,7 @@ fn conllu_sentence_to_doc(
                 "CoNLL-U token IDs must be >= 1.",
             )));
         }
-        let idx = token_id - 1;
+        let idx = words.len();
 
         let space = if let Some((end_id, _, subtok_space)) = &active_subtok {
             if token_id == *end_id {
@@ -518,7 +567,7 @@ fn conllu_sentence_to_doc(
             let h: usize = head_str.parse().map_err(|_| {
                 SpacyError::InvalidInput(format!("Invalid CoNLL-U head '{head_str}'"))
             })?;
-            h.saturating_sub(1)
+            h - 1
         };
         let eff_pos = if pos == "_" { "" } else { pos };
         let eff_tag = if tag == "_" { eff_pos } else { tag };
@@ -594,10 +643,23 @@ fn conllu_sentence_to_doc(
             tok.set_dep_str(dep)?;
         }
     }
-    for (i, &h) in heads.iter().enumerate() {
-        if h < n {
-            doc.set_head(i, h)?;
+    for &(start, end, _, _) in &subtok_ranges {
+        if end > n {
+            return Err(SpacyError::InvalidInput(format!(
+                "CoNLL-U multiword token range {}-{end} is out of bounds for sentence of length {n}.",
+                start + 1
+            )));
         }
+    }
+    for (i, &h) in heads.iter().enumerate() {
+        if h >= n {
+            return Err(SpacyError::InvalidInput(format!(
+                "CoNLL-U head index {} for token {} is out of bounds for sentence of length {n}.",
+                h + 1,
+                i + 1
+            )));
+        }
+        doc.set_head(i, h)?;
     }
     if set_ents && !raw_iob.is_empty() {
         let iob_refs: Vec<&str> = raw_iob.iter().map(String::as_str).collect();
@@ -1281,4 +1343,46 @@ fn docs_to_v2_json(docs: &[Doc], doc_id: usize) -> Result<V2JsonDoc> {
         id: doc_id,
         paragraphs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conllu_rejects_oversized_input_bad_head_and_reversed_or_overlapping_mwt() {
+        assert_eq!(MAX_CONLLU_INPUT_BYTES, 256 * 1024 * 1024);
+        let vocab = Arc::new(Vocab::new());
+
+        // 1. Input size limit exceeded
+        let valid_line = "1\tHello\thello\tINTJ\tUH\t_\t0\troot\t_\t_\n";
+        let err = parse_conllu_with_limit(
+            valid_line,
+            Arc::clone(&vocab),
+            0,
+            false,
+            false,
+            None,
+            valid_line.len() - 1,
+        )
+        .unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+
+        // 2. Out-of-bounds HEAD rejected
+        let bad_head = "1\tHello\thello\tINTJ\tUH\t_\t9\troot\t_\t_\n";
+        let err = parse_conllu(bad_head, Arc::clone(&vocab), 0, false, false, None).unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+
+        // 3. Reversed MWT range rejected
+        let reversed_mwt = "2-1\tdel\t_\t_\t_\t_\t_\t_\t_\t_\n1\tde\tde\tADP\t_\t_\t2\tcase\t_\t_\n2\tel\tel\tDET\t_\t_\t0\troot\t_\t_\n";
+        let err =
+            parse_conllu(reversed_mwt, Arc::clone(&vocab), 0, false, false, None).unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+
+        // 4. Overlapping MWT ranges rejected
+        let overlapping_mwt = "1-2\tab\t_\t_\t_\t_\t_\t_\t_\t_\n2-3\tbc\t_\t_\t_\t_\t_\t_\t_\t_\n1\ta\ta\tNOUN\t_\t_\t0\troot\t_\t_\n2\tb\tb\tNOUN\t_\t_\t1\tdep\t_\t_\n3\tc\tc\tNOUN\t_\t_\t1\tdep\t_\t_\n";
+        let err =
+            parse_conllu(overlapping_mwt, Arc::clone(&vocab), 0, false, false, None).unwrap_err();
+        assert!(matches!(err, SpacyError::InvalidInput(_)));
+    }
 }

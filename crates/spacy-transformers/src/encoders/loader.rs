@@ -12,6 +12,7 @@ use spacy_infra::error::{Result, SpacyError};
 use spacy_infra::serde::json_loads;
 use spacy_ml::thinc::random::Rng;
 
+use crate::backend::params::{validate_half_float_bytes_finite, validate_safetensors_header};
 use crate::backend::{TrfDType, TrfDevice, TrfTensor, TrfVarStore};
 use crate::encoders::config::{EncoderArchitecture, EncoderConfig};
 use crate::encoders::model::{EncoderBackbone, expected_param_specs};
@@ -352,21 +353,8 @@ pub(crate) fn read_safetensors_raw(
     bytes: &[u8],
     device: TrfDevice,
 ) -> Result<BTreeMap<String, TrfTensor>> {
-    if bytes.is_empty() {
-        return Err(SpacyError::Serialization {
-            format: "safetensors",
-            message: String::from("safetensors payload is empty"),
-        });
-    }
-    // Reject ZIP/PyTorch pickle magic bytes explicitly even if renamed.
-    if bytes.len() >= 2 && (bytes[0..2] == *b"PK" || bytes[0] == 0x80) {
-        return Err(SpacyError::Serialization {
-            format: "safetensors",
-            message: String::from(
-                "refusing to deserialize pickle/ZIP binary payload as safetensors",
-            ),
-        });
-    }
+    // DD:DQ-350 — Validate 100 MiB safetensors header cap and pickle/ZIP magic bytes before deserializing.
+    validate_safetensors_header(bytes)?;
     let st = SafeTensors::deserialize(bytes)
         .map_err(|err| map_safetensors_err("deserialize safetensors checkpoint", err))?;
     let mut names: Vec<String> = st.names().into_iter().map(str::to_string).collect();
@@ -377,6 +365,7 @@ pub(crate) fn read_safetensors_raw(
         let view = st
             .tensor(&name)
             .map_err(|err| map_safetensors_err("read tensor from safetensors", err))?;
+        validate_half_float_bytes_finite(view.dtype(), view.data(), &name)?;
         let dtype = TrfDType::from_safetensors(view.dtype())?;
         let tensor = TrfTensor::from_raw_le_bytes(view.data(), view.shape(), dtype, device)?;
         out.insert(name, tensor);

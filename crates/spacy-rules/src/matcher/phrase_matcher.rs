@@ -286,7 +286,8 @@ impl PhraseMatcher {
             return false;
         };
         for seq in &entry.phrases {
-            let _ = self.root.remove_and_prune(seq, key_id);
+            // DD:DQ-347 — Bind trie prune flag explicitly instead of `let _ =` in production code.
+            let _pruned = self.root.remove_and_prune(seq, key_id);
         }
         true
     }

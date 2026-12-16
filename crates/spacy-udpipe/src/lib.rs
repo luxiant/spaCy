@@ -17,7 +17,7 @@ mod options;
 mod registry;
 mod tokenizer;
 
-pub use mapping::conllu_to_doc;
+pub use mapping::{MAX_CONLLU_INPUT_BYTES, conllu_to_doc};
 pub use options::UDPipeOptions;
 pub use registry::{
     UDPIPE_TOKENIZER_FACTORY, attach_conllu_tokenizer, load_from_path, load_from_path_with_options,

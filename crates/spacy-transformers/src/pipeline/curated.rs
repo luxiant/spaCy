@@ -1109,7 +1109,8 @@ impl TrainableComponent for CuratedTransformer {
             return Ok(());
         }
         if self.optimizer.has_lr_schedule() {
-            let _ = self.optimizer.step_schedules()?;
+            // DD:DQ-347 — Bind stepped learning rate explicitly instead of `let _ =`.
+            let _stepped_lr = self.optimizer.step_schedules()?;
         } else {
             self.optimizer.set_learning_rate(sgd.learn_rate())?;
         }

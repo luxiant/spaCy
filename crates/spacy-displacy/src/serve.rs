@@ -5,8 +5,9 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use crate::render::{DisplacyStyle, ManualRenderData, RenderOptions, render_docs,
 
 // DD:DQ-216 — Isolate std::net and std::thread exclusively within the non-wasm32 serve module.
 // DD:DQ-218 — Provide dependency-free TcpListener HTTP/1.1 preview server with DisplacyServer handle, timeouts, and header caps.
+// DD:DQ-348 — Enforce explicit read/write timeouts, 16 KiB header cap (431), 16-connection RAII concurrency cap (503), and catch_unwind isolation.
 
 /// Default bind host for [`ServeOptions`] (loopback; callers may explicitly pass `"0.0.0.0"`).
 pub const DEFAULT_SERVE_HOST: &str = "127.0.0.1";
@@ -25,8 +27,12 @@ pub const DEFAULT_SERVE_HOST: &str = "127.0.0.1";
 pub const DEFAULT_SERVE_PORT: u16 = 5000;
 /// Maximum HTTP request header size accepted per connection (16 KiB).
 pub const MAX_REQUEST_HEADER_BYTES: usize = 16 * 1024;
-/// Socket read/write timeout applied to client connections.
-const CLIENT_IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// Socket read timeout applied to client connections (5 seconds).
+pub const SOCKET_READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Socket write timeout applied to client connections (5 seconds).
+pub const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Maximum number of concurrent client connections / worker threads served simultaneously.
+pub const MAX_CONCURRENT_CONNECTIONS: usize = 16;
 /// Listener accept poll interval when checking the shutdown signal.
 const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
@@ -76,7 +82,7 @@ impl DisplacyServer {
         let handle = thread::Builder::new()
             .name(String::from("spacy-displacy-serve"))
             .spawn(move || {
-                serve_loop(listener, &body, &thread_flag);
+                serve_loop(listener, body, &thread_flag, MAX_CONCURRENT_CONNECTIONS);
             })?;
 
         Ok(Self {
@@ -184,8 +190,8 @@ fn serve_blocking(html: String, serve_options: &ServeOptions) -> Result<()> {
         serve_options.auto_select_port,
     )?;
     let shutdown_flag = AtomicBool::new(false);
-    let body = html.into_bytes();
-    serve_loop(listener, &body, &shutdown_flag);
+    let body = Arc::new(html.into_bytes());
+    serve_loop(listener, body, &shutdown_flag, MAX_CONCURRENT_CONNECTIONS);
     Ok(())
 }
 
@@ -233,14 +239,109 @@ fn bind_listener(host: &str, start_port: u16, auto_select: bool) -> Result<TcpLi
     }
 }
 
-fn serve_loop(listener: TcpListener, body: &[u8], shutdown_flag: &AtomicBool) {
+/// RAII slot guard decrementing the active concurrent connection counter on drop (including unwind).
+struct ConnectionSlotGuard {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ConnectionSlotGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_connection_slot(
+    active: &Arc<AtomicUsize>,
+    max_connections: usize,
+) -> Option<ConnectionSlotGuard> {
+    loop {
+        let current = active.load(Ordering::Acquire);
+        if current >= max_connections {
+            return None;
+        }
+        if active
+            .compare_exchange(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            return Some(ConnectionSlotGuard {
+                active: Arc::clone(active),
+            });
+        }
+    }
+}
+
+fn run_isolated_with_guard<F>(guard: ConnectionSlotGuard, f: F) -> bool
+where
+    F: FnOnce(),
+{
+    let result = catch_unwind(AssertUnwindSafe(f));
+    drop(guard);
+    if result.is_err() {
+        emit_warning(
+            "W124",
+            "displaCy preview server worker caught a panic while handling a client request.",
+        );
+        return false;
+    }
+    true
+}
+
+fn send_service_unavailable(mut stream: TcpStream) {
+    if stream.set_nonblocking(false).is_ok()
+        && stream.set_read_timeout(Some(SOCKET_READ_TIMEOUT)).is_ok()
+        && stream.set_write_timeout(Some(SOCKET_WRITE_TIMEOUT)).is_ok()
+    {
+        write_response(
+            &mut stream,
+            "503 Service Unavailable",
+            "text/plain; charset=utf-8",
+            None,
+            b"Service Unavailable: maximum concurrent connections exceeded.\n",
+        );
+    }
+}
+
+fn serve_loop(
+    listener: TcpListener,
+    body: Arc<Vec<u8>>,
+    shutdown_flag: &AtomicBool,
+    max_connections: usize,
+) {
+    let active_connections = Arc::new(AtomicUsize::new(0));
     while !shutdown_flag.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _peer)) => {
                 if shutdown_flag.load(Ordering::SeqCst) {
                     break;
                 }
-                handle_connection(stream, body);
+                let Some(guard) = try_acquire_connection_slot(&active_connections, max_connections)
+                else {
+                    let isolated = catch_unwind(AssertUnwindSafe(|| {
+                        send_service_unavailable(stream);
+                    }));
+                    if isolated.is_err() {
+                        emit_warning(
+                            "W124",
+                            "displaCy preview server caught a panic while sending 503 response.",
+                        );
+                    }
+                    continue;
+                };
+                let body_clone = Arc::clone(&body);
+                if thread::Builder::new()
+                    .name(String::from("spacy-displacy-conn"))
+                    .spawn(move || {
+                        let _completed = run_isolated_with_guard(guard, || {
+                            handle_connection(stream, &body_clone);
+                        });
+                    })
+                    .is_err()
+                {
+                    emit_warning(
+                        "W124",
+                        "displaCy preview server failed to spawn worker thread for client connection.",
+                    );
+                }
             }
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
                 thread::sleep(ACCEPT_POLL_INTERVAL);
@@ -257,8 +358,10 @@ fn serve_loop(listener: TcpListener, body: &[u8], shutdown_flag: &AtomicBool) {
 
 fn handle_connection(mut stream: TcpStream, body: &[u8]) {
     if stream.set_nonblocking(false).is_err()
-        || stream.set_read_timeout(Some(CLIENT_IO_TIMEOUT)).is_err()
-        || stream.set_write_timeout(Some(CLIENT_IO_TIMEOUT)).is_err()
+        || stream.set_read_timeout(Some(SOCKET_READ_TIMEOUT)).is_err()
+        || stream
+            .set_write_timeout(Some(SOCKET_WRITE_TIMEOUT))
+            .is_err()
     {
         return;
     }
@@ -357,5 +460,40 @@ fn write_response(
         let Ok(()) = stream.flush() else {
             return;
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_slot_guard_enforces_limit_and_recovers_after_panic() {
+        assert_eq!(DEFAULT_SERVE_HOST, "127.0.0.1");
+        assert_eq!(MAX_REQUEST_HEADER_BYTES, 16 * 1024);
+        assert_eq!(SOCKET_READ_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(SOCKET_WRITE_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(MAX_CONCURRENT_CONNECTIONS, 16);
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let g1 = try_acquire_connection_slot(&active, 2).expect("slot 1 available");
+        let g2 = try_acquire_connection_slot(&active, 2).expect("slot 2 available");
+        assert!(try_acquire_connection_slot(&active, 2).is_none());
+        assert_eq!(active.load(Ordering::Acquire), 2);
+
+        // Panic inside isolated request must be caught and still release the RAII slot.
+        let completed = run_isolated_with_guard(g1, || {
+            panic!("simulated request handler panic");
+        });
+        assert!(!completed);
+        assert_eq!(active.load(Ordering::Acquire), 1);
+
+        // Freed slot can immediately be re-acquired.
+        let g3 = try_acquire_connection_slot(&active, 2).expect("slot freed after panic");
+        assert_eq!(active.load(Ordering::Acquire), 2);
+
+        drop(g2);
+        drop(g3);
+        assert_eq!(active.load(Ordering::Acquire), 0);
     }
 }

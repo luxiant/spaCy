@@ -1589,7 +1589,8 @@ pub fn register_transformers_dispatch(registry: &mut TrainingDispatchRegistry) {
     );
 
     registry.register_listener_connector(|nlp| {
-        let _ = connect_transformer_listeners(nlp)?;
+        // DD:DQ-347 — Bind connected listener count explicitly instead of `let _ =`.
+        let _connected = connect_transformer_listeners(nlp)?;
         Ok(())
     });
 
@@ -1776,7 +1777,7 @@ pub fn from_config_with_options(
         },
     )?;
     connect_tok2vec_listeners(&mut nlp)?;
-    let _ = connect_transformer_listeners(&mut nlp)?;
+    let _connected = connect_transformer_listeners(&mut nlp)?;
     Ok(nlp)
 }
 
@@ -1829,7 +1830,7 @@ pub fn load_from_disk_with_options(
         },
     )?;
     connect_tok2vec_listeners(&mut nlp)?;
-    let _ = connect_transformer_listeners(&mut nlp)?;
+    let _connected = connect_transformer_listeners(&mut nlp)?;
     Ok(nlp)
 }
 

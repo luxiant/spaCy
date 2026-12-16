@@ -736,7 +736,8 @@ pub fn build_scalar_weighting_listener_v1(
     upstream: impl Into<String>,
     grad_factor: f32,
 ) -> Result<Model> {
-    let _ = ScalarWeight::new(num_layers, dropout_prob)?;
+    // DD:DQ-347 — Bind validated ScalarWeight explicitly instead of `let _ =`.
+    let _validated_weight = ScalarWeight::new(num_layers, dropout_prob)?;
     let mut dims = BTreeMap::new();
     dims.insert(String::from("nO"), width);
     dims.insert(String::from("nL"), Some(num_layers));

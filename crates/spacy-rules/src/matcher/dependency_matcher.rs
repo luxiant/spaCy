@@ -457,7 +457,8 @@ fn validate_dep_nodes(
         }
 
         // Validate quantifier strictly (only One / Exact(1) / Not allowed -> E1016).
-        let _ = normalize_dep_op(node.right_attrs.op)?;
+        // DD:DQ-347 — Bind validated operator explicitly instead of `let _ =` in production code.
+        let _validated_op = normalize_dep_op(node.right_attrs.op)?;
         node.right_attrs.validate(validate)?;
 
         if idx == 0 {

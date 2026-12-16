@@ -270,6 +270,28 @@ pub fn zlib_decompress(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Decompress zlib-compressed bytes while enforcing an upper bound of `max_bytes` output bytes
+/// (`DQ-350`).
+///
+/// Uses `Read::take(max_bytes + 1)` so decompression bombs are stopped immediately without
+/// allocating unbounded memory, returning [`SpacyError::Serialization`] on limit exceedance.
+// DD:DQ-350 — Provide bounded zlib_decompress_with_limit using Read::take(max_bytes + 1).
+pub fn zlib_decompress_with_limit(data: &[u8], max_bytes: usize) -> Result<Vec<u8>> {
+    let limit = (max_bytes as u64).saturating_add(1);
+    let mut limited = ZlibDecoder::new(data).take(limit);
+    let mut out = Vec::new();
+    limited
+        .read_to_end(&mut out)
+        .map_err(|err| ser_err(FORMAT_ZLIB, err))?;
+    if out.len() > max_bytes {
+        return Err(ser_err(
+            FORMAT_ZLIB,
+            format!("decompressed zlib payload exceeds maximum limit of {max_bytes} bytes"),
+        ));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,6 +531,29 @@ mod tests {
         ));
         assert!(matches!(
             zlib_decompress(&[0x78, 0x9c, 0xff, 0xff]),
+            Err(SpacyError::Serialization { format: "zlib", .. })
+        ));
+    }
+
+    #[test]
+    fn zlib_decompress_with_limit_rejects_decompression_bomb() {
+        let bomb_plain = vec![0u8; 64 * 1024];
+        let bomb_compressed = zlib_compress(&bomb_plain).unwrap();
+        assert!(bomb_compressed.len() < 512);
+
+        // Exact limit passes.
+        assert_eq!(
+            zlib_decompress_with_limit(&bomb_compressed, bomb_plain.len()).unwrap(),
+            bomb_plain
+        );
+
+        // Smaller limit rejects cleanly with Serialization { format: "zlib", .. }.
+        assert!(matches!(
+            zlib_decompress_with_limit(&bomb_compressed, 1024),
+            Err(SpacyError::Serialization { format: "zlib", .. })
+        ));
+        assert!(matches!(
+            zlib_decompress_with_limit(&bomb_compressed, bomb_plain.len() - 1),
             Err(SpacyError::Serialization { format: "zlib", .. })
         ));
     }

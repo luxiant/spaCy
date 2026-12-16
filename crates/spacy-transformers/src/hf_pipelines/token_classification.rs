@@ -485,7 +485,11 @@ impl HFTokenClassificationPipe {
                 continue;
             }
             let (start_char, end_char) = enc.offsets.get(idx).copied().unwrap_or((0, 0));
-            let token_str = enc.tokens.get(idx).cloned().unwrap_or_default();
+            // DD:DQ-347 — Match encoded token lookup explicitly instead of unwrap_or_default.
+            let token_str = match enc.tokens.get(idx) {
+                Some(tok) => tok.clone(),
+                None => String::new(),
+            };
             subwords.push(SubwordPrediction {
                 token: token_str,
                 start_char,

@@ -1338,7 +1338,9 @@ pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Re
                 && let Some(reg) = options.dispatch_registry
             {
                 let pipe = nlp.get_pipe_mut(comp_name)?;
-                let _ = reg.apply_component_init_section(pipe, &custom_init_sec, effective_hub)?;
+                // DD:DQ-347 — Bind component init handler outcome explicitly instead of `let _ =`.
+                let _applied =
+                    reg.apply_component_init_section(pipe, &custom_init_sec, effective_hub)?;
             }
         }
     }

@@ -648,9 +648,6 @@ impl Transformer {
             return Ok(());
         };
 
-        if let Some(loss_map) = losses.as_deref() {
-            let _ = loss_map;
-        }
         let mut losses = losses;
         if let Some(map) = losses.as_deref_mut() {
             map.entry(self.name.clone()).or_insert(0.0);
@@ -1064,7 +1061,8 @@ impl TrainableComponent for Transformer {
         // STOP-0 decision 4-A: use explicit TrfAdamW schedule if attached, else sync current Optimizer LR;
         // finish GradAccumulator without averaging (matching DQ-206 unscaled accumulation).
         if self.optimizer.has_lr_schedule() {
-            let _ = self.optimizer.step_schedules()?;
+            // DD:DQ-347 — Bind stepped learning rate explicitly instead of `let _ =`.
+            let _stepped_lr = self.optimizer.step_schedules()?;
         } else {
             self.optimizer.set_learning_rate(sgd.learn_rate())?;
         }

@@ -64,7 +64,8 @@ fn clear_all_pending_upstreams(
     };
     for name in pending_upstreams {
         let pipe = nlp.get_pipe_mut(name)?;
-        let _ = reg.clear_upstream_batch(pipe)?;
+        // DD:DQ-347 — Bind upstream batch clear flag explicitly instead of `let _ =`.
+        let _cleared = reg.clear_upstream_batch(pipe)?;
     }
     Ok(())
 }

@@ -18,7 +18,6 @@ spacy-language = { workspace = true }
 spacy-rules = { workspace = true }
 spacy-ml = { workspace = true }
 spacy-training = { workspace = true }
-serde = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

@@ -19,6 +19,10 @@ use crate::error::map_candle_err;
 use crate::error::map_safetensors_err;
 
 // DD:DQ-285 — Separate lock-free Send+Sync inference parameter views from mutable VarMap training storage with deterministic safetensors I/O.
+// DD:DQ-350 — Enforce 100 MiB safetensors metadata header cap, pickle extension/magic rejection, and non-finite float rejection consistently.
+
+/// Maximum `safetensors` JSON metadata header size accepted by loaders (100 MiB, `DQ-350`).
+pub const MAX_SAFETENSORS_HEADER_BYTES: usize = 100 * 1024 * 1024;
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -144,11 +148,18 @@ pub struct TrfVarStore {
 
 impl std::fmt::Debug for TrfVarStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names = self.param_names().unwrap_or_default();
-        f.debug_struct("TrfVarStore")
-            .field("device", &self.device)
-            .field("param_names", &names)
-            .finish()
+        // DD:DQ-347 — Match explicitly instead of unwrap_or_default in production Debug formatting.
+        let mut ds = f.debug_struct("TrfVarStore");
+        ds.field("device", &self.device);
+        match self.param_names() {
+            Ok(names) => {
+                ds.field("param_names", &names);
+            }
+            Err(_) => {
+                ds.field("param_names", &"<poisoned>");
+            }
+        }
+        ds.finish()
     }
 }
 
@@ -418,13 +429,17 @@ impl TrfVarStore {
 
     /// Load a `.safetensors` file from disk into existing parameters of this store.
     pub fn load_safetensors(&self, path: impl AsRef<Path>, strict: bool) -> Result<LoadReport> {
-        let bytes = fs::read(path.as_ref())?;
+        let path = path.as_ref();
+        crate::encoders::loader::reject_pickle_extension(path)?;
+        let bytes = fs::read(path)?;
         self.load_safetensors_bytes(&bytes, strict)
     }
 
     /// Construct a fresh [`TrfVarStore`] from a `.safetensors` file on disk.
     pub fn from_safetensors_file(path: impl AsRef<Path>, device: TrfDevice) -> Result<Self> {
-        let bytes = fs::read(path.as_ref())?;
+        let path = path.as_ref();
+        crate::encoders::loader::reject_pickle_extension(path)?;
+        let bytes = fs::read(path)?;
         Self::from_safetensors_bytes(&bytes, device)
     }
 }
@@ -464,16 +479,91 @@ fn serialize_tensor_map_safetensors(tensors: &BTreeMap<String, TrfTensor>) -> Re
         .map_err(|err| map_safetensors_err("serialize safetensors", err))
 }
 
-fn deserialize_tensor_map_safetensors(
-    bytes: &[u8],
-    device: TrfDevice,
-) -> Result<BTreeMap<String, TrfTensor>> {
+/// Validate raw `safetensors` framing before deserialization: non-empty, not ZIP/pickle magic,
+/// 8-byte little-endian header prefix present, and declared header size within
+/// [`MAX_SAFETENSORS_HEADER_BYTES`] (`DQ-350`).
+pub(crate) fn validate_safetensors_header(bytes: &[u8]) -> Result<()> {
     if bytes.is_empty() {
         return Err(SpacyError::Serialization {
             format: "safetensors",
             message: String::from("safetensors payload is empty"),
         });
     }
+    if bytes.len() >= 2 && (bytes[0..2] == *b"PK" || bytes[0] == 0x80) {
+        return Err(SpacyError::Serialization {
+            format: "safetensors",
+            message: String::from(
+                "refusing to deserialize pickle/ZIP binary payload as safetensors",
+            ),
+        });
+    }
+    if bytes.len() < 8 {
+        return Err(SpacyError::Serialization {
+            format: "safetensors",
+            message: format!(
+                "safetensors payload too short ({} bytes; minimum 8-byte header length required)",
+                bytes.len()
+            ),
+        });
+    }
+    let header_len_bytes: [u8; 8] = bytes[0..8]
+        .try_into()
+        .map_err(|_| SpacyError::Internal(String::from("8-byte header slice conversion failed")))?;
+    let header_len = u64::from_le_bytes(header_len_bytes);
+    if header_len == 0 {
+        return Err(SpacyError::Serialization {
+            format: "safetensors",
+            message: String::from("safetensors metadata header length must be > 0"),
+        });
+    }
+    if header_len > MAX_SAFETENSORS_HEADER_BYTES as u64 {
+        return Err(SpacyError::Serialization {
+            format: "safetensors",
+            message: format!(
+                "safetensors metadata header length {header_len} exceeds maximum limit of {MAX_SAFETENSORS_HEADER_BYTES} bytes"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Reject non-finite IEEE-754 `F16` / `BF16` bit patterns explicitly when encountered (`DQ-350`).
+pub(crate) fn validate_half_float_bytes_finite(
+    dtype: safetensors::Dtype,
+    data: &[u8],
+    name: &str,
+) -> Result<()> {
+    match dtype {
+        safetensors::Dtype::F16 => {
+            for chunk in data.chunks_exact(2) {
+                let bits = u16::from_le_bytes([chunk[0], chunk[1]]);
+                if (bits & 0x7C00) == 0x7C00 {
+                    return Err(SpacyError::Tensor(format!(
+                        "non-finite F16 value (0x{bits:04x}) in safetensors tensor '{name}'"
+                    )));
+                }
+            }
+        }
+        safetensors::Dtype::BF16 => {
+            for chunk in data.chunks_exact(2) {
+                let bits = u16::from_le_bytes([chunk[0], chunk[1]]);
+                if (bits & 0x7F80) == 0x7F80 {
+                    return Err(SpacyError::Tensor(format!(
+                        "non-finite BF16 value (0x{bits:04x}) in safetensors tensor '{name}'"
+                    )));
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn deserialize_tensor_map_safetensors(
+    bytes: &[u8],
+    device: TrfDevice,
+) -> Result<BTreeMap<String, TrfTensor>> {
+    validate_safetensors_header(bytes)?;
     let st = SafeTensors::deserialize(bytes)
         .map_err(|err| map_safetensors_err("deserialize safetensors", err))?;
     let mut sorted_names: Vec<String> = st.names().into_iter().map(str::to_string).collect();
@@ -484,6 +574,7 @@ fn deserialize_tensor_map_safetensors(
         let view = st
             .tensor(&name)
             .map_err(|err| map_safetensors_err("read safetensors tensor view", err))?;
+        validate_half_float_bytes_finite(view.dtype(), view.data(), &name)?;
         let dtype = TrfDType::from_safetensors(view.dtype())?;
         let tensor = TrfTensor::from_raw_le_bytes(view.data(), view.shape(), dtype, device)?;
         out.insert(name, tensor);
@@ -512,4 +603,80 @@ fn write_bytes_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::rename(&tmp_path, path)?;
     guard.disarm();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use safetensors::tensor::TensorView;
+
+    #[test]
+    fn safetensors_validation_rejects_oversized_header_pickle_and_non_finite() {
+        assert_eq!(MAX_SAFETENSORS_HEADER_BYTES, 100 * 1024 * 1024);
+
+        // 1. Oversized declared header (> 100 MiB) rejected before SafeTensors::deserialize.
+        let oversized_len = (MAX_SAFETENSORS_HEADER_BYTES as u64) + 1;
+        let mut bad_header = oversized_len.to_le_bytes().to_vec();
+        bad_header.extend_from_slice(b"{}");
+        assert!(matches!(
+            TrfVarStore::from_safetensors_bytes(&bad_header, TrfDevice::Cpu),
+            Err(SpacyError::Serialization {
+                format: "safetensors",
+                ..
+            })
+        ));
+
+        // 2. Pickle/ZIP magic bytes rejected even without .bin extension.
+        assert!(matches!(
+            TrfVarStore::from_safetensors_bytes(b"PK\x03\x04payload", TrfDevice::Cpu),
+            Err(SpacyError::Serialization {
+                format: "safetensors",
+                ..
+            })
+        ));
+        assert!(matches!(
+            TrfVarStore::from_safetensors_bytes(b"\x80\x04\x95payload", TrfDevice::Cpu),
+            Err(SpacyError::Serialization {
+                format: "safetensors",
+                ..
+            })
+        ));
+
+        // 3. Pickle file extension rejected before file read.
+        assert!(matches!(
+            TrfVarStore::from_safetensors_file("pytorch_model.bin", TrfDevice::Cpu),
+            Err(SpacyError::Serialization {
+                format: "safetensors",
+                ..
+            })
+        ));
+        assert!(matches!(
+            TrfVarStore::from_safetensors_file("weights.pt", TrfDevice::Cpu),
+            Err(SpacyError::Serialization {
+                format: "safetensors",
+                ..
+            })
+        ));
+
+        // 4. NaN F32 tensor rejected cleanly.
+        let nan_bytes = f32::NAN.to_le_bytes();
+        let tv_nan = TensorView::new(safetensors::Dtype::F32, vec![1], &nan_bytes).unwrap();
+        let st_nan = safetensors::serialize([("w", tv_nan)], None).unwrap();
+        assert!(matches!(
+            TrfVarStore::from_safetensors_bytes(&st_nan, TrfDevice::Cpu),
+            Err(SpacyError::Tensor(_))
+        ));
+
+        // 5. F16/BF16 Inf/NaN bit patterns rejected cleanly.
+        let f16_inf = 0x7C00_u16.to_le_bytes();
+        assert!(matches!(
+            validate_half_float_bytes_finite(safetensors::Dtype::F16, &f16_inf, "w_f16"),
+            Err(SpacyError::Tensor(_))
+        ));
+        let bf16_nan = 0x7FC0_u16.to_le_bytes();
+        assert!(matches!(
+            validate_half_float_bytes_finite(safetensors::Dtype::BF16, &bf16_nan, "w_bf16"),
+            Err(SpacyError::Tensor(_))
+        ));
+    }
 }

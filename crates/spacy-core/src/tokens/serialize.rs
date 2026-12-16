@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use spacy_infra::error::{Result, SpacyError};
-use spacy_infra::serde::{msgpack_dumps, msgpack_loads, zlib_compress, zlib_decompress};
+use spacy_infra::serde::{msgpack_dumps, msgpack_loads, zlib_compress, zlib_decompress_with_limit};
 use spacy_tensor::array::Floats2d;
 use spacy_tensor::msgpack_numpy::{dumps_floats2d, loads_floats2d};
 
@@ -29,10 +29,15 @@ use crate::vocab::Vocab;
 // DD:DQ-54 — Implement pure-Rust AttrArray and Doc exclude-filtered serialization.
 // DD:DQ-55 — Implement zlib-compressed MessagePack DocBin container using spacy_infra::serde helpers.
 // DD:DQ-121 — Roundtrip Doc::tensor in Doc and DocBin via spacy_tensor::msgpack_numpy with strict shape validation.
+// DD:DQ-350 — Enforce 512 MiB DocBin zlib decompression limit, checked token/cell arithmetic, and document-array length consistency.
 // DD:O-4 — Release O-4 tensor serialization guards in Doc and DocBin.
 
 /// Container format version string matching Python spaCy's `DocBin` (`"0.1"`).
 pub const DOCBIN_VERSION: &str = "0.1";
+
+/// Maximum decompressed MessagePack payload size accepted by [`DocBin::from_bytes`] and
+/// [`DocBin::from_disk`] (512 MiB, `DQ-350`).
+pub const MAX_DOCBIN_DECOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
 
 /// Default 13 token attributes serialized by [`DocBin`] (matching `spacy/tokens/_serialize.py`).
 pub const DEFAULT_DOCBIN_ATTRS: [AttrId; 13] = [
@@ -920,15 +925,34 @@ impl DocBin {
                 format: "msgpack",
                 message: format!("negative document length {len_i32} in DocBin"),
             })?;
-            let end_tok = tok_offset + doc_len;
-            if end_tok > self.spaces.len() || end_tok * ncols > self.tokens.len() {
+            let end_tok =
+                tok_offset
+                    .checked_add(doc_len)
+                    .ok_or_else(|| SpacyError::Serialization {
+                        format: "msgpack",
+                        message: String::from("DocBin token offset overflows usize"),
+                    })?;
+            let start_cell =
+                tok_offset
+                    .checked_mul(ncols)
+                    .ok_or_else(|| SpacyError::Serialization {
+                        format: "msgpack",
+                        message: String::from("DocBin token cell offset overflows usize"),
+                    })?;
+            let end_cell = end_tok
+                .checked_mul(ncols)
+                .ok_or_else(|| SpacyError::Serialization {
+                    format: "msgpack",
+                    message: String::from("DocBin token cell end offset overflows usize"),
+                })?;
+            if end_tok > self.spaces.len() || end_cell > self.tokens.len() {
                 return Err(SpacyError::Serialization {
                     format: "msgpack",
                     message: String::from("DocBin token/space buffer truncated"),
                 });
             }
 
-            let slice_u64 = &self.tokens[tok_offset * ncols..end_tok * ncols];
+            let slice_u64 = &self.tokens[start_cell..end_cell];
             let sub_arr = AttrArray::new(doc_len, ncols, slice_u64.to_vec())?;
 
             let mut words: Vec<Arc<str>> = Vec::with_capacity(doc_len);
@@ -1053,17 +1077,25 @@ impl DocBin {
         zlib_compress(&raw_msgpack)
     }
 
-    /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes.
+    /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes using the default
+    /// [`MAX_DOCBIN_DECOMPRESSED_BYTES`] (512 MiB) decompression cap (`DQ-350`).
     ///
-    /// Returns [`SpacyError::Domain`] (`E1014`) on corrupt zlib input and rejects malformed,
-    /// non-2D, or row-mismatched tensor payloads explicitly.
+    /// Returns [`SpacyError::Domain`] (`E1014`) on corrupt or oversized zlib input and rejects
+    /// malformed, non-2D, array-mismatched, or row-mismatched payloads explicitly.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let raw_msgpack = zlib_decompress(bytes).map_err(|err| {
-            SpacyError::domain(
-                "E1014",
-                format!("Failed to decompress DocBin zlib payload: {err}"),
-            )
-        })?;
+        Self::from_bytes_with_limit(bytes, MAX_DOCBIN_DECOMPRESSED_BYTES)
+    }
+
+    /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes with an explicit
+    /// `max_decompressed_bytes` cap (`DQ-350`).
+    pub fn from_bytes_with_limit(bytes: &[u8], max_decompressed_bytes: usize) -> Result<Self> {
+        let raw_msgpack =
+            zlib_decompress_with_limit(bytes, max_decompressed_bytes).map_err(|err| {
+                SpacyError::domain(
+                    "E1014",
+                    format!("Failed to decompress DocBin zlib payload: {err}"),
+                )
+            })?;
         let wire: DocBinWire = msgpack_loads(&raw_msgpack)?;
 
         let mut attrs = Vec::with_capacity(wire.attrs.len());
@@ -1084,6 +1116,7 @@ impl DocBin {
         let tokens = decode_u64_le(&wire.tokens.0)?;
         let spaces = wire.spaces.0;
         let lengths = decode_i32_le(&wire.lengths.0)?;
+        let doc_count = lengths.len();
 
         let mut total_tokens = 0usize;
         for &l in &lengths {
@@ -1091,23 +1124,74 @@ impl DocBin {
                 format: "msgpack",
                 message: format!("negative document length {l} in DocBin"),
             })?;
-            total_tokens += ul;
+            total_tokens =
+                total_tokens
+                    .checked_add(ul)
+                    .ok_or_else(|| SpacyError::Serialization {
+                        format: "msgpack",
+                        message: String::from("DocBin total token count overflows usize"),
+                    })?;
         }
-        if spaces.len() != total_tokens || tokens.len() != total_tokens * attrs.len() {
+        let expected_token_cells =
+            total_tokens
+                .checked_mul(attrs.len())
+                .ok_or_else(|| SpacyError::Serialization {
+                    format: "msgpack",
+                    message: String::from("DocBin token attribute matrix size overflows usize"),
+                })?;
+        if spaces.len() != total_tokens || tokens.len() != expected_token_cells {
             return Err(SpacyError::Serialization {
                 format: "msgpack",
                 message: String::from("DocBin lengths do not match tokens/spaces payload size"),
             });
         }
 
+        if !wire.cats.is_empty() && wire.cats.len() != doc_count {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: format!(
+                    "DocBin cats list length {} does not match document count {doc_count}",
+                    wire.cats.len()
+                ),
+            });
+        }
+        if !wire.flags.is_empty() && wire.flags.len() != doc_count {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: format!(
+                    "DocBin flags list length {} does not match document count {doc_count}",
+                    wire.flags.len()
+                ),
+            });
+        }
+        if !wire.span_groups.is_empty() && wire.span_groups.len() != doc_count {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: format!(
+                    "DocBin span_groups list length {} does not match document count {doc_count}",
+                    wire.span_groups.len()
+                ),
+            });
+        }
+        if let Some(ref ud_list) = wire.user_data
+            && ud_list.len() != doc_count
+        {
+            return Err(SpacyError::Serialization {
+                format: "msgpack",
+                message: format!(
+                    "DocBin user_data list length {} does not match document count {doc_count}",
+                    ud_list.len()
+                ),
+            });
+        }
+
         let tensors = match wire.tensor {
-            None => vec![Floats2d::empty(); lengths.len()],
+            None => vec![Floats2d::empty(); doc_count],
             Some(raw_list) => {
-                if raw_list.len() != lengths.len() {
+                if raw_list.len() != doc_count {
                     return Err(SpacyError::Tensor(format!(
-                        "DocBin tensor list length {} does not match document count {}",
-                        raw_list.len(),
-                        lengths.len()
+                        "DocBin tensor list length {} does not match document count {doc_count}",
+                        raw_list.len()
                     )));
                 }
                 let mut decoded = Vec::with_capacity(raw_list.len());
@@ -1446,7 +1530,8 @@ mod tests {
         );
 
         // When all docs have empty tensors, wire.tensor is omitted (None) for Python DocBin parity.
-        let raw_mp_empty = zlib_decompress(&bytes_a).unwrap();
+        let raw_mp_empty =
+            zlib_decompress_with_limit(&bytes_a, MAX_DOCBIN_DECOMPRESSED_BYTES).unwrap();
         let wire_empty: DocBinWire = msgpack_loads(&raw_mp_empty).unwrap();
         assert!(wire_empty.tensor.is_none());
 
@@ -1481,5 +1566,82 @@ mod tests {
             DocBin::from_bytes(&compressed_bad),
             Err(SpacyError::Tensor(_))
         ));
+    }
+
+    #[test]
+    fn docbin_enforces_decompression_cap_and_array_consistency() {
+        assert_eq!(MAX_DOCBIN_DECOMPRESSED_BYTES, 512 * 1024 * 1024);
+
+        let vocab = Arc::new(Vocab::new());
+        let doc1 = build_annotated_doc(&vocab);
+        let doc2 = Doc::from_words(Arc::clone(&vocab), &["Hi"], Some(&[false])).unwrap();
+        let mut bin = DocBin::with_options(&DEFAULT_DOCBIN_ATTRS, true).unwrap();
+        bin.add(&doc1).unwrap();
+        bin.add(&doc2).unwrap();
+        let bytes = bin.to_bytes().unwrap();
+
+        // 1. Decompression limit exceeded -> E1014.
+        let err = DocBin::from_bytes_with_limit(&bytes, 16).unwrap_err();
+        assert_eq!(err.code(), Some("E1014"));
+
+        let raw_mp = zlib_decompress_with_limit(&bytes, MAX_DOCBIN_DECOMPRESSED_BYTES).unwrap();
+
+        // 2. Mismatched cats length (1 != 2) -> Serialization error.
+        let mut bad_cats: DocBinWire = msgpack_loads(&raw_mp).unwrap();
+        bad_cats.cats.pop();
+        let comp_cats = zlib_compress(&msgpack_dumps(&bad_cats).unwrap()).unwrap();
+        assert!(matches!(
+            DocBin::from_bytes(&comp_cats),
+            Err(SpacyError::Serialization {
+                format: "msgpack",
+                ..
+            })
+        ));
+
+        // 3. Mismatched flags length (1 != 2) -> Serialization error.
+        let mut bad_flags: DocBinWire = msgpack_loads(&raw_mp).unwrap();
+        bad_flags.flags.pop();
+        let comp_flags = zlib_compress(&msgpack_dumps(&bad_flags).unwrap()).unwrap();
+        assert!(matches!(
+            DocBin::from_bytes(&comp_flags),
+            Err(SpacyError::Serialization {
+                format: "msgpack",
+                ..
+            })
+        ));
+
+        // 4. Mismatched span_groups length (1 != 2) -> Serialization error.
+        let mut bad_spans: DocBinWire = msgpack_loads(&raw_mp).unwrap();
+        bad_spans.span_groups.pop();
+        let comp_spans = zlib_compress(&msgpack_dumps(&bad_spans).unwrap()).unwrap();
+        assert!(matches!(
+            DocBin::from_bytes(&comp_spans),
+            Err(SpacyError::Serialization {
+                format: "msgpack",
+                ..
+            })
+        ));
+
+        // 5. Mismatched user_data length when Some (1 != 2) -> Serialization error.
+        let mut bad_ud: DocBinWire = msgpack_loads(&raw_mp).unwrap();
+        bad_ud.user_data.as_mut().unwrap().pop();
+        let comp_ud = zlib_compress(&msgpack_dumps(&bad_ud).unwrap()).unwrap();
+        assert!(matches!(
+            DocBin::from_bytes(&comp_ud),
+            Err(SpacyError::Serialization {
+                format: "msgpack",
+                ..
+            })
+        ));
+
+        // 6. Empty cats/flags/span_groups permitted for minimal legacy compatibility.
+        let mut minimal: DocBinWire = msgpack_loads(&raw_mp).unwrap();
+        minimal.cats.clear();
+        minimal.flags.clear();
+        minimal.span_groups.clear();
+        minimal.user_data = None;
+        let comp_min = zlib_compress(&msgpack_dumps(&minimal).unwrap()).unwrap();
+        let loaded = DocBin::from_bytes(&comp_min).unwrap();
+        assert_eq!(loaded.len(), 2);
     }
 }

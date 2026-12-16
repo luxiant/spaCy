@@ -292,20 +292,26 @@ impl TrfTensor {
         device: TrfDevice,
     ) -> Result<Self> {
         let dev = device.to_candle()?;
+        // DD:DQ-350 — Guard both shape element product and byte-length multiplication with checked_mul.
         let elem_count = shape.iter().try_fold(1usize, |acc, &d| {
             acc.checked_mul(d)
                 .ok_or_else(|| SpacyError::Tensor(String::from("tensor shape overflows usize")))
         })?;
+        let checked_byte_len = |elem_bytes: usize| -> Result<usize> {
+            elem_count
+                .checked_mul(elem_bytes)
+                .ok_or_else(|| SpacyError::Tensor(String::from("tensor byte size overflows usize")))
+        };
         let candle_tensor = match dtype {
             TrfDType::F32 => {
-                if bytes.len() != elem_count * 4 {
+                let expected_bytes = checked_byte_len(4)?;
+                if bytes.len() != expected_bytes {
                     return Err(SpacyError::Serialization {
                         format: "safetensors",
                         message: format!(
-                            "F32 byte length {} does not match shape {:?} ({} bytes)",
+                            "F32 byte length {} does not match shape {:?} ({expected_bytes} bytes)",
                             bytes.len(),
-                            shape,
-                            elem_count * 4
+                            shape
                         ),
                     });
                 }
@@ -326,14 +332,14 @@ impl TrfTensor {
                     .map_err(|err| map_candle_err("construct F32 tensor", err))?
             }
             TrfDType::F64 => {
-                if bytes.len() != elem_count * 8 {
+                let expected_bytes = checked_byte_len(8)?;
+                if bytes.len() != expected_bytes {
                     return Err(SpacyError::Serialization {
                         format: "safetensors",
                         message: format!(
-                            "F64 byte length {} does not match shape {:?} ({} bytes)",
+                            "F64 byte length {} does not match shape {:?} ({expected_bytes} bytes)",
                             bytes.len(),
-                            shape,
-                            elem_count * 8
+                            shape
                         ),
                     });
                 }
@@ -354,14 +360,14 @@ impl TrfTensor {
                     .map_err(|err| map_candle_err("construct F64 tensor", err))?
             }
             TrfDType::I64 => {
-                if bytes.len() != elem_count * 8 {
+                let expected_bytes = checked_byte_len(8)?;
+                if bytes.len() != expected_bytes {
                     return Err(SpacyError::Serialization {
                         format: "safetensors",
                         message: format!(
-                            "I64 byte length {} does not match shape {:?} ({} bytes)",
+                            "I64 byte length {} does not match shape {:?} ({expected_bytes} bytes)",
                             bytes.len(),
-                            shape,
-                            elem_count * 8
+                            shape
                         ),
                     });
                 }
@@ -376,14 +382,14 @@ impl TrfTensor {
                     .map_err(|err| map_candle_err("construct I64 tensor", err))?
             }
             TrfDType::U32 => {
-                if bytes.len() != elem_count * 4 {
+                let expected_bytes = checked_byte_len(4)?;
+                if bytes.len() != expected_bytes {
                     return Err(SpacyError::Serialization {
                         format: "safetensors",
                         message: format!(
-                            "U32 byte length {} does not match shape {:?} ({} bytes)",
+                            "U32 byte length {} does not match shape {:?} ({expected_bytes} bytes)",
                             bytes.len(),
-                            shape,
-                            elem_count * 4
+                            shape
                         ),
                     });
                 }

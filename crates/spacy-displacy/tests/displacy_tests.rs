@@ -351,3 +351,95 @@ fn displacy_server_serves_200_404_405_and_handles_port_conflicts() {
     fallback_server.shutdown();
     drop(occupied);
 }
+
+#[test]
+fn displacy_server_enforces_header_cap_431_and_concurrency_cap_503() {
+    use spacy_displacy::{MAX_CONCURRENT_CONNECTIONS, MAX_REQUEST_HEADER_BYTES};
+
+    fn send_http_allow_reset(addr: std::net::SocketAddr, request: &str) -> String {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        let _ = stream.write_all(request.as_bytes());
+        let _ = stream.flush();
+        let mut out = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&buf[..n]),
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    break;
+                }
+                Err(err) => panic!("unexpected read error: {err}"),
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    let server = DisplacyServer::start(
+        String::from("<!DOCTYPE html><html><body>ok</body></html>"),
+        &ServeOptions {
+            host: String::from("127.0.0.1"),
+            port: 0,
+            auto_select_port: false,
+        },
+    )
+    .unwrap();
+    let addr = server.local_addr();
+
+    // 1. Oversized request header (> 16 KiB) -> 431 Request Header Fields Too Large.
+    let big_value = "a".repeat(MAX_REQUEST_HEADER_BYTES + 256);
+    let oversized_req =
+        format!("GET / HTTP/1.1\r\nHost: localhost\r\nX-Large: {big_value}\r\n\r\n");
+    let r_431 = send_http_allow_reset(addr, &oversized_req);
+    assert!(
+        r_431.starts_with("HTTP/1.1 431 Request Header Fields Too Large\r\n"),
+        "expected 431 response, got: {r_431}"
+    );
+
+    // 2. Occupy all MAX_CONCURRENT_CONNECTIONS (16) slots with slow partial HTTP connections.
+    let mut held: Vec<TcpStream> = Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
+    for _ in 0..MAX_CONCURRENT_CONNECTIONS {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+        s.flush().unwrap();
+        held.push(s);
+    }
+
+    // Give the accept loop a brief moment to accept and spawn workers for all 16 sockets.
+    let mut got_503 = false;
+    for _ in 0..25 {
+        let resp = send_http_allow_reset(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        if resp.starts_with("HTTP/1.1 503 Service Unavailable\r\n") {
+            got_503 = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        got_503,
+        "expected 503 Service Unavailable when all {MAX_CONCURRENT_CONNECTIONS} slots are occupied"
+    );
+
+    // 3. Release all held connections and verify slots recover for subsequent 200 OK requests.
+    held.clear();
+    let mut recovered = false;
+    for _ in 0..25 {
+        let resp = send_http(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        if resp.starts_with("HTTP/1.1 200 OK\r\n") {
+            recovered = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        recovered,
+        "expected server to recover and serve 200 OK after concurrent connections closed"
+    );
+
+    server.shutdown();
+}
