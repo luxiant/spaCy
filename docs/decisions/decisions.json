@@ -2833,6 +2833,14 @@
       "basis": "audit-cleanup 아크 2개 페이즈의 의존성 정리, 안전성 상한, E2E 보강, 및 피처·실환경 검증 기준을 상주 설계 문서에 단일 기준으로 동결하여 차기 pkg-docs 아크가 재작업 없이 1.0.0 패키지 개명과 공개 문서 작성에 착수할 수 있게 하기 위함이다.",
       "source": "audit-cleanup-2 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-355",
+      "title": "audit-cleanup-2의 STOP-0·STOP-2 실측 기반 E2E·선택 피처·#[ignore]·문서 정합 세칙(위성 6종 끝단 연동·CLI 16종 종료 코드 매트릭스·거짓 통과 4건 해소·ORT_LIB_PATH 오프라인 링크·13절 26건 1:1 편입)",
+      "statement": "audit-cleanup-2의 오프라인 E2E 보강, 선택 피처 및 #[ignore] 실환경 검증 하네스 정비, 그리고 docs/architecture.md 18개 멤버 일괄 갱신은 STOP-0 및 STOP-2 현장 실측과 사후 판정에 따라 다음 다섯 가지 세부 규약을 적용한다. 첫째, 루트 Cargo.toml·Cargo.lock 무변경 및 위성 격리 경계(루트 spacy 비의존, spacy_ml::load_with_options 정본 사용, spacy-layout 비-Pipe DQ-258)를 유지한 채 spacy-experimental 단일 9단계 복합 파이프라인 E2E, spacy-transformers·spacy-llm의 spacy_ml::load_with_options 연동, spacy-udpipe·spacy-stanza의 evaluate_with_options 및 DocBin(store_user_data = true) 왕복, 그리고 spacy-layout의 하류 Language to_disk·load_from_disk 연계 왕복을 보강한다. 둘째, crates/spacy-cli/tests/cli_e2e.rs에 16종 전 서브커맨드(benchmark accuracy 별칭 포함)의 오류 종료 코드 1(stderr 내 DD: 미포함) 및 clap 구문 오류 종료 코드 2 전수 매트릭스와 audit-cleanup-1 안전성 상한 거부 CLI E2E(convert 역전·중첩 MWT 및 범위 초과 HEAD, download 10 MiB 초과 메타데이터 및 10,000 초과 엔트리 아카이브, apply·evaluate 손상 DocBin)를 추가한다. 셋째, #[ignore] 실환경 스위트의 무음 통과와 암묵 폴백을 일소하여 parity_accel_real_en_core_web_sm_from_env(SPACY_MODEL_DIR), external_compat.rs(SPACY_PYTHON), live_backends.rs::tier2_environment_variables_reference_smoke(#[cfg(not(any(feature = \"rest\", feature = \"hf\")))]), 및 spacy-layout::tier2_real_pdf_conversion_and_downstream_pipeline(#[cfg(not(feature = \"pdf\"))])이 필수 환경변수나 피처 미충족 시 명시적 안내 메시지로 실패하도록 일원화한다. 넷째, ort-sys 2.0.0-rc.15의 빌드·링크 실측에 따라 spacy-layout --features pdf의 네트워크 무접근 검증은 ORT_SKIP_DOWNLOAD=1(클리피·체크) 및 ORT_OFFLINE=1과 ORT_LIB_PATH(캐시 정적 라이브러리 링크 테스트) 조합을 정본 명령으로 확정하고 docs/architecture.md 13절 2층 8종 피처 매트릭스에 병기한다. 다섯째, docs/architecture.md 13절 3층에서 parity_accel_pipeline의 합성·실모델 명령을 분리하고 누락되어 있던 spacy-ml --lib tier3_en_core_web_sm_real_model_parity_from_env 1건과 O-3 릴리스 벤치마크 6건(bench_o3, bench_o3_parser)을 편입하여 워크스페이스 전체 #[ignore] 26건과 1:1 일치시킨다.",
+      "basis": "audit-cleanup-2 STOP-0 및 STOP-2 단계에서 17개 배포 크레이트의 통합 테스트, 전체 #[ignore] 26건, ort-sys 오프라인 링크 동작, 및 docs/architecture.md를 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, 차기 pkg-docs 아크 진입 시 오프라인 검증과 실환경 하네스 계약을 명확히 유지하기 위함이다.",
+      "source": "audit-cleanup-2 (2026-12-16)",
+      "status": "active"
     }
   ]
 }
