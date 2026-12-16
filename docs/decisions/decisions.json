@@ -2457,6 +2457,70 @@
       "basis": "sat-transformers-2의 STOP-0 및 STOP-3 단계에서 원본 3개 저장소, 형제 저장소(../stanza), 및 현행 워크스페이스 코드베이스를 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기와 리스너 탐색 정합 세칙을 원장에 영구 보존하여, F-1 원본 호환성과 본체 순수 MIT 격리 및 조용한 실패 차단 기준을 명확히 유지하기 위함이다.",
       "source": "sat-transformers-2 (2026-12-16)",
       "status": "active"
+    },
+    {
+      "id": "DQ-308",
+      "title": "spacy_transformers::hf_pipelines::heads의 LabelConfig, SequenceClassificationModel, 및 TokenClassificationModel 계약",
+      "statement": "spacy_transformers::hf_pipelines::heads에 신규 외부 크레이트 0건과 #![deny(unsafe_code)] 순수 안전 Rust 규율 아래 기존 5종 EncoderBackbone(DQ-295~DQ-297)과 TrfEvalParams 무락 추론 경계를 재사용하는 LabelConfig(config.json의 id2label BTreeMap·label2id·num_labels·problem_type 결정론적 파싱; 빈 id2label·비연속 인덱스·num_labels == 0 시 SpacyError::Config 거부), SequenceClassificationModel(BERT·ALBERT 계열 pooler_output 또는 CLS -> classifier 선형 투영, RoBERTa·XLM-R·CamemBERT 계열 CLS -> classifier.dense tanh -> classifier.out_proj; SingleLabel 소프트맥스·MultiLabel 시그모이드·Regression 3종), 및 TokenClassificationModel(last_hidden_state -> classifier 선형 투영 -> 소프트맥스)을 구현한다. 로컬 디렉터리(config.json, 단일·샤딩 model.safetensors)와 #[cfg(feature = \"hub\")] 원격 캐시 위임을 지원하되 PyTorch pickle .bin 파일은 SpacyError::Serialization으로 거부하고, 헤드 가중치 누락·형상 불일치·NaN/Inf는 즉시 차단하며, 오프라인 CI 검증용 결정론적 합성 생성자 from_config_random(encoder_cfg, label_cfg, seed)을 제공한다.",
+      "basis": "sat-transformers-2에서 구축한 5종 인코더 백본과 safetensors 로더를 재사용하여 Hugging Face 사전학습 분류 헤드를 외부 의존성 증가와 pickle 실행 위험 없이 안전하게 추론하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-309",
+      "title": "spacy_transformers::hf_pipelines::text_classification의 HFTextClassificationPipe(\"hf_text_pipe\") 계약",
+      "statement": "spacy_transformers::hf_pipelines::text_classification에 원본 spacy-huggingface-pipelines 대응 텍스트 분류 파이프 HFTextClassificationPipe(팩토리 \"hf_text_pipe\", Pipe: Send + Sync, is_trainable() == false, is_serializable() == true, retokenizes = false)를 구현한다. model, revision, stride, max_length, truncation(TruncationPolicy), annotate(TextCatAnnotate::{Cats, Extension(String)}), score_mode(SingleLabel/MultiLabel/Auto), 및 결정론적 labels()를 보유하며, &self 무락 Send + Sync 공유 추론으로 예측된 (label, f64 score) 쌍을 doc.cats_mut()(또는 지정 확장)에 기록하고 비유한(NaN/Inf) 로짓은 즉시 SpacyError::Tensor로 거부한다.",
+      "basis": "사전학습 Hugging Face 텍스트 분류 모델을 별도 학습 루프 없이 spaCy 파이프라인에 곧바로 연결하는 원본 spacy-huggingface-pipelines 경험(F-1)을 무락 멀티스레드 안전성 아래 제공하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-310",
+      "title": "spacy_transformers::hf_pipelines::token_classification의 HFTokenClassificationPipe(\"hf_token_pipe\") 계약",
+      "statement": "spacy_transformers::hf_pipelines::token_classification에 원본 spacy-huggingface-pipelines 대응 토큰 분류 파이프 HFTokenClassificationPipe(팩토리 \"hf_token_pipe\", Pipe: Send + Sync, is_trainable() == false, is_serializable() == true, retokenizes = false)를 구현한다. 표준 집계 전략 5종(AggregationStrategy::{None, Simple, First, Average, Max}), SubwordTokenizer 오프셋과 crates/spacy-alignments 기반 BIO/IOB2/BILUO 스팬 복원, 그리고 어노테이션 대상(ents 기본: filter_spans 겹침 해소 및 DQ-46·DQ-57 Doc::set_ents 엄격 검증 / spans 모드: Doc::spans_mut() SpanGroup 및 attrs[\"scores\"] ExtValue::Array(Vec<ExtValue::Float>) 기록)과 alignment_mode(Strict/Contract/Expand)·overwrite_ents를 지원한다. 빈 문서는 안전 통과시키고 &self 무락 Send + Sync 공유 추론을 유지한다.",
+      "basis": "사전학습 Hugging Face 토큰 분류·개체명 모델을 원본 집계 전략 및 spaCy Doc 어노테이션 불변식(DQ-46, DQ-47, DQ-57)과 충돌 없이 매핑하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-311",
+      "title": "hf_text_pipe·hf_token_pipe의 6종 exclude 기반 직렬화 및 4종 팩토리·평가 전용 디스패치 등록 계약",
+      "statement": "HFTextClassificationPipe와 HFTokenClassificationPipe의 to_bytes, from_bytes, to_disk, from_disk는 DQ-41·DQ-72·DQ-80·DQ-301 규약을 따라 \"cfg\", \"vocab\", \"tokenizer\", \"encoder_config\", \"label_config\", \"model\"(결정론적 정렬 safetensors) 6종 항목의 exclude 기반 결정론적 직렬화를 수행하며 미제외 필수 항목 누락·손상 페이로드·형상 불일치를 명시적 SpacyError로 거부한다. register_transformers_factories 및 transformers_factory_registry에 \"hf_text_pipe\"·\"hf_token_pipe\" 2종을 추가 등록하고(총 4종), register_transformers_dispatch 및 transformers_dispatch_registry에 두 컴포넌트를 평가 전용 register_scorable(hf_text_pipe: Scorer::score_cats, hf_token_pipe: Scorer::score_spans/NER PRF)로 등록한다.",
+      "basis": "추론 전용 경량 분류 파이프의 무손실 직렬화 왕복과 본체 evaluate_with_options 평가 연동을 기존 명시적 레지스트리 규약(DQ-188, DQ-236, DQ-305) 안에 일관되게 통합하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-312",
+      "title": "sat-transformers-3 1층 상시 오프라인 통합 테스트 및 로컬 python3+numpy 골든 대조 계약",
+      "statement": "crates/spacy-transformers/tests/phase3_integration.rs에 1층 상시 오프라인 통합 테스트 스위트를 구축한다. 5종 백본 기반 SequenceClassificationModel·TokenClassificationModel의 합성 safetensors·config.json·샤딩 인덱스 왕복, .bin pickle 및 손상 설정·가중치 차단, 로컬 python3+numpy 수식 기준 골든 벡터(로짓·소프트맥스/시그모이드 확률·BIO 집계)와의 spacy_tensor::parity 대조, hf_text_pipe(SingleLabel/MultiLabel/Regression·doc.cats 및 확장 기록·빈 문서·6종 exclude 직렬화·Scorer::score_cats·멀티스레드 결정론) 및 hf_token_pipe(AggregationStrategy 5종·AlignmentMode 3종·ents 대 spans 모드·빈 문서·6종 exclude 직렬화·Scorer::score_spans/NER PRF·멀티스레드 결정론), 그리고 [\"hf_text_pipe\", \"hf_token_pipe\"] 및 [\"transformer\", \"tagger\", \"hf_text_pipe\", \"hf_token_pipe\"] 혼합 파이프라인의 config.cfg 조립·to_disk/load_from_disk·evaluate_with_options·DocBin(store_user_data = true) 왕복(테스트 전용 [dev-dependencies] spacy-displacy 시각화 연계 포함)을 상시 오프라인 CI에서 검증한다.",
+      "basis": "네트워크와 대용량 사전학습 모델 없이 재현 가능한 오프라인 CI(DQ-6) 안에서 경량 분류 파이프와 전 파이프라인 연동의 수치·직렬화·동시성 정합성을 상시 검증하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-313",
+      "title": "sat-transformers-3 2층 선택적 실모델 #[ignore] 교차 패리티 검증 하네스(tests/parity_pretrained.rs) 계약",
+      "statement": "crates/spacy-transformers/tests/parity_pretrained.rs에 상시 컴파일(cargo test --no-run 및 clippy --all-targets -- -D warnings)을 보장하는 2층 선택적 실모델 #[ignore] 교차 패리티 검증 하네스를 구축한다. 환경변수 SPACY_TRF_ENCODER_DIR(실제 인코더 체크포인트 기반 Transformer·CuratedTransformer 추론·정렬·직렬화), SPACY_TRF_TEXT_MODEL_DIR(SequenceClassification 기반 hf_text_pipe), SPACY_TRF_TOKEN_MODEL_DIR(TokenClassification 기반 hf_token_pipe), 및 SPACY_TRF_PYTHON_GOLDEN(Python transformers/spacy-transformers 참조 골든 JSON 대 Rust 출력 spacy_tensor::parity 수치·어노테이션 1:1 대조)을 지원하며, #[cfg(feature = \"hub\")] 아래 SPACY_TRF_HUB_REPO 기반 원격 Hub 스모크 #[ignore] 테스트를 분리 배치해 오프라인 CI에서 네트워크 접근이 발생하지 않도록 보장한다.",
+      "basis": "실제 Hugging Face 사전학습 safetensors 체크포인트가 확보된 환경에서 Python transformers·spacy-transformers 출력과의 수치 및 어노테이션 동등성(F-1)을 단일 명령으로 교차 검증할 수 있는 재현 가능한 하네스를 제공하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-314",
+      "title": "sat-transformers-3 본체 10종·기존 위성 4종 무변경, 6단계 CI·피처 3종, 및 check-isolation 격리 증명 계약",
+      "statement": "sat-transformers-3에서는 신규 외부 크레이트를 추가하지 않고(루트 Cargo.toml·Cargo.lock 무변경, crates/spacy-transformers/Cargo.toml은 테스트 전용 [dev-dependencies] spacy-displacy가 필요할 때만 최소 추가), 본체 10종 라이브러리 크레이트(spacy-training 포함), 루트 src/lib.rs, crates/spacy-cli, crates/xtask, 기존 위성 4종(spacy-udpipe, spacy-stanza, spacy-layout, spacy-experimental), 및 .agents/rules/*는 무변경을 유지한다. cargo xtask ci 6단계(check-isolation 루트 spacy 본체 10종·외부 81종 불변 및 신규 트랜스포머 외부 크레이트 0건 증명 포함)와 선택적 피처 3종(--features cuda, --features apple-accelerate, --features hub --offline)의 경고·오류 0건 통과를 필수 관문으로 삼는다.",
+      "basis": "sat-transformers 아크 완결 시점에도 루트 spacy 순수 MIT 의존성 트리 격리(DQ-236, DQ-237, DQ-286)와 워크스페이스 가속 피처 비상충 규율이 훼손되지 않음을 기계적으로 증명하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-315",
+      "title": "crates/spacy-transformers/README.md 완결 갱신 및 docs/architecture.md 17개 멤버 일괄 갱신 계약",
+      "statement": "crates/spacy-transformers/README.md를 전체 4종 팩토리(transformer, curated_transformer, hf_text_pipe, hf_token_pipe), 5종 인코더 백본, 양대 아키텍처군, 3종 명시적 등록, hf_text_pipe·hf_token_pipe 추론 예제, Transformer·CuratedTransformer 미세조정 예제, 2층 실모델 #[ignore] 교차 패리티 실행 안내(SPACY_TRF_*), 피처 경계(default, hub, candle-*), 및 원본 5개 저장소·외부 크레이트 5종 라이선스 고지로 완결 갱신한다. 아울러 sat-transformers-1과 sat-transformers-2에서 보류해 둔 docs/architecture.md를 17개 워크스페이스 멤버 기준으로 일괄 갱신하여, 17개 멤버 단방향 계층도 및 루트 spacy 본체 10종·외부 81종 격리 불변, crates/spacy-training의 3종 최소 가산 훅(DQ-304, DQ-307), crates/spacy-transformers 전체 아키텍처(candle-core/nn 0.11 단일 백엔드·학습 확장·비상충 피처·SubwordTokenizer·정렬/풀링/Doc._.trf_data·5종 인코더·Transformer/CuratedTransformer/TrfListenerChannel 미세조정·hf_text_pipe/hf_token_pipe·3종 명시적 등록·2층 검증), 및 후속 최종 위성 아크(sat-llm) 진입 경계를 통합 반영한다.",
+      "basis": "sat-transformers 아크 3개 페이즈의 모든 아키텍처 변경과 17개 워크스페이스 멤버 구성을 상주 설계 문서에 단일 기준으로 정합화하여 후속 sat-llm 아크의 정확한 기준선을 확립하기 위함이다.",
+      "source": "sat-transformers-3 (2026-12-16)",
+      "status": "active"
     }
   ]
 }

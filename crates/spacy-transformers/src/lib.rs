@@ -1,5 +1,5 @@
 //! Independent MIT transformer satellite crate for the Rust `spacy` workspace
-//! (`DQ-283`–`DQ-306`).
+//! (`DQ-283`–`DQ-315`).
 //!
 //! Provides:
 //! - [`backend`]: `candle` tensor conversions, separated inference/training parameter views
@@ -24,7 +24,10 @@
 //! - [`pipeline`] & [`architectures`]: [`Transformer`] (`"transformer"`), [`CuratedTransformer`]
 //!   (`"curated_transformer"`), two-stage [`TrfListenerChannel`], [`connect_transformer_listeners`],
 //!   and `spacy-transformers` / `spacy-curated-transformers` Thinc `Model` architecture families.
-//! - [`registry`]: explicit global-singleton-free registration across `FactoryRegistry`,
+//! - [`hf_pipelines`]: pretrained inference-only Hugging Face classification heads
+//!   ([`SequenceClassificationModel`], [`TokenClassificationModel`]) and pipeline components
+//!   ([`HFTextClassificationPipe`] `"hf_text_pipe"`, [`HFTokenClassificationPipe`] `"hf_token_pipe"`).
+//! - [`registry`]: explicit global-singleton-free registration across `FactoryRegistry` (4 factories),
 //!   `RegistryHub`, and `TrainingDispatchRegistry`, plus convenience entry points (`blank`,
 //!   `from_config`, `load_from_disk`).
 
@@ -35,6 +38,12 @@
 // DD:DQ-284 — Adopt candle as the single tensor/autograd backend with pure-Rust training extensions and strict DQ-3 external type isolation.
 // DD:DQ-293 — Support reproducible 2-axis offline verification and clean 6-step CI integration.
 // DD:DQ-306 — Expose sat-transformers-2 encoders, pipeline components, architectures, registries, and convenience entry points for 3-axis offline verification.
+// DD:DQ-308 — Expose LabelConfig, ProblemType, SequenceClassificationModel, and TokenClassificationModel under hf_pipelines::heads.
+// DD:DQ-309 — Expose HFTextClassificationPipe ("hf_text_pipe") under hf_pipelines::text_classification.
+// DD:DQ-310 — Expose HFTokenClassificationPipe ("hf_token_pipe") under hf_pipelines::token_classification.
+// DD:DQ-311 — Expose 4-factory registration and scorable dispatch for hf_text_pipe and hf_token_pipe.
+// DD:DQ-314 — Maintain pure-MIT core isolation and #![deny(unsafe_code)] across sat-transformers-3.
+// DD:DQ-315 — Document all 4 factories, 5 encoders, 3 registries, and 2-tier parity commands in README and architecture docs.
 
 pub mod align;
 pub mod architectures;
@@ -44,6 +53,7 @@ pub(crate) mod diag;
 pub mod encoders;
 pub(crate) mod error;
 pub mod extensions;
+pub mod hf_pipelines;
 pub mod pipeline;
 pub mod pooling;
 pub mod registry;
@@ -81,6 +91,13 @@ pub use encoders::{
 pub use extensions::{
     DEFAULT_TRF_DATA_ATTR, TrfDocExt, ensure_trf_extensions, ensure_trf_extensions_named,
     register_trf_extensions,
+};
+pub use hf_pipelines::{
+    AggregationStrategy, DEFAULT_HF_REVISION, DEFAULT_TOKEN_STRIDE, HFTextClassificationPipe,
+    HFTokenClassificationPipe, LabelConfig, PredictedTokenSpan, ProblemType, ScoreMode,
+    SequenceClassificationModel, SubwordPrediction, TextCatAnnotate, TokenCatAnnotate,
+    TokenClassificationModel, aggregate_subword_predictions, hf_text_pipe_factory_meta,
+    hf_token_pipe_factory_meta, parse_alignment_mode,
 };
 pub use pipeline::{
     AnnotationSetter, AnnotationSetterFn, CollectedListenerGrads, CuratedTransformer,

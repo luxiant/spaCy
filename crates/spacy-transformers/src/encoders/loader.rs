@@ -60,39 +60,7 @@ impl EncoderLoader {
         let config_str = fs::read_to_string(&config_path)?;
         let config = EncoderConfig::from_hf_json(&config_str)?;
 
-        let single_st = dir.join("model.safetensors");
-        let index_st = dir.join("model.safetensors.index.json");
-
-        let raw_tensors = if single_st.is_file() {
-            let bytes = fs::read(&single_st)?;
-            read_safetensors_raw(&bytes, device)?
-        } else if index_st.is_file() {
-            load_sharded_safetensors(dir, &index_st, device)?
-        } else {
-            // Check for disallowed pickle checkpoints explicitly.
-            for bin_name in [
-                "pytorch_model.bin",
-                "model.bin",
-                "pytorch_model.bin.index.json",
-            ] {
-                if dir.join(bin_name).is_file() {
-                    return Err(SpacyError::Serialization {
-                        format: "safetensors",
-                        message: format!(
-                            "refusing to load unsafe PyTorch pickle file '{bin_name}' in '{}'; convert weights to safetensors format",
-                            dir.display()
-                        ),
-                    });
-                }
-            }
-            return Err(SpacyError::Serialization {
-                format: "safetensors",
-                message: format!(
-                    "no 'model.safetensors' or 'model.safetensors.index.json' found in '{}'",
-                    dir.display()
-                ),
-            });
-        };
+        let raw_tensors = load_dir_safetensors_raw(dir, device)?;
 
         Self::from_config_and_tensors(config, raw_tensors, device)
     }
@@ -216,7 +184,7 @@ impl EncoderLoader {
         Self::from_config_and_tensors(config, raw_tensors, device)
     }
 
-    fn from_config_and_tensors(
+    pub(crate) fn from_config_and_tensors(
         config: EncoderConfig,
         raw_tensors: BTreeMap<String, TrfTensor>,
         device: TrfDevice,
@@ -341,7 +309,49 @@ pub(crate) fn reject_pickle_extension(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_safetensors_raw(bytes: &[u8], device: TrfDevice) -> Result<BTreeMap<String, TrfTensor>> {
+pub(crate) fn load_dir_safetensors_raw(
+    dir: &Path,
+    device: TrfDevice,
+) -> Result<BTreeMap<String, TrfTensor>> {
+    let single_st = dir.join("model.safetensors");
+    let index_st = dir.join("model.safetensors.index.json");
+
+    if single_st.is_file() {
+        let bytes = fs::read(&single_st)?;
+        read_safetensors_raw(&bytes, device)
+    } else if index_st.is_file() {
+        load_sharded_safetensors(dir, &index_st, device)
+    } else {
+        // Check for disallowed pickle checkpoints explicitly.
+        for bin_name in [
+            "pytorch_model.bin",
+            "model.bin",
+            "pytorch_model.bin.index.json",
+        ] {
+            if dir.join(bin_name).is_file() {
+                return Err(SpacyError::Serialization {
+                    format: "safetensors",
+                    message: format!(
+                        "refusing to load unsafe PyTorch pickle file '{bin_name}' in '{}'; convert weights to safetensors format",
+                        dir.display()
+                    ),
+                });
+            }
+        }
+        Err(SpacyError::Serialization {
+            format: "safetensors",
+            message: format!(
+                "no 'model.safetensors' or 'model.safetensors.index.json' found in '{}'",
+                dir.display()
+            ),
+        })
+    }
+}
+
+pub(crate) fn read_safetensors_raw(
+    bytes: &[u8],
+    device: TrfDevice,
+) -> Result<BTreeMap<String, TrfTensor>> {
     if bytes.is_empty() {
         return Err(SpacyError::Serialization {
             format: "safetensors",
@@ -379,7 +389,7 @@ struct SafeTensorsIndexWire {
     weight_map: BTreeMap<String, String>,
 }
 
-fn parse_safetensors_index_shards(index_path: &Path) -> Result<Vec<String>> {
+pub(crate) fn parse_safetensors_index_shards(index_path: &Path) -> Result<Vec<String>> {
     let raw = fs::read_to_string(index_path)?;
     let parsed: SafeTensorsIndexWire = json_loads(&raw)?;
     let mut shards = BTreeSet::new();
@@ -409,7 +419,7 @@ fn parse_safetensors_index_shards(index_path: &Path) -> Result<Vec<String>> {
     Ok(shards.into_iter().collect())
 }
 
-fn load_sharded_safetensors(
+pub(crate) fn load_sharded_safetensors(
     dir: &Path,
     index_path: &Path,
     device: TrfDevice,
@@ -436,7 +446,7 @@ fn load_sharded_safetensors(
     Ok(combined)
 }
 
-fn init_param_tensor(
+pub(crate) fn init_param_tensor(
     name: &str,
     shape: &[usize],
     rng: &mut Rng,

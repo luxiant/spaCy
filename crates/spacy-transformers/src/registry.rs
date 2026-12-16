@@ -28,6 +28,11 @@ use crate::backend::TrfDevice;
 use crate::encoders::{
     EncoderActivation, EncoderArchitecture, EncoderBackbone, EncoderConfig, EncoderLoader,
 };
+use crate::hf_pipelines::{
+    AggregationStrategy, DEFAULT_HF_REVISION, DEFAULT_TOKEN_STRIDE, HFTextClassificationPipe,
+    HFTokenClassificationPipe, ScoreMode, TextCatAnnotate, TokenCatAnnotate,
+    hf_text_pipe_factory_meta, hf_token_pipe_factory_meta, parse_alignment_mode,
+};
 use crate::pipeline::{
     AnnotationSetter, CuratedTransformer, DEFAULT_CURATED_BATCH_SIZE, DEFAULT_CURATED_STRIDE,
     DEFAULT_CURATED_WINDOW, DEFAULT_MAX_BATCH_ITEMS, NULL_ANNOTATION_SETTER_FACTORY, Transformer,
@@ -38,11 +43,12 @@ use crate::pooling::{
     DEFAULT_SCALAR_WEIGHT_DROPOUT, PoolingKind, build_pooling_model, build_scalar_weight_model,
 };
 use crate::span_getters::SpanGetter;
-use crate::tokenization::{SentencePieceAdapter, SubwordTokenizer};
+use crate::tokenization::{SentencePieceAdapter, SubwordTokenizer, TruncationPolicy};
 
 // DD:DQ-289 — Register built-in SpanGetter factories explicitly without global singletons.
 // DD:DQ-292 — Register @misc/@span_getters span getters and @layers pooling + ScalarWeight factories in RegistryHub.
 // DD:DQ-305 — Provide explicit 3-registry builders (FactoryRegistry, RegistryHub, TrainingDispatchRegistry) and convenience entry points (blank, from_config, load_from_disk) with automatic listener wiring.
+// DD:DQ-311 — Register hf_text_pipe and hf_token_pipe in FactoryRegistry (4 total) and as scorable-only components in TrainingDispatchRegistry.
 
 /// Registry name for [`SpanGetter::DocSpans`].
 pub const DOC_SPANS_FACTORY: &str = "spacy-transformers.doc_spans.v1";
@@ -689,9 +695,11 @@ fn resolve_loader_spec_from_value(
 // 1. FactoryRegistry registration
 // ---------------------------------------------------------------------------
 
-/// Register `"transformer"` and `"curated_transformer"` pipeline factories into `registry` (`DQ-305`).
+/// Register `"transformer"`, `"curated_transformer"`, `"hf_text_pipe"`, and `"hf_token_pipe"`
+/// pipeline factories into `registry` (`DQ-305`, `DQ-311`).
 ///
 /// Duplicate registrations fail immediately with [`SpacyError::Registry`].
+#[allow(clippy::too_many_lines)]
 pub fn register_transformers_factories(registry: &mut FactoryRegistry) -> Result<()> {
     registry.register_factory(
         "transformer",
@@ -853,11 +861,301 @@ pub fn register_transformers_factories(registry: &mut FactoryRegistry) -> Result
         },
     )?;
 
+    registry.register_factory(
+        "hf_text_pipe",
+        hf_text_pipe_factory_meta(),
+        |ctx: &FactoryContext<'_>| {
+            let model_str = match ctx.pipe_cfg().get("model") {
+                Some(ConfigValue::String(s)) if !s.trim().is_empty() => s.clone(),
+                None | Some(ConfigValue::Null) | Some(ConfigValue::String(_)) => {
+                    return Err(SpacyError::Config(String::from(
+                        "No model provided for hf_text_pipe. Specify a local model directory (or Hub repo with feature 'hub') in config['model']",
+                    )));
+                }
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-empty string for hf_text_pipe 'model', got {other:?}"
+                    )));
+                }
+            };
+            let revision = match ctx.pipe_cfg().get("revision") {
+                None | Some(ConfigValue::Null) => String::from(DEFAULT_HF_REVISION),
+                Some(ConfigValue::String(s)) if !s.trim().is_empty() => s.clone(),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-empty string for hf_text_pipe 'revision', got {other:?}"
+                    )));
+                }
+            };
+            let stride = match ctx.pipe_cfg().get("stride") {
+                None | Some(ConfigValue::Null) => None,
+                Some(ConfigValue::Int(v)) if *v >= 0 => Some(*v as usize),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-negative integer or null for hf_text_pipe 'stride', got {other:?}"
+                    )));
+                }
+            };
+            let max_length = match ctx.pipe_cfg().get("max_length") {
+                None | Some(ConfigValue::Null) => None,
+                Some(ConfigValue::Int(v)) if *v > 0 => Some(*v as usize),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected positive integer or null for hf_text_pipe 'max_length', got {other:?}"
+                    )));
+                }
+            };
+            let truncation = match ctx.pipe_cfg().get("truncation") {
+                None | Some(ConfigValue::Null) => TruncationPolicy::TruncateRight,
+                Some(ConfigValue::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+                    "truncate_right" | "true" => TruncationPolicy::TruncateRight,
+                    "error" | "false" => TruncationPolicy::Error,
+                    other => {
+                        return Err(SpacyError::Config(format!(
+                            "unsupported hf_text_pipe truncation '{other}' (expected truncate_right or error)"
+                        )));
+                    }
+                },
+                Some(ConfigValue::Bool(b)) => {
+                    if *b {
+                        TruncationPolicy::TruncateRight
+                    } else {
+                        TruncationPolicy::Error
+                    }
+                }
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string or bool for hf_text_pipe 'truncation', got {other:?}"
+                    )));
+                }
+            };
+            let annotate = match ctx.pipe_cfg().get("annotate") {
+                None | Some(ConfigValue::Null) => TextCatAnnotate::Cats,
+                Some(ConfigValue::String(s)) => TextCatAnnotate::from_config_str(s)?,
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string for hf_text_pipe 'annotate', got {other:?}"
+                    )));
+                }
+            };
+            let score_mode = match ctx.pipe_cfg().get("score_mode") {
+                None | Some(ConfigValue::Null) => ScoreMode::Auto,
+                Some(ConfigValue::String(s)) => ScoreMode::from_config_str(s)?,
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string for hf_text_pipe 'score_mode', got {other:?}"
+                    )));
+                }
+            };
+
+            let pipe = load_hf_text_pipe_from_source(
+                Arc::clone(ctx.vocab()),
+                &model_str,
+                &revision,
+                ctx.name(),
+                TrfDevice::Cpu,
+            )?
+            .with_revision(revision)
+            .with_max_length(max_length)?
+            .with_stride(stride)?
+            .with_truncation(truncation)
+            .with_annotate(annotate)?
+            .with_score_mode(score_mode)
+            .with_cfg(ctx.pipe_cfg().clone());
+
+            Ok(Box::new(pipe))
+        },
+    )?;
+
+    registry.register_factory(
+        "hf_token_pipe",
+        hf_token_pipe_factory_meta(),
+        |ctx: &FactoryContext<'_>| {
+            let model_str = match ctx.pipe_cfg().get("model") {
+                Some(ConfigValue::String(s)) if !s.trim().is_empty() => s.clone(),
+                None | Some(ConfigValue::Null) | Some(ConfigValue::String(_)) => {
+                    return Err(SpacyError::Config(String::from(
+                        "No model provided for hf_token_pipe. Specify a local model directory (or Hub repo with feature 'hub') in config['model']",
+                    )));
+                }
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-empty string for hf_token_pipe 'model', got {other:?}"
+                    )));
+                }
+            };
+            let revision = match ctx.pipe_cfg().get("revision") {
+                None | Some(ConfigValue::Null) => String::from(DEFAULT_HF_REVISION),
+                Some(ConfigValue::String(s)) if !s.trim().is_empty() => s.clone(),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-empty string for hf_token_pipe 'revision', got {other:?}"
+                    )));
+                }
+            };
+            let stride = match ctx.pipe_cfg().get("stride") {
+                None => Some(DEFAULT_TOKEN_STRIDE),
+                Some(ConfigValue::Null) => None,
+                Some(ConfigValue::Int(v)) if *v >= 0 => Some(*v as usize),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected non-negative integer or null for hf_token_pipe 'stride', got {other:?}"
+                    )));
+                }
+            };
+            let aggregation_strategy = match ctx.pipe_cfg().get("aggregation_strategy") {
+                None | Some(ConfigValue::Null) => AggregationStrategy::Average,
+                Some(ConfigValue::String(s)) => s.parse::<AggregationStrategy>()?,
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string for hf_token_pipe 'aggregation_strategy', got {other:?}"
+                    )));
+                }
+            };
+            let annotate_str = match ctx.pipe_cfg().get("annotate") {
+                None | Some(ConfigValue::Null) => "ents",
+                Some(ConfigValue::String(s)) => s.as_str(),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string for hf_token_pipe 'annotate', got {other:?}"
+                    )));
+                }
+            };
+            let spans_key = match ctx.pipe_cfg().get("annotate_spans_key") {
+                None | Some(ConfigValue::Null) => None,
+                Some(ConfigValue::String(s)) => Some(s.as_str()),
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string or null for hf_token_pipe 'annotate_spans_key', got {other:?}"
+                    )));
+                }
+            };
+            let annotate = TokenCatAnnotate::from_config(annotate_str, spans_key)?;
+            let alignment_mode = match ctx.pipe_cfg().get("alignment_mode") {
+                None | Some(ConfigValue::Null) => spacy_core::tokens::doc::AlignmentMode::Strict,
+                Some(ConfigValue::String(s)) => parse_alignment_mode(s)?,
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected string for hf_token_pipe 'alignment_mode', got {other:?}"
+                    )));
+                }
+            };
+            let overwrite_ents = match ctx.pipe_cfg().get("overwrite_ents") {
+                None | Some(ConfigValue::Null) => true,
+                Some(ConfigValue::Bool(b)) => *b,
+                Some(other) => {
+                    return Err(SpacyError::Config(format!(
+                        "expected bool for hf_token_pipe 'overwrite_ents', got {other:?}"
+                    )));
+                }
+            };
+
+            let pipe = load_hf_token_pipe_from_source(
+                Arc::clone(ctx.vocab()),
+                &model_str,
+                &revision,
+                ctx.name(),
+                TrfDevice::Cpu,
+            )?;
+            let eff_stride = match stride {
+                Some(s) if s < pipe.model().encoder_config().model_max_length => Some(s),
+                Some(s) if ctx.pipe_cfg().contains_key("stride") => {
+                    return Err(SpacyError::Config(format!(
+                        "hf_token_pipe stride ({s}) must be strictly smaller than model_max_length ({})",
+                        pipe.model().encoder_config().model_max_length
+                    )));
+                }
+                _ => None,
+            };
+            let pipe = pipe
+                .with_revision(revision)
+                .with_stride(eff_stride)?
+                .with_aggregation_strategy(aggregation_strategy)
+                .with_annotate(annotate)?
+                .with_alignment_mode(alignment_mode)
+                .with_overwrite_ents(overwrite_ents)
+                .with_cfg(ctx.pipe_cfg().clone());
+
+            Ok(Box::new(pipe))
+        },
+    )?;
+
     Ok(())
 }
 
-/// Build a [`FactoryRegistry`] combining all 21 built-in spaCy factories with `"transformer"`
-/// and `"curated_transformer"` (`DQ-305`).
+fn is_explicit_local_path(spec: &str) -> bool {
+    spec.starts_with('/')
+        || spec.starts_with("./")
+        || spec.starts_with("../")
+        || Path::new(spec).is_absolute()
+}
+
+fn load_hf_text_pipe_from_source(
+    vocab: Arc<spacy_core::vocab::Vocab>,
+    model_str: &str,
+    #[cfg_attr(not(feature = "hub"), allow(unused_variables))] revision: &str,
+    name: &str,
+    device: TrfDevice,
+) -> Result<HFTextClassificationPipe> {
+    let candidate = Path::new(model_str);
+    if candidate.is_dir() {
+        return HFTextClassificationPipe::from_local_dir(vocab, candidate, name, device);
+    }
+    if is_explicit_local_path(model_str) {
+        return Err(SpacyError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("local hf_text_pipe model directory '{model_str}' does not exist"),
+        )));
+    }
+    #[cfg(feature = "hub")]
+    {
+        HFTextClassificationPipe::from_hf_hub(vocab, model_str, Some(revision), name, device)
+    }
+    #[cfg(not(feature = "hub"))]
+    {
+        Err(SpacyError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "local hf_text_pipe model directory '{model_str}' not found (enable the 'hub' feature for remote Hugging Face Hub downloads)"
+            ),
+        )))
+    }
+}
+
+fn load_hf_token_pipe_from_source(
+    vocab: Arc<spacy_core::vocab::Vocab>,
+    model_str: &str,
+    #[cfg_attr(not(feature = "hub"), allow(unused_variables))] revision: &str,
+    name: &str,
+    device: TrfDevice,
+) -> Result<HFTokenClassificationPipe> {
+    let candidate = Path::new(model_str);
+    if candidate.is_dir() {
+        return HFTokenClassificationPipe::from_local_dir(vocab, candidate, name, device);
+    }
+    if is_explicit_local_path(model_str) {
+        return Err(SpacyError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("local hf_token_pipe model directory '{model_str}' does not exist"),
+        )));
+    }
+    #[cfg(feature = "hub")]
+    {
+        HFTokenClassificationPipe::from_hf_hub(vocab, model_str, Some(revision), name, device)
+    }
+    #[cfg(not(feature = "hub"))]
+    {
+        Err(SpacyError::Io(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!(
+                "local hf_token_pipe model directory '{model_str}' not found (enable the 'hub' feature for remote Hugging Face Hub downloads)"
+            ),
+        )))
+    }
+}
+
+/// Build a [`FactoryRegistry`] combining all 21 built-in spaCy factories with `"transformer"`,
+/// `"curated_transformer"`, `"hf_text_pipe"`, and `"hf_token_pipe"` (`DQ-305`, `DQ-311`).
 pub fn transformers_factory_registry() -> Result<FactoryRegistry> {
     let mut reg = spacy_ml::builtin_factory_registry()?;
     register_transformers_factories(&mut reg)?;
@@ -1268,11 +1566,14 @@ pub fn transformers_registry_hub() -> Result<RegistryHub> {
 // ---------------------------------------------------------------------------
 
 /// Register [`Transformer`] and [`CuratedTransformer`] training, scoring, two-stage upstream
-/// batch hooks, automatic listener wiring, and `[initialize.components.<name>]` loader hooks
-/// into `registry` (`DQ-304`, `DQ-305`, STOP-0 decision 1-A).
+/// batch hooks, automatic listener wiring, `[initialize.components.<name>]` loader hooks,
+/// and evaluation-only scoring for [`HFTextClassificationPipe`] and [`HFTokenClassificationPipe`]
+/// into `registry` (`DQ-304`, `DQ-305`, `DQ-311`, STOP-0 decision 1-A).
 pub fn register_transformers_dispatch(registry: &mut TrainingDispatchRegistry) {
     registry.register_trainable::<Transformer>();
     registry.register_trainable::<CuratedTransformer>();
+    registry.register_scorable::<HFTextClassificationPipe>();
+    registry.register_scorable::<HFTokenClassificationPipe>();
 
     registry.register_upstream_batch::<Transformer, _, _, _, _>(
         |pipe, examples, drop, seed| pipe.begin_batch(examples, drop, seed),
@@ -1638,5 +1939,143 @@ mod tests {
             hub.resolve("layers", SCALAR_WEIGHT_FACTORY, ResolvedSection::new()),
             Err(SpacyError::Config(_))
         ));
+
+        // All 4 pipeline factories registered
+        for f in [
+            "transformer",
+            "curated_transformer",
+            "hf_text_pipe",
+            "hf_token_pipe",
+        ] {
+            assert!(factories.has_factory(f), "missing factory '{f}'");
+        }
+    }
+
+    #[test]
+    fn hf_pipe_factories_enforce_strict_model_resolution_and_local_dir_loading() {
+        use crate::hf_pipelines::{
+            LabelConfig, ProblemType, SequenceClassificationModel, TokenClassificationModel,
+        };
+        use crate::pipeline::transformer::default_offline_wordpiece_tokenizer;
+        use spacy_training::example::Example;
+        use spacy_training::traits::{EvaluateOptions, LanguageTrainingExt};
+
+        // Empty model rejected with SpacyError::Config (no silent random fallback)
+        let empty_text_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["hf_text_pipe"]
+
+[components]
+
+[components.hf_text_pipe]
+factory = "hf_text_pipe"
+model = ""
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            from_config(&empty_text_cfg),
+            Err(SpacyError::Config(_))
+        ));
+
+        // Missing local directory rejected with SpacyError::Io
+        let missing_tok_cfg = Config::from_str(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["hf_token_pipe"]
+
+[components]
+
+[components.hf_token_pipe]
+factory = "hf_token_pipe"
+model = "/nonexistent/spacy_trf_hf_token_dir"
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            from_config(&missing_tok_cfg),
+            Err(SpacyError::Io(_))
+        ));
+
+        // Save synthetic local directories and assemble via from_config
+        let tmp_root =
+            std::env::temp_dir().join(format!("spacy_trf_reg_hf_pipes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        let text_dir = tmp_root.join("seq_model");
+        let tok_dir = tmp_root.join("tok_model");
+
+        let tokenizer = default_offline_wordpiece_tokenizer().unwrap();
+        let mut enc_cfg = EncoderConfig::bert(64, 8, 2, 2, 16);
+        enc_cfg.max_position_embeddings = 32;
+        enc_cfg.model_max_length = 24;
+        enc_cfg.has_pooler = true;
+
+        let seq_model = SequenceClassificationModel::from_config_random(
+            enc_cfg.clone(),
+            LabelConfig::from_labels(&["NEG", "POS"], ProblemType::SingleLabel).unwrap(),
+            11,
+            TrfDevice::Cpu,
+        )
+        .unwrap();
+        seq_model.save_local_dir(&text_dir).unwrap();
+        tokenizer.to_disk(text_dir.join("tokenizer.json")).unwrap();
+
+        let tok_model = TokenClassificationModel::from_config_random(
+            enc_cfg,
+            LabelConfig::from_labels(&["B-PER", "I-PER"], ProblemType::SingleLabel).unwrap(),
+            13,
+            TrfDevice::Cpu,
+        )
+        .unwrap();
+        tok_model.save_local_dir(&tok_dir).unwrap();
+        tokenizer.to_disk(tok_dir.join("tokenizer.json")).unwrap();
+
+        let cfg_str = format!(
+            r#"
+[nlp]
+lang = "xx"
+pipeline = ["hf_text_pipe", "hf_token_pipe"]
+
+[components]
+
+[components.hf_text_pipe]
+factory = "hf_text_pipe"
+model = "{}"
+
+[components.hf_token_pipe]
+factory = "hf_token_pipe"
+model = "{}"
+alignment_mode = "expand"
+"#,
+            text_dir.display(),
+            tok_dir.display(),
+        );
+        let cfg = Config::from_str(&cfg_str).unwrap();
+        let nlp = from_config(&cfg).unwrap();
+        let doc = nlp.call("hello world").unwrap();
+        assert_eq!(doc.cats().len(), 2);
+        assert!(!doc.ents().is_empty());
+
+        // Scorable dispatch works via evaluate_with_options
+        let mut ref_doc = nlp.make_doc("hello world").unwrap();
+        ref_doc.cats_mut().insert(String::from("POS"), 1.0);
+        ref_doc.cats_mut().insert(String::from("NEG"), 0.0);
+        let example = Example::new(doc, ref_doc).unwrap();
+        let dispatch = transformers_dispatch_registry();
+        let scores = nlp
+            .evaluate_with_options(
+                &[example],
+                &EvaluateOptions {
+                    dispatch: Some(&dispatch),
+                    ..EvaluateOptions::default()
+                },
+            )
+            .unwrap();
+        assert!(scores.contains_key("cats_macro_f"));
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 }

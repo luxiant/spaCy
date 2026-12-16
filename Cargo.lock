@@ -3951,6 +3951,7 @@ dependencies = [
  "serde",
  "spacy-alignments",
  "spacy-core",
+ "spacy-displacy",
  "spacy-infra",
  "spacy-language",
  "spacy-ml",
