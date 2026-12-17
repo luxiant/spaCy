@@ -98,12 +98,12 @@ keywords = ["nlp", "spacy", "tokenizer", "ner", "parsing"]
 categories = ["text-processing", "science", "algorithms"]
 include = ["/Cargo.toml", "/LICENSE", "/README.md", "/examples/**", "/src/**"]
 
+[package.metadata.docs.rs]
+features = []
+
 [lib]
 name = "spacy"
 path = "src/lib.rs"
-
-[package.metadata.docs.rs]
-features = []
 
 [lints]
 workspace = true

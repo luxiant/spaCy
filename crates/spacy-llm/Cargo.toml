@@ -13,12 +13,12 @@ keywords = ["nlp", "spacy", "llm", "prompt-templates", "minijinja"]
 categories = ["text-processing", "science", "network-programming"]
 include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
+[package.metadata.docs.rs]
+features = ["rest", "hf"]
+
 [lib]
 name = "spacy_llm"
 path = "src/lib.rs"
-
-[package.metadata.docs.rs]
-features = ["rest", "hf"]
 
 [lints]
 workspace = true

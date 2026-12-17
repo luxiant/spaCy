@@ -13,12 +13,12 @@ keywords = ["nlp", "spacy", "tensor", "ndarray", "linear-algebra"]
 categories = ["science", "algorithms", "data-structures"]
 include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
+[package.metadata.docs.rs]
+features = []
+
 [lib]
 name = "spacy_tensor"
 path = "src/lib.rs"
-
-[package.metadata.docs.rs]
-features = []
 
 [lints]
 workspace = true

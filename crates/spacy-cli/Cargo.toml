@@ -13,6 +13,9 @@ keywords = ["nlp", "spacy", "cli", "conllu", "training"]
 categories = ["command-line-utilities", "text-processing"]
 include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
+[package.metadata.docs.rs]
+features = []
+
 [lib]
 name = "spacy_cli"
 path = "src/lib.rs"
@@ -21,9 +24,6 @@ path = "src/lib.rs"
 name = "spacy-resf"
 path = "src/main.rs"
 doc = false
-
-[package.metadata.docs.rs]
-features = []
 
 [lints]
 workspace = true

@@ -13,12 +13,12 @@ keywords = ["nlp", "spacy", "docling", "layout", "pdf"]
 categories = ["text-processing", "parsing"]
 include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
+[package.metadata.docs.rs]
+features = []
+
 [lib]
 name = "spacy_layout"
 path = "src/lib.rs"
-
-[package.metadata.docs.rs]
-features = []
 
 [lints]
 workspace = true

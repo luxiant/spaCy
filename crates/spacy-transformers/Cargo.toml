@@ -13,12 +13,12 @@ keywords = ["nlp", "spacy", "transformers", "candle", "bert"]
 categories = ["text-processing", "science", "algorithms"]
 include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
+[package.metadata.docs.rs]
+features = ["hub"]
+
 [lib]
 name = "spacy_transformers"
 path = "src/lib.rs"
-
-[package.metadata.docs.rs]
-features = ["hub"]
 
 [lints]
 workspace = true
