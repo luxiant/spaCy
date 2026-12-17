@@ -11,7 +11,7 @@ description = "Structured LLM pipeline components (LLMWrapper, minijinja prompt 
 documentation = "https://docs.rs/spacy-resf-llm"
 keywords = ["nlp", "spacy", "llm", "prompt-templates", "minijinja"]
 categories = ["text-processing", "science", "network-programming"]
-include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [package.metadata.docs.rs]
 features = ["rest", "hf"]

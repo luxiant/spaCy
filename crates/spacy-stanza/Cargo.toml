@@ -11,7 +11,7 @@ description = "Stanford Stanza DocTokenizer adapter crate backed by stanza-resf 
 documentation = "https://docs.rs/spacy-resf-stanza"
 keywords = ["nlp", "spacy", "stanza", "conllu", "tokenizer"]
 categories = ["text-processing", "parsing"]
-include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_stanza"

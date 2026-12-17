@@ -11,7 +11,7 @@ description = "Transformer encoders, subword alignment, fine-tuning, and Hugging
 documentation = "https://docs.rs/spacy-resf-transformers"
 keywords = ["nlp", "spacy", "transformers", "candle", "bert"]
 categories = ["text-processing", "science", "algorithms"]
-include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [package.metadata.docs.rs]
 features = ["hub"]

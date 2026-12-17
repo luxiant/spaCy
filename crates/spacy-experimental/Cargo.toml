@@ -11,7 +11,7 @@ description = "Experimental NLP components (character tokenizers, SpanFinder, st
 documentation = "https://docs.rs/spacy-resf-experimental"
 keywords = ["nlp", "spacy", "coreference", "spancat", "biaffine"]
 categories = ["text-processing", "science", "algorithms"]
-include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [package.metadata.docs.rs]
 features = []

@@ -59,6 +59,7 @@
 // DD:DQ-311 — Expose 4-factory registration and scorable dispatch for hf_text_pipe and hf_token_pipe.
 // DD:DQ-314 — Maintain pure-MIT core isolation and #![deny(unsafe_code)] across sat-transformers-3.
 // DD:DQ-315 — Document all 4 factories, 5 encoders, 3 registries, and 2-tier parity commands in README and architecture docs.
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
 
 pub mod align;
 pub mod architectures;

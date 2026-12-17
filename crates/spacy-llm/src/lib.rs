@@ -68,6 +68,7 @@
 // DD:DQ-317 — Integrate independent MIT satellite crate crates/spacy-llm as the 18th workspace member with #![deny(unsafe_code)] and non-colliding feature boundaries.
 // DD:DQ-318 — Isolate minijinja behind opaque wrappers and reuse workspace ureq under the optional rest feature.
 // DD:DQ-329 — Expose sat-llm-1 public API surface supporting 2-axis offline and mock-HTTP verification.
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
 // DD:DQ-340 — Expose complete 11-task family, extension trait, and 5-namespace registry surface.
 
 pub mod cache;

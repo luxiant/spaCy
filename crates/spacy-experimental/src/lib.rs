@@ -55,6 +55,7 @@
 // DD:DQ-261 — Enforce #![deny(unsafe_code)], unidirectional core dependencies, and zero new external crates for crates/spacy-experimental.
 // DD:DQ-279 — Export the complete Phase 1 and Phase 2 experimental component, layer, registry, and scorer surface.
 // DD:DQ-345 — Keep Cargo.toml production dependencies strictly aligned with direct src/ usage (unused serde removed).
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
 
 pub mod biaffine;
 pub mod char_tokenizer;

@@ -11,7 +11,7 @@ description = "UDPipe DocTokenizer adapter crate backed by udpipe-resf for spacy
 documentation = "https://docs.rs/spacy-resf-udpipe"
 keywords = ["nlp", "spacy", "udpipe", "conllu", "tokenizer"]
 categories = ["text-processing", "parsing"]
-include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_udpipe"

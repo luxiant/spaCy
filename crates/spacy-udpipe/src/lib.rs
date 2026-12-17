@@ -47,6 +47,7 @@
 #![deny(unsafe_code)]
 
 // DD:DQ-240 — Isolate crates/spacy-udpipe with unidirectional core dependencies and default inference-only udpipe-resf features.
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
 // DD:DQ-241 — Wrap udpipe-resf behind opaque UDPipeTokenizer (DocTokenizer + Send + Sync), UDPipeOptions, and SpacyError.
 // DD:DQ-242 — Map UD sentences to spacy::Doc preserving SpaceAfter=No, MWT rules, sent_start-before-DEP ordering, and offline conllu_to_doc.
 // DD:DQ-243 — Provide load_from_path* helpers, explicit register_udpipe_registries, and strict local model_path validation.

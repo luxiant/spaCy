@@ -42,6 +42,7 @@
 #![deny(unsafe_code)]
 
 // DD:DQ-244 — Isolate crates/spacy-stanza with unidirectional core dependencies and default CPU-only stanza-resf features.
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
 // DD:DQ-245 — Wrap stanza-resf behind opaque StanzaTokenizer (DocTokenizer + Send + Sync), StanzaOptions, and offline non-neural path.
 // DD:DQ-246 — Map Stanza UD annotations and NER doc.ents in strict 4-stage order with MWT span alignment.
 // DD:DQ-247 — Provide load_pipeline* helpers, explicit register_stanza_registries, and isolated download_model wrapper.

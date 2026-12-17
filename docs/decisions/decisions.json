@@ -2953,6 +2953,14 @@
       "basis": "pkg-docs-2 STOP-0 단계에서 17개 배포 크레이트의 missing_docs·//!·/// 내부 표지 922행, .github/workflows/ 부재, 기존 위성 6종 README.md, 및 docs/architecture.md 14개 대절을 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, v1.0.0 공개 문서 경계 감사 0건 및 아키텍처 정합 기준을 명확히 유지하기 위함이다.",
       "source": "pkg-docs-2 (2026-12-17)",
       "status": "active"
+    },
+    {
+      "id": "DQ-370",
+      "title": "독립 배포 위성 6종 LICENSE 배치 및 본체 하위·CLI 크레이트 형제 선례 정렬 계약",
+      "statement": "확장 로드맵으로 편입된 독립 배포 위성 6종(crates/spacy-udpipe, crates/spacy-stanza, crates/spacy-layout, crates/spacy-experimental, crates/spacy-transformers, crates/spacy-llm) 디렉터리에 루트 LICENSE(MIT 전문)를 배치하고 각 Cargo.toml의 include 화이트리스트에 \"/LICENSE\"를 추가하여 각 위성 .crate 아카이브에 MIT 라이선스 원문이 포함되도록 보장한다. 그 외 본체 하위 9종(crates/spacy-{infra,tensor,alignments,core,language,rules,ml,training,displacy})과 crates/spacy-cli는 형제 저장소(../udpipe, ../stanza)의 하위 크레이트 LICENSE 파일 및 include 화이트리스트 선례를 실측 대조한 결과에 맞추어 동일하게 정렬한다.",
+      "basis": "독립 배포 위성 크레이트가 단독 소비될 때도 .crate 타르볼 내부에 MIT 라이선스 전문을 완비하도록 보장하고, 본체 하위 및 CLI 크레이트는 형제 프로젝트(udpipe-resf, stanza-resf)의 v1.0.0 패키징 관례와 일관성을 유지하기 위함이다.",
+      "source": "release-1 (2026-12-17)",
+      "status": "active"
     }
   ]
 }

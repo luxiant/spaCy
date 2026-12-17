@@ -39,6 +39,8 @@
 
 #![deny(unsafe_code)]
 
+// DD:DQ-370 — Bundle root MIT LICENSE in this independent satellite crate archive via include "/LICENSE".
+
 mod docling_adapter;
 mod error;
 pub mod extensions;
