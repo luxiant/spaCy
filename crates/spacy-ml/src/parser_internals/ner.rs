@@ -1,4 +1,4 @@
-//! BILUO push-down transition system for named entity recognition (`DQ-143`, `DQ-152`).
+//! BILUO push-down transition system for named entity recognition.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -43,7 +43,7 @@ pub const BILUO_ACTION_TYPES: &[u8] = &[BEGIN, IN, LAST, UNIT, OUT];
 /// Default number of context feature tokens for `BiluoPushDown` (`extra_state_tokens = false`).
 pub const BILUO_DEFAULT_FEATURES: usize = 3;
 
-/// BILUO push-down transition system for NER (`DQ-143`, `DQ-152`).
+/// BILUO push-down transition system for NER.
 #[derive(Debug, Clone)]
 pub struct BiluoPushDown {
     strings: Arc<StringStore>,
@@ -100,14 +100,14 @@ impl BiluoPushDown {
         &self.labels_by_action
     }
 
-    /// Borrow the backing [`StringStore`] (`DQ-190`).
+    /// Borrow the backing [`StringStore`].
     #[must_use]
     pub fn strings(&self) -> &Arc<StringStore> {
         // DD:DQ-190 — Expose BiluoPushDown strings and transition lookup for Layer 7 dynamic oracle.
         &self.strings
     }
 
-    /// Look up the transition class index matching `(action, label)`, if registered (`DQ-190`).
+    /// Look up the transition class index matching `(action, label)`, if registered.
     #[must_use]
     pub fn lookup_transition(&self, action: u8, label: HashId) -> Option<usize> {
         self.transitions

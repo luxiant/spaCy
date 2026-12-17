@@ -1,5 +1,5 @@
 //! Thinc [`Model`] and [`LayerOp`] architectures for both `spacy-transformers` and
-//! `spacy-curated-transformers` lines (`DQ-300`, `DQ-301`, `DQ-302`, STOP-0 decisions 2-B, 3-A, 5-A).
+//! `spacy-curated-transformers` lines.
 //!
 //! Downstream `spacy-ml` components (`Tagger`, `EntityRecognizer`, `DependencyParser`,
 //! `TextCategorizer`, `SpanCategorizer`, `Morphologizer`, `Senter`, `EditTreeLemmatizer`)
@@ -38,7 +38,7 @@ use crate::tokenization::{SubwordTokenizer, TruncationPolicy, truncate_oversize_
 // Configuration descriptors resolved by RegistryHub
 // ---------------------------------------------------------------------------
 
-/// Configuration descriptor for `spacy-transformers.TransformerModel.v1~v3` (`DQ-300`).
+/// Configuration descriptor for `spacy-transformers.TransformerModel.v1~v3`.
 #[derive(Debug, Clone)]
 pub struct TransformerModelSpec {
     /// Pretrained model name or local directory path.
@@ -59,7 +59,7 @@ pub struct TransformerModelSpec {
     pub seed: u64,
 }
 
-/// Configuration descriptor for `spacy-curated-transformers.WithStridedSpans.v1` (`DQ-300`).
+/// Configuration descriptor for `spacy-curated-transformers.WithStridedSpans.v1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WithStridedSpansSpec {
     /// Window size in tokens/pieces (default `128`).
@@ -92,7 +92,7 @@ impl WithStridedSpansSpec {
     }
 }
 
-/// Piece encoder variant resolved from `spacy-curated-transformers.*Encoder.v1` (`DQ-300`).
+/// Piece encoder variant resolved from `spacy-curated-transformers.*Encoder.v1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PieceEncoderKind {
     /// `spacy-curated-transformers.BertWordpieceEncoder.v1`
@@ -112,7 +112,7 @@ pub enum PieceEncoderKind {
     CamembertSentencepiece,
 }
 
-/// Descriptor for `spacy-curated-transformers.*Encoder.v1` (`DQ-300`, STOP-0 decision 3-A).
+/// Descriptor for `spacy-curated-transformers.*Encoder.v1`.
 #[derive(Debug, Clone)]
 pub struct PieceEncoderSpec {
     /// Piece encoder family.
@@ -123,7 +123,7 @@ pub struct PieceEncoderSpec {
     pub merges_path: Option<PathBuf>,
 }
 
-/// Descriptor for `spacy-curated-transformers.{Albert,Bert,Camembert,Roberta,Xlmr}Transformer.v1` (`DQ-300`).
+/// Descriptor for `spacy-curated-transformers.{Albert,Bert,Camembert,Roberta,Xlmr}Transformer.v1`.
 #[derive(Debug, Clone)]
 pub struct CuratedEncoderSpec {
     /// Encoder architecture family.
@@ -343,7 +343,7 @@ impl LayerOp for TrfLastLayerListenerOp {
     }
 }
 
-/// Construct a `spacy-transformers.TransformerListener.v1` [`Model`] (`DQ-300`, STOP-0 decision 5-A).
+/// Construct a `spacy-transformers.TransformerListener.v1` [`Model`].
 #[must_use]
 pub fn build_transformer_listener_v1(
     pooling: PoolingKind,
@@ -362,7 +362,7 @@ pub fn build_transformer_listener_v1(
 }
 
 /// Construct a `spacy-curated-transformers.LastTransformerLayerListener.v1` (also aliased as
-/// `LastHiddenListener.v1`) [`Model`] (`DQ-300`, STOP-0 decisions 2-B, 5-A).
+/// `LastHiddenListener.v1`) [`Model`].
 #[must_use]
 pub fn build_last_transformer_layer_listener_v1(
     width: Option<usize>,
@@ -725,7 +725,7 @@ impl LayerOp for ScalarWeightingListenerOp {
 }
 
 /// Construct a `spacy-curated-transformers.ScalarWeightingListener.v1` (also aliased as
-/// `ScalarWeightListener.v1`) [`Model`] (`DQ-300`, `DQ-302`, STOP-0 decisions 2-B, 5-A).
+/// `ScalarWeightListener.v1`) [`Model`].
 ///
 /// `num_layers` is the total number of transformer output layers (embedding + encoder hidden layers).
 pub fn build_scalar_weighting_listener_v1(
@@ -1001,7 +1001,7 @@ impl LayerOp for TransformerLayersListenerOp {
     }
 }
 
-/// Construct a `spacy-curated-transformers.TransformerLayersListener.v1` [`Model`] (`DQ-300`, STOP-0 decision 2-B).
+/// Construct a `spacy-curated-transformers.TransformerLayersListener.v1` [`Model`].
 ///
 /// `layers` matches upstream convention (number of encoder hidden layers; internally expects `layers + 1`
 /// outputs including the embedding layer).
@@ -1135,7 +1135,7 @@ impl LayerOp for Tok2VecTransformerOp {
     }
 }
 
-/// Construct a standalone embedded `spacy-transformers.Tok2VecTransformer.v1~v3` [`Model`] (`DQ-300`).
+/// Construct a standalone embedded `spacy-transformers.Tok2VecTransformer.v1~v3` [`Model`].
 #[must_use]
 pub fn build_tok2vec_transformer(
     tokenizer: SubwordTokenizer,
@@ -1191,7 +1191,7 @@ pub fn extract_trf_listener_channel(model: &Model) -> Option<TrfListenerChannel>
 }
 
 /// Walk `model` in BFS order and collect `(bfs_path, upstream_name, TrfListenerChannel)` triples
-/// for every transformer listener node contained in the tree (`DQ-303`).
+/// for every transformer listener node contained in the tree.
 #[must_use]
 pub fn find_trf_listeners(model: &Model) -> Vec<(Vec<usize>, String, TrfListenerChannel)> {
     let mut out = Vec::new();

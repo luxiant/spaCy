@@ -1,4 +1,4 @@
-//! Pure, `Language`-independent pipeline attribute validation and dependency analysis (`DQ-71`).
+//! Pure, `Language`-independent pipeline attribute validation and dependency analysis.
 //!
 //! Validates `doc.*`, `token.*`, and custom extension (`doc._.*`, `token._.*`, `span._.*`)
 //! declarations against static attribute tables aligned with spaCy's `Doc` and `Token` surfaces,

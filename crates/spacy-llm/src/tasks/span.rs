@@ -1,6 +1,6 @@
 //! Shared span-extraction compositional core ([`SpanTaskCore`]), Chain-of-Thought span reason
 //! model ([`SpanReason`]), UTF-8 character-offset substring matching, and example label
-//! consistency checkers (`spacy.LabelCheck.v1`, `spacy.LabelCheckCoT.v1`) (`DQ-331`).
+//! consistency checkers (`spacy.LabelCheck.v1`, `spacy.LabelCheckCoT.v1`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -460,7 +460,7 @@ pub struct ExtractedSpan {
 }
 
 /// Compositional span-extraction core shared by [`crate::tasks::ner::NerTask`] and
-/// [`crate::tasks::spancat::SpanCatTask`] (`DQ-331`).
+/// [`crate::tasks::spancat::SpanCatTask`].
 #[derive(Debug, Clone)]
 pub struct SpanTaskCore {
     /// Underlying labelled task core (template, examples, sharding, normalizer, labels, cfg).

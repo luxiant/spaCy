@@ -1,4 +1,4 @@
-//! Strict validated bidirectional conversions between `spacy-tensor` arrays and [`TrfTensor`] (`DQ-285`).
+//! Strict validated bidirectional conversions between `spacy-tensor` arrays and [`TrfTensor`].
 
 use spacy_infra::error::{Result, SpacyError};
 use spacy_tensor::{Floats1d, Floats2d, Floats3d, Ints2d};

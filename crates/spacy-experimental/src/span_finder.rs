@@ -1,4 +1,4 @@
-//! `SpanFinder` neural span boundary predictor (`"experimental_span_finder"`) (`DQ-266`).
+//! `SpanFinder` neural span boundary predictor (`"experimental_span_finder"`).
 //!
 //! Predicts independent start/end boundary probabilities for every token and emits all candidate
 //! spans satisfying `[min_length, max_length]` into `doc.spans[predicted_key]`.
@@ -47,7 +47,7 @@ pub const DEFAULT_TRAINING_KEY: &str = "sc";
 /// Default factory probability threshold matching upstream `span_finder_component.py`.
 pub const DEFAULT_SPAN_FINDER_THRESHOLD: f32 = 0.3;
 
-/// Neural span boundary detector (`"experimental_span_finder"`) (`DQ-266`).
+/// Neural span boundary detector (`"experimental_span_finder"`).
 #[derive(Debug, Clone)]
 pub struct SpanFinder {
     core: TrainablePipeCore,

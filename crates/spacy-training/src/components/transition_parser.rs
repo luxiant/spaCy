@@ -1,7 +1,7 @@
 //! Generic [`TransitionParserCore<T>`] dynamic-oracle greedy and beam training engine
 //! (`cpu_log_loss`, `MaxViolation` global CRF beam loss, rehearsal) and Layer 7
 //! [`TrainableComponent`]/[`ScorablePipe`] implementations for [`DependencyParser`] and
-//! [`EntityRecognizer`] (`DQ-196`).
+//! [`EntityRecognizer`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,7 +36,7 @@ use crate::traits::{ScorablePipe, TrainableComponent, TransitionOracle};
 const LOG_LOSS_EPS: f64 = 1e-10;
 
 /// Compute upstream `spacy/ml/parser_model.pyx::cpu_log_loss` multi-label dynamic-oracle log-loss
-/// gradient in place into `d_scores` (`DQ-196`).
+/// gradient in place into `d_scores`.
 ///
 /// Finds the minimum valid cost (`min_cost <= 1.0`), picks the highest-scoring gold action
 /// (`best`) among valid actions with `costs[i] <= min_cost`, and sets:
@@ -212,7 +212,7 @@ fn initialize_transition_model_with_samples<T: TransitionSystem>(
     )
 }
 
-/// Greedy dynamic-oracle training step over `examples` using `ParserStepTrainer` (`DQ-196`).
+/// Greedy dynamic-oracle training step over `examples` using `ParserStepTrainer`.
 fn update_greedy<T: FastOracleCosts>(
     core: &mut TransitionParserCore<T>,
     examples: &[Example],
@@ -565,7 +565,7 @@ impl MaxViolation {
     }
 }
 
-/// Global beam-search maximum-violation CRF training step (`beam_width >= 2`) (`DQ-196`).
+/// Global beam-search maximum-violation CRF training step (`beam_width >= 2`).
 fn update_beam<T: FastOracleCosts>(
     core: &mut TransitionParserCore<T>,
     examples: &[Example],
@@ -819,7 +819,7 @@ fn update_transition_core<T: FastOracleCosts>(
     }
 }
 
-/// Shared `rehearse` implementation for `TransitionParserCore<T>` (`DQ-196`).
+/// Shared `rehearse` implementation for `TransitionParserCore<T>`.
 fn rehearse_transition_core<T: TransitionSystem>(
     core: &mut TransitionParserCore<T>,
     examples: &[Example],
@@ -918,7 +918,7 @@ fn rehearse_transition_core<T: TransitionSystem>(
 }
 
 /// Shared `get_loss` helper evaluating single-step `cpu_log_loss` over initial states for
-/// `(examples, Floats2d scores)` (`DQ-196`).
+/// `(examples, Floats2d scores)`.
 fn get_loss_transition_core<T: FastOracleCosts>(
     core: &TransitionParserCore<T>,
     examples: &[Example],

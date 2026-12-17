@@ -1,4 +1,4 @@
-//! English language rules module (`EnLanguage`) matching `spacy/lang/en/` (`DQ-108`).
+//! English language rules module (`EnLanguage`) matching `spacy/lang/en/`.
 
 pub mod lemmatizer;
 pub mod lex_attrs;

@@ -1,6 +1,5 @@
 //! Transition-based parser & NER neural network architectures (`spacy.TransitionBasedParser.v1/.v2`,
-//! `spacy.TransitionModel.v1`), output resizing, and two-stage [`ParserStepModel`] execution
-//! (`DQ-146`, `DQ-147`, `DQ-149`).
+//! `spacy.TransitionModel.v1`), output resizing, and two-stage [`ParserStepModel`] execution.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -138,7 +137,7 @@ pub fn transition_model(
     m
 }
 
-/// Build a transition-based parser or NER model matching `spacy.TransitionBasedParser.v1/.v2` (`DQ-148`).
+/// Build a transition-based parser or NER model matching `spacy.TransitionBasedParser.v1/.v2`.
 ///
 /// - `state_type == "parser"` uses `13` context slots when `extra_state_tokens` is `true`, else `8`.
 /// - `state_type == "ner"` uses `6` context slots when `extra_state_tokens` is `true`, else `3`.
@@ -258,7 +257,7 @@ fn store_unseen_classes(model: &mut Model, set: &BTreeSet<usize>) {
         .insert(String::from("unseen_classes"), ExtValue::Array(items));
 }
 
-/// Remove observed `seen` action indices from `model.attrs["unseen_classes"]` (`DQ-190`).
+/// Remove observed `seen` action indices from `model.attrs["unseen_classes"]`.
 pub fn clear_unseen_classes(model: &mut Model, seen: &[usize]) {
     // DD:DQ-190 — Allow Layer 7 transition parser training to mark newly trained action classes as seen.
     if seen.is_empty() {
@@ -277,7 +276,7 @@ pub fn clear_unseen_classes(model: &mut Model, seen: &[usize]) {
 }
 
 /// Resize the output dimension (`nO`) of a transition parser [`Model`] to `new_n_o`,
-/// preserving existing weights and marking newly added classes in `unseen_classes` (`DQ-149`).
+/// preserving existing weights and marking newly added classes in `unseen_classes`.
 pub fn resize_parser_output(model: &mut Model, new_n_o: usize) -> Result<()> {
     let has_upper = model.get_attr_bool("has_upper").unwrap_or(false);
     let mut unseen = unseen_classes_set(model);
@@ -404,7 +403,7 @@ fn mask_unseen_scores(scores: &mut Floats2d, unseen: &BTreeSet<usize>) -> Result
     Ok(())
 }
 
-/// Lock-free precomputed two-stage step model for transition-based parsing and NER (`DQ-147`, `DQ-149`).
+/// Lock-free precomputed two-stage step model for transition-based parsing and NER.
 ///
 /// Created once per batch via [`ParserStepModel::precompute`] (running `tok2vec` and
 /// `PrecomputableAffine` once), then queried repeatedly during greedy or beam decoding with
@@ -610,7 +609,7 @@ struct RecordedStep {
 }
 
 /// Differentiable two-stage transition-parser trainer supporting multi-step backpropagation
-/// through `upper`, `maxout`/`relu`/`identity`, `PrecomputableAffine`, and `tok2vec` (`DQ-147`).
+/// through `upper`, `maxout`/`relu`/`identity`, `PrecomputableAffine`, and `tok2vec`.
 pub struct ParserStepTrainer {
     cached: Floats2d,
     lower_b_flat: Floats1d,
@@ -686,32 +685,32 @@ impl ParserStepTrainer {
         })
     }
 
-    /// Number of context feature slots (`nF`) (`DQ-190`).
+    /// Number of context feature slots (`nF`).
     #[must_use]
     pub const fn n_f(&self) -> usize {
         // DD:DQ-190 — Expose ParserStepTrainer dimensions, context extraction, and indexed gradient attachment for Layer 7 greedy/beam training.
         self.n_f
     }
 
-    /// Number of output action classes (`nO`) (`DQ-190`).
+    /// Number of output action classes (`nO`).
     #[must_use]
     pub const fn n_o(&self) -> usize {
         self.n_o_total
     }
 
-    /// Number of precomputed tokens in the batch (`DQ-190`).
+    /// Number of precomputed tokens in the batch.
     #[must_use]
     pub const fn n_tokens(&self) -> usize {
         self.n_tokens
     }
 
-    /// Number of steps recorded so far (`DQ-190`).
+    /// Number of steps recorded so far.
     #[must_use]
     pub fn step_count(&self) -> usize {
         self.steps.len()
     }
 
-    /// Extract a `(states.len(), n_f)` matrix of batch-global token IDs (`-1` for missing slots) (`DQ-190`).
+    /// Extract a `(states.len(), n_f)` matrix of batch-global token IDs (`-1` for missing slots).
     pub fn extract_token_ids(&self, states: &[&StateClass]) -> Result<Ints2d> {
         let mut ids = vec![-1_i32; states.len() * self.n_f];
         for (i, state) in states.iter().enumerate() {
@@ -760,7 +759,7 @@ impl ParserStepTrainer {
         Ok(scores)
     }
 
-    /// Attach the loss gradient `d_scores` for the most recently recorded step.
+    /// Attach the loss gradient `d_scores` for the latest recorded step.
     pub fn record_step_grad(&mut self, d_scores: Floats2d) -> Result<()> {
         let last_idx = self.steps.len().checked_sub(1).ok_or_else(|| {
             SpacyError::Internal(String::from(
@@ -770,7 +769,7 @@ impl ParserStepTrainer {
         self.record_step_grad_at(last_idx, d_scores)
     }
 
-    /// Attach or accumulate loss gradient `d_scores` for recorded step `step_idx` (`DQ-190`).
+    /// Attach or accumulate loss gradient `d_scores` for recorded step `step_idx`.
     pub fn record_step_grad_at(&mut self, step_idx: usize, d_scores: Floats2d) -> Result<()> {
         let n_steps = self.steps.len();
         let step = self.steps.get_mut(step_idx).ok_or_else(|| {

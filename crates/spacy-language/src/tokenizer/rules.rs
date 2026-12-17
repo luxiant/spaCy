@@ -1,4 +1,4 @@
-//! Deterministic tokenizer special-case token model and registration-time validation (`DQ-65`).
+//! Deterministic tokenizer special-case token model and registration-time validation.
 
 use std::collections::BTreeMap;
 

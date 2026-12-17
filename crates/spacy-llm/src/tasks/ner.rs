@@ -1,6 +1,6 @@
 //! Named Entity Recognition LLM task (`spacy.NER.v1`–`v3`, `spacy.NERShardReducer.v1`)
 //! composing [`SpanTaskCore`], `spacy_rules::matcher::filter_spans`, strict `Doc::set_ents`
-//! validation, and `spacy_training::scorer::get_ner_prf` (`DQ-332`, `DQ-335`, `DQ-340`).
+//! validation, and `spacy_training::scorer::get_ner_prf`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -158,7 +158,7 @@ impl ShardReducer for NerShardReducer {
 }
 
 /// Standard Named Entity Recognition LLM task supporting `spacy.NER.v1`, `spacy.NER.v2`, and
-/// `spacy.NER.v3` (`DQ-332`).
+/// `spacy.NER.v3`.
 pub struct NerTask {
     version: NerVersion,
     span_core: SpanTaskCore,

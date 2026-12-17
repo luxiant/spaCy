@@ -1,5 +1,5 @@
 //! Fixed-rank arrays, dynamic `NdArray`, variable-length `Ragged` and `Padded`
-//! batch containers, and opaque `TensorStorage` encapsulation (`DQ-114`).
+//! batch containers, and opaque `TensorStorage` encapsulation.
 
 use spacy_infra::error::{Result, SpacyError};
 
@@ -7,7 +7,7 @@ use spacy_infra::error::{Result, SpacyError};
 // DD:DQ-162 — Extend TensorStorage with opaque Send+Sync CUDA buffer variant and return SpacyError::Tensor on device host-slice access.
 // DD:DQ-3 — Isolate all backend storage details behind crate-owned types.
 
-/// Compute device identifier prepared for optional accelerator backends (`DQ-114`, `DQ-162`).
+/// Compute device identifier prepared for optional accelerator backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DeviceId {
     /// Host CPU memory.
@@ -17,7 +17,7 @@ pub enum DeviceId {
     Cuda(usize),
 }
 
-/// Private opaque backing storage isolating host/device buffer layout from public signatures (`DQ-114`, `DQ-162`).
+/// Private opaque backing storage isolating host/device buffer layout from public signatures.
 enum TensorStorage<T> {
     Host(Vec<T>),
     #[cfg(feature = "cuda")]
@@ -289,23 +289,23 @@ impl<T> Array1d<T> {
         self.storage.device()
     }
 
-    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
+    /// Return `true` when this array's backing buffer resides in host CPU memory.
     #[must_use]
     pub const fn is_host(&self) -> bool {
         self.storage.is_host()
     }
 
-    /// Borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Mutably borrow the contiguous host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device.
     pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
@@ -416,23 +416,23 @@ impl<T> Array2d<T> {
         self.storage.device()
     }
 
-    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
+    /// Return `true` when this array's backing buffer resides in host CPU memory.
     #[must_use]
     pub const fn is_host(&self) -> bool {
         self.storage.is_host()
     }
 
-    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying row-major host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Consume the array and return its underlying row-major host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device.
     pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
@@ -651,23 +651,23 @@ impl<T> Array3d<T> {
         self.storage.device()
     }
 
-    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
+    /// Return `true` when this array's backing buffer resides in host CPU memory.
     #[must_use]
     pub const fn is_host(&self) -> bool {
         self.storage.is_host()
     }
 
-    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device.
     pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
@@ -763,23 +763,23 @@ impl<T> Array4d<T> {
         self.storage.device()
     }
 
-    /// Return `true` when this array's backing buffer resides in host CPU memory (`DQ-162`).
+    /// Return `true` when this array's backing buffer resides in host CPU memory.
     #[must_use]
     pub const fn is_host(&self) -> bool {
         self.storage.is_host()
     }
 
-    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_slice(&self) -> Result<&[T]> {
         self.storage.as_slice()
     }
 
-    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Mutably borrow the contiguous row-major host slice, returning [`SpacyError::Tensor`] if resident on a device.
     pub fn as_mut_slice(&mut self) -> Result<&mut [T]> {
         self.storage.as_mut_slice()
     }
 
-    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device (`DQ-162`).
+    /// Consume the array and return its underlying host `Vec<T>`, or [`SpacyError::Tensor`] if resident on a device.
     pub fn into_vec(self) -> Result<Vec<T>> {
         self.storage.into_vec()
     }
@@ -943,7 +943,7 @@ enum NdData {
     Bool(TensorStorage<bool>),
 }
 
-/// Dynamic-rank, runtime-typed N-dimensional array for `msgpack_numpy` and generic serialization (`DQ-114`).
+/// Dynamic-rank, runtime-typed N-dimensional array for `msgpack_numpy` and generic serialization.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NdArray {
     shape: Vec<usize>,
@@ -1134,7 +1134,7 @@ impl NdArray {
         }
     }
 
-    /// Return `true` when the array's backing buffer resides in host CPU memory (`DQ-162`).
+    /// Return `true` when the array's backing buffer resides in host CPU memory.
     #[must_use]
     pub const fn is_host(&self) -> bool {
         matches!(self.device(), DeviceId::Cpu)

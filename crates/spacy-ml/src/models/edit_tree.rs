@@ -1,5 +1,5 @@
 //! Pure safe Rust [`EditTree`] / [`EditTrees`] string-rewrite engine and
-//! `spacy.Tagger.v2`-backed `EditTreeLemmatizer` model builder (`DQ-131`, `DQ-138`).
+//! `spacy.Tagger.v2`-backed `EditTreeLemmatizer` model builder.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,7 +21,7 @@ use crate::thinc::model::Model;
 /// Sentinel tree ID denoting an absent prefix or suffix child (`u32::MAX`, matching upstream `NULL_TREE_ID`).
 pub const NULL_TREE_ID: u32 = u32::MAX;
 
-/// A single node inside an [`EditTrees`] table (`DQ-138`).
+/// A single node inside an [`EditTrees`] table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EditNode {
     /// Longest-common-substring match node splitting prefix and suffix edits.
@@ -115,7 +115,7 @@ fn find_lcs(source: &[char], target: &[char]) -> LcsSpan {
     lcs
 }
 
-/// Container constructing, deduplicating, applying, and serializing edit trees (`DQ-138`).
+/// Container constructing, deduplicating, applying, and serializing edit trees.
 #[derive(Debug, Clone)]
 pub struct EditTrees {
     strings: Arc<StringStore>,
@@ -209,7 +209,7 @@ impl EditTrees {
     }
 
     /// Look up the existing edit tree ID rewriting `form` into `lemma` without mutating
-    /// `self` or `StringStore`, returning `Ok(None)` if not registered (`DQ-190`).
+    /// `self` or `StringStore`, returning `Ok(None)` if not registered.
     pub fn lookup(&self, form: &str, lemma: &str) -> Result<Option<u32>> {
         // DD:DQ-190 — Provide read-only EditTrees::lookup for &self EditTreeLemmatizer::get_loss.
         if form.is_empty() && lemma.is_empty() {
@@ -469,7 +469,7 @@ impl EditTrees {
     }
 }
 
-/// Construct the neural model backing `EditTreeLemmatizer` (`spacy.Tagger.v2` topology) (`DQ-131`, `DQ-138`).
+/// Construct the neural model backing `EditTreeLemmatizer` (`spacy.Tagger.v2` topology).
 pub fn build_edit_tree_lemmatizer_model(
     tok2vec: Model,
     n_o: Option<usize>,

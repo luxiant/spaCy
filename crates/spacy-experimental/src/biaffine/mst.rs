@@ -1,4 +1,4 @@
-//! Pure safe Rust Chu-Liu-Edmonds directed maximum spanning tree (MST) decoder (`DQ-269`).
+//! Pure safe Rust Chu-Liu-Edmonds directed maximum spanning tree (MST) decoder.
 //!
 //! Matches upstream `spacy_experimental/biaffine_parser/mst.pyx`:
 //! - Dense `(parent, child)` directed MST via [`chu_liu_edmonds`].
@@ -36,7 +36,7 @@ fn validate_square_finite(scores: &Floats2d) -> Result<usize> {
 }
 
 /// Compute the directed maximum spanning tree of `scores` rooted at `root_vertex` using the
-/// Chu-Liu-Edmonds algorithm (`DQ-269`).
+/// Chu-Liu-Edmonds algorithm.
 ///
 /// `scores[parent, child]` holds the edge weight from `parent` to `child`.
 /// Returns `parents` where `parents[root_vertex] == None` and `parents[v] == Some(parent)` for
@@ -54,8 +54,7 @@ pub fn chu_liu_edmonds(scores: &Floats2d, root_vertex: usize) -> Result<Vec<Opti
 }
 
 /// Decode a `(seq_len, seq_len)` biaffine attachment score matrix (`scores[dep, head]`) into
-/// per-token head indices (`0..seq_len`), where roots attach to themselves (`heads[i] == i`)
-/// (`DQ-269`).
+/// per-token head indices (`0..seq_len`), where roots attach to themselves (`heads[i] == i`).
 pub fn mst_decode(scores: &Floats2d) -> Result<Vec<usize>> {
     let seq_len = validate_square_finite(scores)?;
     if seq_len == 0 {

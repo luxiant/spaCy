@@ -1,5 +1,5 @@
 //! Strongly typed token pattern schema, JSON / [`ExtValue`] interchange, strict
-//! registration validation, and single-token evaluation (`DQ-87`).
+//! registration validation, and single-token evaluation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -26,7 +26,7 @@ pub(crate) enum PatternAttrKind {
     Bool,
 }
 
-/// Opaque compiled regular expression wrapper isolating `fancy_regex::Regex` (`DQ-3`).
+/// Opaque compiled regular expression wrapper isolating `fancy_regex::Regex`.
 #[derive(Clone)]
 pub struct CompiledRegex {
     pattern: String,
@@ -338,7 +338,7 @@ impl CompareOp {
     }
 }
 
-/// Strongly typed attribute predicate applied to a single token attribute (`DQ-87`).
+/// Strongly typed attribute predicate applied to a single token attribute.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum AttrMatcher {
     /// Exact scalar equality.
@@ -537,7 +537,7 @@ impl ExtMatcher {
     }
 }
 
-/// Strongly typed single-token pattern specification (`DQ-87`).
+/// Strongly typed single-token pattern specification.
 ///
 /// An empty [`TokenPattern`] (`attrs` and `extensions` both empty) acts as a wildcard
 /// matching any token (`{}`).

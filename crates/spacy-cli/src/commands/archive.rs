@@ -1,5 +1,4 @@
-//! Deterministic `.tar.gz` creation and Zip Slip-hardened `.tar.gz`/`.whl` extraction
-//! (`DQ-224`, `DQ-225`, `DQ-226`).
+//! Deterministic `.tar.gz` creation and Zip Slip-hardened `.tar.gz`/`.whl` extraction.
 
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Write};
@@ -23,7 +22,7 @@ pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Streaming buffer chunk size for bounded archive extraction (64 KiB).
 const EXTRACT_CHUNK_BYTES: usize = 64 * 1024;
 
-/// Configurable decompression limits for `.tar.gz` and `.whl` archive extraction (`DQ-349`).
+/// Configurable decompression limits for `.tar.gz` and `.whl` archive extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ArchiveExtractLimits {
     pub(crate) max_entries: usize,
@@ -95,7 +94,7 @@ pub(crate) fn validate_archive_entry_path(raw_path: &Path) -> Result<PathBuf> {
 ///
 /// Entries are sorted lexicographically by POSIX relative path, with normalized metadata
 /// (`mtime = 0`, `uid = 0`, `gid = 0`, empty user/group names, fixed permissions) and a
-/// zero-mtime gzip header so repeated runs produce byte-identical archives (`DQ-225`).
+/// zero-mtime gzip header so repeated runs produce byte-identical archives.
 pub(crate) fn create_deterministic_targz(
     src_dir: &Path,
     archive_root_name: &str,
@@ -201,13 +200,13 @@ fn collect_entries_for_tar(
 }
 
 /// Securely extract a `.tar.gz` byte payload into `dest_dir`, blocking Zip Slip path traversal,
-/// all symlink/hardlink/special entries, and decompression bombs (`DQ-226`, `DQ-349`).
+/// all symlink/hardlink/special entries, and decompression bombs.
 #[allow(dead_code)]
 pub(crate) fn extract_targz_secure(bytes: &[u8], dest_dir: &Path) -> Result<()> {
     extract_targz_secure_with_limits(bytes, dest_dir, ArchiveExtractLimits::DEFAULT)
 }
 
-/// Securely extract a `.tar.gz` byte payload into `dest_dir` under explicit `limits` (`DQ-349`).
+/// Securely extract a `.tar.gz` byte payload into `dest_dir` under explicit `limits`.
 pub(crate) fn extract_targz_secure_with_limits(
     bytes: &[u8],
     dest_dir: &Path,
@@ -269,13 +268,13 @@ pub(crate) fn extract_targz_secure_with_limits(
 }
 
 /// Securely extract a `.whl` / `.zip` byte payload into `dest_dir`, blocking Zip Slip path
-/// traversal, Unix symlink entries, and decompression bombs (`DQ-226`, `DQ-349`).
+/// traversal, Unix symlink entries, and decompression bombs.
 #[allow(dead_code)]
 pub(crate) fn extract_zip_secure(bytes: &[u8], dest_dir: &Path) -> Result<()> {
     extract_zip_secure_with_limits(bytes, dest_dir, ArchiveExtractLimits::DEFAULT)
 }
 
-/// Securely extract a `.whl` / `.zip` byte payload into `dest_dir` under explicit `limits` (`DQ-349`).
+/// Securely extract a `.whl` / `.zip` byte payload into `dest_dir` under explicit `limits`.
 pub(crate) fn extract_zip_secure_with_limits(
     bytes: &[u8],
     dest_dir: &Path,

@@ -2,7 +2,7 @@
 //! (`FactoryRegistry`, `RegistryHub`, `TrainingDispatchRegistry`) covering the full upstream
 //! `spacy-llm` v0.7.4 production catalog (`"llm_tasks"` 18, `"llm_misc"` 22, `"misc"` 4,
 //! `"llm_models"` 53, `"llm_queries"` 1) plus convenience entry points (`blank`, `from_config`,
-//! `load_from_disk`) (`DQ-328`, `DQ-340`, `rej:catalogue-entry-points`).
+//! `load_from_disk`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -550,7 +550,7 @@ fn extract_alignment_mode(sec: &ResolvedSection) -> Result<AlignmentMode> {
 // 1. FactoryRegistry ("llm")
 // ---------------------------------------------------------------------------
 
-/// Register the `"llm"` ([`LLMWrapper`]) pipeline component factory into `registry` (`DQ-328`).
+/// Register the `"llm"` ([`LLMWrapper`]) pipeline component factory into `registry`.
 ///
 /// Rejects duplicate registration with [`SpacyError::Registry`].
 pub fn register_llm_factories(registry: &mut FactoryRegistry) -> Result<()> {
@@ -673,7 +673,7 @@ pub fn register_llm_factories(registry: &mut FactoryRegistry) -> Result<()> {
     )
 }
 
-/// Build a pre-populated [`FactoryRegistry`] combining `spacy-ml` built-ins with `"llm"` (`DQ-328`).
+/// Build a pre-populated [`FactoryRegistry`] combining `spacy-ml` built-ins with `"llm"`.
 pub fn llm_factory_registry() -> Result<FactoryRegistry> {
     let mut reg = spacy_ml::builtin_factory_registry()?;
     register_llm_factories(&mut reg)?;
@@ -950,7 +950,7 @@ fn register_textcat_factory(
 
 /// Register the complete upstream `spacy-llm` v0.7.4 production catalog across all 5 namespaces
 /// (`"misc"` 4, `"llm_misc"` 22, `"llm_tasks"` 18, `"llm_models"` 53, `"llm_queries"` 1) into
-/// `hub` (`DQ-328`, `DQ-340`).
+/// `hub`.
 ///
 /// Rejects duplicate registration with [`SpacyError::Registry`].
 pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
@@ -1438,7 +1438,7 @@ pub fn register_llm_registries(hub: &mut RegistryHub) -> Result<()> {
 }
 
 /// Build a pre-populated [`RegistryHub`] combining `spacy-training` built-ins with all
-/// `spacy-llm` registries (`DQ-328`, `DQ-340`).
+/// `spacy-llm` registries.
 pub fn llm_registry_hub() -> Result<RegistryHub> {
     let mut hub = spacy_training::builtin_training_registry_hub()?;
     register_llm_registries(&mut hub)?;
@@ -1449,14 +1449,12 @@ pub fn llm_registry_hub() -> Result<RegistryHub> {
 // 3. TrainingDispatchRegistry (evaluation-only ScorablePipe dispatch for LLMWrapper)
 // ---------------------------------------------------------------------------
 
-/// Register [`LLMWrapper`] as an evaluation-only scorable component in `registry` (`DQ-328`,
-/// `DQ-340`).
+/// Register [`LLMWrapper`] as an evaluation-only scorable component in `registry`.
 pub fn register_llm_dispatch(registry: &mut TrainingDispatchRegistry) {
     registry.register_scorable::<LLMWrapper>();
 }
 
-/// Build a pre-populated [`TrainingDispatchRegistry`] with `spacy-llm` dispatch hooks (`DQ-328`,
-/// `DQ-340`).
+/// Build a pre-populated [`TrainingDispatchRegistry`] with `spacy-llm` dispatch hooks.
 #[must_use]
 pub fn llm_dispatch_registry() -> TrainingDispatchRegistry {
     let mut reg = TrainingDispatchRegistry::new();
@@ -1468,14 +1466,32 @@ pub fn llm_dispatch_registry() -> TrainingDispatchRegistry {
 // 4. Top-level convenience entry points (caller custom registries take precedence)
 // ---------------------------------------------------------------------------
 
-/// Create a blank [`Language`] pipeline for `lang` with `spacy-llm` factories and registries
-/// pre-injected (`DQ-328`).
+/// Creates a blank [`Language`] pipeline for `lang` with all `spacy-llm` factories
+/// and five-namespace registries pre-injected.
+///
+/// Corresponds to Python `spacy.blank(lang)` with `spacy-llm` entry points loaded.
+///
+/// # Errors
+///
+/// Returns an error if `lang` is unregistered or registry construction fails.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_llm::blank;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// assert_eq!(nlp.lang(), "en");
+/// # Ok(())
+/// # }
+/// ```
 pub fn blank(lang: &str) -> Result<Language> {
     blank_with_options(lang, None, None, None)
 }
 
 /// Create a blank [`Language`] pipeline for `lang` with explicit optional custom registries
-/// taking precedence over the default `spacy-llm` registries (`DQ-328`).
+/// taking precedence over the default `spacy-llm` registries.
 pub fn blank_with_options(
     lang: &str,
     lang_registry: Option<&LanguageRegistry>,
@@ -1526,13 +1542,13 @@ pub fn blank_with_options(
 }
 
 /// Assemble a [`Language`] pipeline from `config` with `spacy-llm` factories and registries
-/// pre-injected (`DQ-328`).
+/// pre-injected.
 pub fn from_config(config: &Config) -> Result<Language> {
     from_config_with_options(config, FromConfigOptions::default())
 }
 
 /// Assemble a [`Language`] pipeline from `config` with explicit [`FromConfigOptions`], giving
-/// caller-supplied registries precedence (`DQ-328`).
+/// caller-supplied registries precedence.
 pub fn from_config_with_options(
     config: &Config,
     options: FromConfigOptions<'_>,
@@ -1592,13 +1608,13 @@ pub fn from_config_with_options(
     Ok(nlp)
 }
 
-/// Load a persisted [`Language`] pipeline containing `"llm"` components from `path` (`DQ-328`).
+/// Load a persisted [`Language`] pipeline containing `"llm"` components from `path`.
 pub fn load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
     load_from_disk_with_options(path, FromConfigOptions::default())
 }
 
 /// Load a persisted [`Language`] pipeline containing `"llm"` components from `path` with explicit
-/// [`FromConfigOptions`], giving caller-supplied registries precedence (`DQ-328`).
+/// [`FromConfigOptions`], giving caller-supplied registries precedence.
 pub fn load_from_disk_with_options(
     path: impl AsRef<Path>,
     options: FromConfigOptions<'_>,

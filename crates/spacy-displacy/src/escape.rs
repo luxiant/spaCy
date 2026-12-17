@@ -1,4 +1,4 @@
-//! Strict HTML/SVG XSS escaping, URL scheme sanitization, and template minification (`DQ-217`).
+//! Strict HTML/SVG XSS escaping, URL scheme sanitization, and template minification.
 
 // DD:DQ-217 — Apply strict 5-character HTML/SVG XSS escaping and dangerous KB URL scheme blocking.
 

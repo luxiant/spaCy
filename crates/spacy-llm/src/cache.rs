@@ -1,5 +1,5 @@
 //! Deterministic batch response cache ([`LlmCache`]) with `hash64` keying, `DocBin` disk
-//! persistence, and independent lock concurrency (`DQ-324`).
+//! persistence, and independent lock concurrency.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, OpenOptions};

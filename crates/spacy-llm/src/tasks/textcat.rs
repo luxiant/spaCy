@@ -1,6 +1,6 @@
 //! Document text classification LLM task (`spacy.TextCat.v1`–`v3`,
 //! `spacy.TextCatShardReducer.v1`) composing [`LabelledTaskCore`] and
-//! `spacy_training::scorer::score_cats` (`DQ-334`, `DQ-335`, `DQ-340`).
+//! `spacy_training::scorer::score_cats`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -131,7 +131,7 @@ impl ShardReducer for TextCatShardReducer {
     }
 }
 
-/// Standard document text classification LLM task (`spacy.TextCat.v1`–`v3`) (`DQ-334`).
+/// Standard document text classification LLM task (`spacy.TextCat.v1`–`v3`).
 pub struct TextCatTask {
     version: TextCatVersion,
     labelled: LabelledTaskCore,

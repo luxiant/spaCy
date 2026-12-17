@@ -1,4 +1,4 @@
-//! Public displaCy rendering entry points, styles, options, and strongly typed manual data (`DQ-217`).
+//! Public displaCy rendering entry points, styles, options, and strongly typed manual data.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -310,7 +310,7 @@ pub struct ManualSpanData {
     pub settings: DocSettings,
 }
 
-/// Strongly typed manual visualization data avoiding external JSON DOM types (`DQ-3`, `DQ-217`).
+/// Strongly typed manual visualization data avoiding external JSON DOM types.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ManualRenderData {
@@ -375,7 +375,55 @@ pub(crate) fn build_color_map(custom: &BTreeMap<String, String>) -> BTreeMap<Str
     colors
 }
 
-/// Render a single [`Doc`] in the given [`DisplacyStyle`].
+/// Renders a single [`Doc`] into XSS-escaped SVG or HTML markup.
+///
+/// Corresponds to Python `spacy.displacy.render(doc, style=..., page=..., minify=..., options=...)`.
+///
+/// # Arguments
+///
+/// - `doc`: Annotated document to visualize.
+/// - `style`: Visualization style ([`DisplacyStyle::Dep`], [`DisplacyStyle::Ent`], or [`DisplacyStyle::Span`]).
+/// - `options`: Rendering configuration ([`RenderOptions`]).
+///
+/// # Errors
+///
+/// Returns an error if dependency parsing or span extraction fails on malformed annotations.
+///
+/// # Thread Safety & Determinism
+///
+/// Stateless and deterministic; identical inputs produce byte-identical HTML/SVG output.
+///
+/// # Differences from Upstream
+///
+/// Always escapes HTML/SVG text and sanitizes knowledge-base URL schemes (`http`/`https` only).
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_core::{Doc, Pos, Vocab};
+/// use spacy_displacy::{DisplacyStyle, RenderOptions, render_doc};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Arc::new(Vocab::new());
+/// let mut doc = Doc::from_words(vocab, &["Cats", "sleep"], None)?;
+/// if let Some(mut t) = doc.token_mut(0) {
+///     t.set_pos(Pos::Noun);
+///     t.set_dep_str("nsubj")?;
+/// }
+/// if let Some(mut t) = doc.token_mut(1) {
+///     t.set_pos(Pos::Verb);
+///     t.set_dep_str("ROOT")?;
+/// }
+/// doc.set_head(0, 1)?;
+/// doc.set_head(1, 1)?;
+///
+/// let svg = render_doc(&doc, DisplacyStyle::Dep, &RenderOptions::default())?;
+/// assert!(svg.contains("<svg"));
+/// assert!(svg.contains("nsubj"));
+/// # Ok(())
+/// # }
+/// ```
 pub fn render_doc(doc: &Doc, style: DisplacyStyle, options: &RenderOptions) -> Result<String> {
     render_docs(&[doc], style, options)
 }
@@ -485,7 +533,7 @@ pub fn render_manual(
 }
 
 /// Render manual JSON payload(s) (either a single JSON object or a JSON array of objects)
-/// without exposing external JSON value types in the public API (`DQ-3`, `DQ-217`).
+/// without exposing external JSON value types in the public API.
 pub fn render_manual_json(
     json_str: &str,
     style: DisplacyStyle,

@@ -1,5 +1,5 @@
 //! Layer 4 utility surface uniting low-level `spacy_core::util` helpers with
-//! higher-level language, config, and local pipeline loaders (`DQ-81`, `DQ-82`, `DQ-83`).
+//! higher-level language, config, and local pipeline loaders.
 
 use std::collections::BTreeMap;
 use std::path::Path;

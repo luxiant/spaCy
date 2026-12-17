@@ -1,5 +1,5 @@
 //! Layer 7 [`ScorablePipe`] implementations for all 7 built-in non-neural rule pipeline
-//! components and lightweight non-neural initialization helpers (`DQ-188`).
+//! components and lightweight non-neural initialization helpers.
 
 use std::path::Path;
 
@@ -75,7 +75,7 @@ impl ScorablePipe for MergeSubtokens {
     }
 }
 
-/// Inject external [`Lookups`] tables into a rule-based [`Lemmatizer`] (`DQ-188`).
+/// Inject external [`Lookups`] tables into a rule-based [`Lemmatizer`].
 pub fn initialize_lemmatizer_with_lookups(
     lemmatizer: &mut Lemmatizer,
     lookups: Lookups,
@@ -84,7 +84,7 @@ pub fn initialize_lemmatizer_with_lookups(
     Ok(())
 }
 
-/// Load external lookup tables from `dir` into a rule-based [`Lemmatizer`] (`DQ-188`).
+/// Load external lookup tables from `dir` into a rule-based [`Lemmatizer`].
 pub fn initialize_lemmatizer_from_dir(
     lemmatizer: &mut Lemmatizer,
     dir: impl AsRef<Path>,

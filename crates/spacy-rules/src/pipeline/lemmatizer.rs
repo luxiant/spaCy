@@ -1,5 +1,5 @@
 //! Rule-based and lookup-based non-neural [`Lemmatizer`] matching `spacy/pipeline/lemmatizer.py`
-//! and `spacy/lang/en/lemmatizer.py` (`DQ-105`, `DQ-106`).
+//! and `spacy/lang/en/lemmatizer.py`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};

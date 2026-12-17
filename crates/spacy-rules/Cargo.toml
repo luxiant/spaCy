@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Rule-based matchers (Matcher, PhraseMatcher, DependencyMatcher), rulers, Lemmatizer, KnowledgeBase, and English language rules for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-rules"
 keywords = ["nlp", "spacy", "matcher", "lemmatizer", "knowledge-base"]
 categories = ["text-processing", "algorithms"]
-include = ["/Cargo.toml", "/src/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**"]
 
 [lib]
 name = "spacy_rules"

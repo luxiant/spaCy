@@ -1,5 +1,5 @@
 //! Single-ownership [`Example`], strongly typed [`ExampleDict`], pseudo-projective
-//! dependency projectivization, and aligned gold lookup (`DQ-178`).
+//! dependency projectivization, and aligned gold lookup.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ use crate::iob_utils::{
 
 const ENT_IOB_OUTSIDE: u64 = 2;
 
-/// Strongly typed entity annotation representation for [`ExampleDict`] (`DQ-178`).
+/// Strongly typed entity annotation representation for [`ExampleDict`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntityAnnotations {
     /// Character-offset entity triples `(start_char, end_char, label)`.
@@ -35,7 +35,7 @@ pub enum EntityAnnotations {
     Tags(Vec<String>),
 }
 
-/// Strongly typed training annotation dictionary supporting both flat and nested spaCy v3 layouts (`DQ-178`).
+/// Strongly typed training annotation dictionary supporting both flat and nested spaCy v3 layouts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExampleDict {
     /// Optional raw document text used to infer token spaces when `spaces` is omitted.
@@ -68,7 +68,7 @@ pub struct ExampleDict {
     pub spans: BTreeMap<String, Vec<(usize, usize, String, String)>>,
 }
 
-/// Internal neutral JSON proxy isolating `serde_json` from the public API (`DQ-3`).
+/// Internal neutral JSON proxy isolating `serde_json` from the public API.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 enum JsonProxy {
@@ -126,25 +126,25 @@ impl ExampleDict {
     }
 
     /// Parse an [`ExampleDict`] from a UTF-8 JSON object string supporting both nested
-    /// (`token_annotation`/`doc_annotation`) and flat spaCy formats (`DQ-178`).
+    /// (`token_annotation`/`doc_annotation`) and flat spaCy formats.
     pub fn from_json_str(json: &str) -> Result<Self> {
         let proxy: JsonProxy = json_loads(json)?;
         Self::from_json_proxy(&proxy)
     }
 
-    /// Serialize this [`ExampleDict`] to a deterministic nested spaCy v3 JSON string (`DQ-178`).
+    /// Serialize this [`ExampleDict`] to a deterministic nested spaCy v3 JSON string.
     pub fn to_json_str(&self) -> Result<String> {
         let proxy = self.to_json_proxy();
         json_dumps(&proxy)
     }
 
-    /// Convert a crate-owned [`ExtValue::Map`] into an [`ExampleDict`] (`DQ-178`).
+    /// Convert a crate-owned [`ExtValue::Map`] into an [`ExampleDict`].
     pub fn from_ext_value(value: &ExtValue) -> Result<Self> {
         let proxy = JsonProxy::from_ext_value(value);
         Self::from_json_proxy(&proxy)
     }
 
-    /// Convert this [`ExampleDict`] into a crate-owned [`ExtValue::Map`] (`DQ-178`).
+    /// Convert this [`ExampleDict`] into a crate-owned [`ExtValue::Map`].
     #[must_use]
     pub fn to_ext_value(&self) -> ExtValue {
         self.to_json_proxy().into_ext_value()
@@ -782,8 +782,30 @@ fn guess_spaces(text: &str, words: &[String]) -> Vec<bool> {
     spaces
 }
 
-/// Single-ownership training/evaluation pair holding `predicted`, `reference`, and their
-/// bidirectional [`Alignment`] (`DQ-178`).
+/// Single-ownership training and evaluation pair holding `predicted`, `reference`,
+/// and their bidirectional [`Alignment`].
+///
+/// Corresponds to Python `spacy.training.Example`.
+///
+/// # Differences from Upstream
+///
+/// Owns both [`Doc`] instances directly and computes their alignment eagerly on
+/// construction so downstream training and scoring are lock-free.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_ml::blank;
+/// use spacy_training::Example;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let ex = Example::new(nlp.make_doc("Rust runs")?, nlp.make_doc("Rust runs")?)?;
+/// assert_eq!(ex.predicted.len(), 2);
+/// assert_eq!(ex.reference.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 pub struct Example {
     /// Predicted (student) [`Doc`].
@@ -794,7 +816,7 @@ pub struct Example {
 }
 
 impl Example {
-    /// Construct an [`Example`] with strict token alignment (`E949` if non-whitespace texts differ) (`DQ-178`).
+    /// Construct an [`Example`] with strict token alignment (`E949` if non-whitespace texts differ).
     pub fn new(predicted: Doc, reference: Doc) -> Result<Self> {
         let words_x: Vec<&str> = predicted.iter().map(|t| t.text()).collect();
         let words_y: Vec<&str> = reference.iter().map(|t| t.text()).collect();
@@ -824,7 +846,7 @@ impl Example {
         })
     }
 
-    /// Construct an [`Example`] by building `reference` from a strongly typed [`ExampleDict`] (`DQ-178`).
+    /// Construct an [`Example`] by building `reference` from a strongly typed [`ExampleDict`].
     pub fn from_dict(predicted: Doc, dict: &ExampleDict) -> Result<Self> {
         let vocab = Arc::clone(predicted.vocab());
         let (words, spaces): (Vec<String>, Option<Vec<bool>>) = match &dict.words {
@@ -1066,7 +1088,7 @@ impl Example {
         Self::new(predicted, reference)
     }
 
-    /// Export this [`Example`]'s reference annotations as an [`ExampleDict`] (`DQ-178`).
+    /// Export this [`Example`]'s reference annotations as an [`ExampleDict`].
     pub fn to_dict(&self) -> Result<ExampleDict> {
         let mut words = Vec::with_capacity(self.reference.len());
         let mut spaces = Vec::with_capacity(self.reference.len());
@@ -1173,7 +1195,7 @@ impl Example {
         self.predicted.is_empty()
     }
 
-    /// Split this [`Example`] into per-sentence [`Example`] instances based on `reference.sents` (`DQ-178`).
+    /// Split this [`Example`] into per-sentence [`Example`] instances based on `reference.sents`.
     pub fn split_sents(&self) -> Result<Vec<Example>> {
         if !self.reference.has_annotation(AttrId::SentStart) {
             return Ok(vec![self.clone()]);
@@ -1199,7 +1221,7 @@ impl Example {
         Ok(out)
     }
 
-    /// Return gold token attribute integer values aligned to `predicted` token positions (`DQ-178`).
+    /// Return gold token attribute integer values aligned to `predicted` token positions.
     ///
     /// Matches `Example.get_aligned(field, as_string=False)`: 1-to-1 alignments yield the gold
     /// value, many-to-1 alignments collapse to that value iff all aligned gold tokens agree, and
@@ -1243,7 +1265,7 @@ impl Example {
         output
     }
 
-    /// Return gold token attribute string values aligned to `predicted` token positions (`DQ-178`).
+    /// Return gold token attribute string values aligned to `predicted` token positions.
     pub fn get_aligned_strings(&self, attr: AttrId) -> Result<Vec<Option<String>>> {
         let ids = self.get_aligned_attr(attr);
         let strings = self.reference.vocab().strings();
@@ -1269,7 +1291,7 @@ impl Example {
         Ok(out)
     }
 
-    /// Return aligned `(x_ents, biluo_tags)` for named entity recognition (`DQ-178`).
+    /// Return aligned `(x_ents, biluo_tags)` for named entity recognition.
     #[must_use]
     pub fn get_aligned_ents_and_ner(&self) -> (Vec<SpanRecord>, Vec<Option<String>>) {
         if !self.reference.has_annotation(AttrId::EntIob) {
@@ -1319,14 +1341,14 @@ impl Example {
         (x_ents, x_tags)
     }
 
-    /// Return aligned per-token BILUO NER tags (`None` for missing/unaligned tokens) (`DQ-178`).
+    /// Return aligned per-token BILUO NER tags (`None` for missing/unaligned tokens).
     #[must_use]
     pub fn get_aligned_ner(&self) -> Vec<Option<String>> {
         self.get_aligned_ents_and_ner().1
     }
 
     /// Return aligned dependency `(heads, deps)` for `predicted`, optionally projectivizing
-    /// non-projective gold trees with Nivre & Nilsson (2005) `||` decoration (`DQ-178`).
+    /// non-projective gold trees with Nivre & Nilsson (2005) `||` decoration.
     pub fn get_aligned_parse(&self, projectivize: bool) -> Result<AlignedParse> {
         let mut heads: Vec<usize> = Vec::with_capacity(self.reference.len());
         let mut deps: Vec<String> = Vec::with_capacity(self.reference.len());
@@ -1380,7 +1402,7 @@ impl Example {
         Ok((aligned_heads, aligned_deps))
     }
 
-    /// Return aligned `SENT_START` flags for `predicted` (`None` if reference lacks sentence starts) (`DQ-178`).
+    /// Return aligned `SENT_START` flags for `predicted` (`None` if reference lacks sentence starts).
     #[must_use]
     pub fn get_aligned_sent_starts(&self) -> Vec<Option<bool>> {
         if !self.reference.has_annotation(AttrId::SentStart) {
@@ -1402,7 +1424,7 @@ impl Example {
         sent_starts
     }
 
-    /// Project spans from `predicted` (`x`) onto `reference` (`y`) (`DQ-178`).
+    /// Project spans from `predicted` (`x`) onto `reference` (`y`).
     #[must_use]
     pub fn get_aligned_spans_x2y(
         &self,
@@ -1418,7 +1440,7 @@ impl Example {
         )
     }
 
-    /// Project spans from `reference` (`y`) onto `predicted` (`x`) (`DQ-178`).
+    /// Project spans from `reference` (`y`) onto `predicted` (`x`).
     #[must_use]
     pub fn get_aligned_spans_y2x(
         &self,

@@ -1,5 +1,5 @@
 //! Layer 7 pipeline component training, initialization, rehearsal, and evaluation
-//! implementations (`DQ-188`, `DQ-189`, `DQ-191`~`DQ-197`).
+//! implementations.
 
 pub mod common;
 pub mod edit_tree_lemmatizer;

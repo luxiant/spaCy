@@ -1,5 +1,5 @@
 //! Core lightweight Thinc model engine: [`ThincValue`], [`ModelContext`], [`LayerOp`],
-//! [`Backprop`], and lock-free [`Model`] (`DQ-127`, `DQ-130`).
+//! [`Backprop`], and lock-free [`Model`].
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,7 +17,7 @@ use crate::thinc::random::Rng;
 // DD:DQ-127 — Define ThincValue, ModelContext<'a>, LayerOp, Backprop, and lock-free Send+Sync Model separating predict(&self) from Backprop::apply(&mut Model).
 // DD:DQ-130 — Support path-based Model::refs (get_ref, get_ref_mut, has_ref) without reference cycles.
 
-/// Strongly typed tensor and sequence exchange value flowing between Thinc layers (`DQ-127`).
+/// Strongly typed tensor and sequence exchange value flowing between Thinc layers.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThincValue {
     /// 1D `f32` vector.
@@ -141,7 +141,7 @@ impl ThincValue {
     }
 }
 
-/// Immutable forward-pass execution context supplying the [`Ops`] backend and borrowed [`Doc`] slice (`DQ-127`).
+/// Immutable forward-pass execution context supplying the [`Ops`] backend and borrowed [`Doc`] slice.
 #[derive(Clone, Copy)]
 pub struct ModelContext<'a> {
     /// Linear algebra and neural kernel backend.
@@ -193,7 +193,7 @@ impl fmt::Debug for ModelContext<'_> {
 
 type BackpropFn = Box<dyn FnOnce(ThincValue, &mut Model, &dyn Ops) -> Result<ThincValue> + Send>;
 
-/// One-shot backward-pass closure accumulating parameter gradients into `&mut Model` (`DQ-127`).
+/// One-shot backward-pass closure accumulating parameter gradients into `&mut Model`.
 pub struct Backprop {
     func: BackpropFn,
 }
@@ -273,7 +273,7 @@ pub trait LayerOp: Send + Sync + fmt::Debug {
     }
 }
 
-/// Tree-structured neural network model owning parameters, gradients, child layers, and path-based logical `refs` (`DQ-127`, `DQ-130`).
+/// Tree-structured neural network model owning parameters, gradients, child layers, and path-based logical `refs`.
 ///
 /// Satisfies `Send + Sync` with zero internal locks during [`Model::predict`].
 #[derive(Clone)]
@@ -543,7 +543,7 @@ impl Model {
         matches!(self.refs.get(name), Some(Some(_)))
     }
 
-    /// Retrieve a shared reference to the descendant registered under logical name `name` (`DQ-130`).
+    /// Retrieve a shared reference to the descendant registered under logical name `name`.
     pub fn get_ref(&self, name: &str) -> Result<&Model> {
         let Some(entry) = self.refs.get(name) else {
             return Err(SpacyError::Tensor(format!(
@@ -565,7 +565,7 @@ impl Model {
         })
     }
 
-    /// Retrieve a mutable reference to the descendant registered under logical name `name` (`DQ-130`).
+    /// Retrieve a mutable reference to the descendant registered under logical name `name`.
     pub fn get_ref_mut(&mut self, name: &str) -> Result<&mut Model> {
         let path = match self.refs.get(name) {
             Some(Some(p)) => p.clone(),

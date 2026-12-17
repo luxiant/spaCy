@@ -1,5 +1,5 @@
 //! Layer 5 rule-based matching engines (`Matcher`, `PhraseMatcher`, `DependencyMatcher`),
-//! common match types, `filter_spans`, and Levenshtein utilities (`DQ-86`~`DQ-91`).
+//! common match types, `filter_spans`, and Levenshtein utilities.
 
 pub mod dependency_matcher;
 pub mod levenshtein;

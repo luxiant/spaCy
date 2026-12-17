@@ -1,5 +1,5 @@
 //! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for
-//! [`EditTreeLemmatizer`] (`"trainable_lemmatizer"`) (`DQ-194`).
+//! [`EditTreeLemmatizer`] (`"trainable_lemmatizer"`).
 
 use std::collections::BTreeMap;
 

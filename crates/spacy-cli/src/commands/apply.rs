@@ -1,5 +1,5 @@
 //! `spacy apply` subcommand delegating to `spacy::load_with_options`, `Language::pipe_with_options`,
-//! and `DocBin::to_disk` (`DQ-222`, `DQ-223`).
+//! and `DocBin::to_disk`.
 
 use std::collections::BTreeMap;
 use std::fs;

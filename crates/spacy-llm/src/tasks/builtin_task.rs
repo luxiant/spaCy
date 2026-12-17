@@ -1,5 +1,5 @@
 //! Compositional task cores ([`BuiltinTaskCore`], [`LabelledTaskCore`]) shared across built-in
-//! LLM tasks (`DQ-323`).
+//! LLM tasks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -395,7 +395,7 @@ struct SerializedTaskCfg {
 }
 
 /// Compositional labelled task core extending [`BuiltinTaskCore`] with deterministic label
-/// management, optional label definitions, and normalized lookup mapping (`DQ-323`).
+/// management, optional label definitions, and normalized lookup mapping.
 #[derive(Debug, Clone)]
 pub struct LabelledTaskCore {
     /// Underlying template, example, sharding, normalizer, and serialization core.

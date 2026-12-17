@@ -1,19 +1,34 @@
-# spacy-udpipe
+# spacy-resf-udpipe
 
-`spacy-udpipe` is an independent MIT-licensed adapter crate that connects the pure-Rust `udpipe-resf` inference engine to the `spacy` Rust workspace through the polymorphic `DocTokenizer` boundary.
+Independent MIT-licensed `DocTokenizer` adapter crate connecting the pure-Rust `udpipe-resf` inference engine to [`spacy-resf`](https://github.com/luxiant/spacy) pipelines.
 
-## Scope and Isolation
-
-- Implements `UDPipeTokenizer` (`DocTokenizer + Send + Sync`) for lock-free concurrent inference with `is_serializable() == false` and explicit `explain()` rejection.
-- Runs direct struct-level inference (`InputFormat::read_sentences` -> `Model::annotate_batch` -> `Doc`) without CoNLL-U string round-trips, and shares the same Universal Dependencies mapper with offline `conllu_to_doc`.
-- Isolates all `udpipe-resf` types and errors behind opaque wrappers and `SpacyError`.
-- Depends only on `udpipe-resf` default inference features (`train` and `candle-core` remain disabled) and unidirectional core crates (`spacy-rules`, `spacy-language`, `spacy-core`, `spacy-infra`).
+All `udpipe-resf` types and errors are isolated behind opaque wrappers (`UDPipeTokenizer`, `UDPipeOptions`) and `SpacyError`. Default inference uses `udpipe-resf` without `train` or `candle-core` dependencies.
 
 ## Usage
 
+```toml
+[dependencies]
+spacy-resf-udpipe = "1.0"
+```
+
+### Offline CoNLL-U Conversion
+
+```rust
+use std::sync::Arc;
+use spacy_core::Vocab;
+use spacy_udpipe::conllu_to_doc;
+
+fn main() -> spacy_infra::error::Result<()> {
+    let conllu = "1\tCats\tcat\tNOUN\tNNS\tNumber=Plur\t2\tnsubj\t_\t_\n2\tsleep\tsleep\tVERB\tVBP\tTense=Pres\t0\troot\t_\t_\n\n";
+    let doc = conllu_to_doc(Arc::new(Vocab::new()), conllu)?;
+    assert_eq!(doc.len(), 2);
+    Ok(())
+}
+```
+
 ### Load a Local Model File
 
-```rust,no_run
+```rust
 use spacy_udpipe::{UDPipeOptions, load_from_path_with_options};
 
 fn main() -> spacy_infra::error::Result<()> {
@@ -25,9 +40,9 @@ fn main() -> spacy_infra::error::Result<()> {
 }
 ```
 
-### Restore a Saved Pipeline via RegistryHub
+### Restore a Saved Pipeline via `RegistryHub`
 
-```rust,no_run
+```rust
 use spacy_infra::registry::RegistryHub;
 use spacy_language::language::{FromConfigOptions, Language};
 use spacy_rules::{builtin_factory_registry, builtin_language_registry};
@@ -53,10 +68,10 @@ fn main() -> spacy_infra::error::Result<()> {
 }
 ```
 
-## Licensing and Attribution
+## License and Attribution
 
-- This crate (`spacy-udpipe`) is licensed under the **MIT License**.
+- This crate (`spacy-resf-udpipe`) is licensed under the **MIT License**. See the root [LICENSE](https://github.com/luxiant/spacy/blob/main/LICENSE).
 - The API design draws from the original Python [TakeLab/spacy-udpipe](https://github.com/TakeLab/spacy-udpipe) project (MIT License).
 - This crate depends on [`udpipe-resf`](https://crates.io/crates/udpipe-resf), which is licensed under the **Mozilla Public License 2.0 (MPL-2.0)**. Because Rust crates are statically linked into downstream binaries, consumers distributing compiled artifacts that incorporate `udpipe-resf` must preserve MPL-2.0 file-level source availability for the `udpipe-resf` component. Upstream source code is available at:
-  - Repository: https://github.com/luxiant/udpipe
-  - Crate registry: https://crates.io/crates/udpipe-resf
+  - Repository: <https://github.com/luxiant/udpipe>
+  - Crate registry: <https://crates.io/crates/udpipe-resf>

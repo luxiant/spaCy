@@ -334,7 +334,7 @@ pub type ExtSetter = Arc<dyn Fn(ExtObjectMut<'_>, ExtValue) -> Result<()> + Send
 /// Callback type for callable methods on [`ExtensionSpec::Method`].
 pub type ExtMethod = Arc<dyn Fn(ExtObject<'_>, &[ExtValue]) -> Result<ExtValue> + Send + Sync>;
 
-/// Mutually exclusive definition of a custom extension attribute (`DQ-52`).
+/// Mutually exclusive definition of a custom extension attribute.
 ///
 /// Prevents invalid combinations (such as registering a `setter` without a `getter`,
 /// or combining `default` with `method`) at compile time.

@@ -1,4 +1,4 @@
-//! Internal diagnostic logging helpers wrapping `tracing` behind crate-private functions (`DQ-59`, `DQ-125`).
+//! Internal diagnostic logging helpers wrapping `tracing` behind crate-private functions.
 
 // DD:DQ-59 — Isolate tracing facade calls behind internal helper functions.
 // DD:DQ-125 — Reuse workspace tracing dependency without adding subscriber crates.

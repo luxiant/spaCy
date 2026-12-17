@@ -1,6 +1,6 @@
 //! Internal structured diagnostic helpers wrapping `tracing` for `spacy-transformers`.
 //!
-//! No `tracing` types or traits appear in the public API surface (`DQ-3`, `DQ-288`).
+//! No `tracing` types or traits appear in the public API surface.
 
 // DD:DQ-3 — Isolate tracing facade behind crate-internal diagnostic helpers.
 // DD:DQ-288 — Emit structured truncation warnings via spacy_transformers::diag.

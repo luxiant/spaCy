@@ -1,7 +1,7 @@
-//! Zero-dependency local HTTP/1.1 preview server (`std::net::TcpListener`) (`DQ-218`).
+//! Zero-dependency local HTTP/1.1 preview server (`std::net::TcpListener`).
 //!
 //! Strictly gated behind `#[cfg(not(target_arch = "wasm32"))]` so the pure rendering core
-//! remains `wasm32`-compatible (`DQ-216`).
+//! remains `wasm32`-compatible.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -157,7 +157,42 @@ impl Drop for DisplacyServer {
     }
 }
 
-/// Render `docs` with `page = true` and serve them on the calling thread until interrupted.
+/// Renders `docs` as a complete HTML page and serves them over a bounded
+/// loopback HTTP/1.1 preview server until interrupted.
+///
+/// Corresponds to Python `spacy.displacy.serve(docs, style=..., options=..., host=..., port=...)`.
+///
+/// # Arguments
+///
+/// - `docs`: Slice of documents to render with `page = true`.
+/// - `style`: Visualization style ([`DisplacyStyle`]).
+/// - `options`: Rendering configuration ([`RenderOptions`]).
+/// - `serve_options`: Bind host, port, and auto-port settings ([`ServeOptions`]).
+///
+/// # Errors
+///
+/// Returns an I/O error if binding the TCP listener fails or rendering errors.
+///
+/// # Differences from Upstream
+///
+/// Enforces 5-second read/write timeouts, a 16 KiB header cap (`431`), a maximum
+/// of 16 concurrent connections (`503`), and panic isolation per worker thread.
+/// Unavailable on `wasm32`.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use std::sync::Arc;
+/// use spacy_core::{Doc, Vocab};
+/// use spacy_displacy::{DisplacyStyle, RenderOptions, ServeOptions, serve};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Arc::new(Vocab::new());
+/// let doc = Doc::from_words(vocab, &["Hello", "world"], None)?;
+/// serve(&[&doc], DisplacyStyle::Ent, &RenderOptions::default(), &ServeOptions::default())?;
+/// # Ok(())
+/// # }
+/// ```
 pub fn serve(
     docs: &[&Doc],
     style: DisplacyStyle,

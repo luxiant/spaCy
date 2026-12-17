@@ -1,5 +1,5 @@
 //! Owned `Send + Sync` dynamic oracle ([`BiluoGoldState`]) and [`TransitionOracle`]
-//! implementation for [`BiluoPushDown`] (`DQ-195`).
+//! implementation for [`BiluoPushDown`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +15,7 @@ use crate::traits::TransitionOracle;
 
 // DD:DQ-195 — Implement BiluoPushDown dynamic oracle supporting aligned BILUO tags, missing "-", preset entities, and incorrect_spans_key forbidden spans (E868/E869).
 
-/// Compiled per-token gold BILUO move and interned entity label (`DQ-195`).
+/// Compiled per-token gold BILUO move and interned entity label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoldNerToken {
     /// BILUO action ID (`MISSING`, `BEGIN`, `IN`, `LAST`, `UNIT`, `OUT`).
@@ -24,7 +24,7 @@ pub struct GoldNerToken {
     pub label: HashId,
 }
 
-/// Owned forbidden entity span from `incorrect_spans_key` (`DQ-195`).
+/// Owned forbidden entity span from `incorrect_spans_key`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ForbiddenSpan {
     /// Start token index in predicted `Doc` (inclusive).
@@ -35,7 +35,7 @@ pub struct ForbiddenSpan {
     pub label: HashId,
 }
 
-/// Fully owned, `Send + Sync` compiled gold NER state for one document (`DQ-195`).
+/// Fully owned, `Send + Sync` compiled gold NER state for one document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BiluoGoldState {
     /// Per-token gold BILUO moves aligned to `example.predicted`.
@@ -45,7 +45,7 @@ pub struct BiluoGoldState {
 }
 
 impl BiluoGoldState {
-    /// Compile a [`BiluoGoldState`] from an [`Example`] using `moves` (`DQ-195`).
+    /// Compile a [`BiluoGoldState`] from an [`Example`] using `moves`.
     pub fn from_example(moves: &BiluoPushDown, example: &Example) -> Result<Self> {
         let (ner_ents, ner_tags) = example.get_aligned_ents_and_ner();
         let mut ner = Vec::with_capacity(ner_tags.len());
@@ -157,7 +157,7 @@ pub fn biluo_has_gold(moves: &BiluoPushDown, example: &Example) -> bool {
 }
 
 /// Collect `BiluoPushDown` action frequency table from `examples`, matching upstream
-/// `BiluoPushDown.get_actions` (`DQ-195`, `DQ-196`).
+/// `BiluoPushDown.get_actions`.
 pub fn biluo_get_actions(
     examples: &[Example],
     min_freq: usize,
@@ -308,7 +308,7 @@ fn biluo_action_cost(state: &StateClass, gold: &BiluoGoldState, move_id: u8, lab
     }
 }
 
-/// Fill `is_valid` and `costs` for all transitions of `moves` (`DQ-195`).
+/// Fill `is_valid` and `costs` for all transitions of `moves`.
 pub fn set_biluo_costs(
     moves: &BiluoPushDown,
     state: &StateClass,

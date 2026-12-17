@@ -1,6 +1,6 @@
 //! Opaque `minijinja` prompt template wrappers, neutral [`ExtValue`]-backed [`TemplateContext`],
 //! Python-compatible template method/function bridges, and all 16 statically embedded `.jinja`
-//! template assets (`DQ-3`, `DQ-318`, `DQ-321`, `DQ-331`–`DQ-338`).
+//! template assets.
 
 use std::collections::BTreeMap;
 use std::fmt;

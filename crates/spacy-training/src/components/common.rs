@@ -1,5 +1,5 @@
 //! Shared `TrainableComponent` validation, Thinc-compatible loss/gradient functions,
-//! optimizer update helpers, and tutor-model rehearsal utilities (`DQ-189`).
+//! optimizer update helpers, and tutor-model rehearsal utilities.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ use crate::optimizer::Optimizer;
 /// Small constant matching upstream `thinc/loss.py::CosineDistance` zero-vector guard.
 pub const COSINE_EPS: f32 = 1e-8;
 
-/// Validate a dropout probability strictly in `[0.0, 1.0)` (`DQ-189`).
+/// Validate a dropout probability strictly in `[0.0, 1.0)`.
 pub fn validate_dropout(drop: f32) -> Result<()> {
     if !drop.is_finite() || !(0.0..1.0).contains(&drop) {
         return Err(SpacyError::InvalidInput(format!(
@@ -28,7 +28,7 @@ pub fn validate_dropout(drop: f32) -> Result<()> {
     Ok(())
 }
 
-/// Verify that a computed scalar loss is finite, returning [`SpacyError::Tensor`] otherwise (`DQ-189`).
+/// Verify that a computed scalar loss is finite, returning [`SpacyError::Tensor`] otherwise.
 pub fn validate_finite_loss(loss: f64, component: &str) -> Result<f64> {
     if !loss.is_finite() {
         return Err(SpacyError::Tensor(format!(
@@ -38,7 +38,7 @@ pub fn validate_finite_loss(loss: f64, component: &str) -> Result<f64> {
     Ok(loss)
 }
 
-/// Verify that every element in `mat` is finite, returning [`SpacyError::Tensor`] otherwise (`DQ-189`).
+/// Verify that every element in `mat` is finite, returning [`SpacyError::Tensor`] otherwise.
 pub fn validate_finite_floats2d(mat: &Floats2d, context: &str) -> Result<()> {
     let slice = mat.as_slice()?;
     for (idx, &v) in slice.iter().enumerate() {
@@ -58,7 +58,7 @@ pub fn ensure_loss_key(losses: Option<&mut BTreeMap<String, f64>>, name: &str) {
     }
 }
 
-/// Validate `loss` is finite and accumulate it into `losses[name]` when `losses` is `Some` (`DQ-189`).
+/// Validate `loss` is finite and accumulate it into `losses[name]` when `losses` is `Some`.
 pub fn accumulate_loss(
     losses: Option<&mut BTreeMap<String, f64>>,
     name: &str,
@@ -72,7 +72,7 @@ pub fn accumulate_loss(
 }
 
 /// Derive a deterministic per-step PRNG seed from optional `base_seed`, `component_name`,
-/// batch token content (`compute_batch_id`), and optimizer update count (`DQ-189`).
+/// batch token content (`compute_batch_id`), and optimizer update count.
 #[must_use]
 pub fn derive_step_seed(
     base_seed: Option<u64>,
@@ -91,7 +91,7 @@ pub fn derive_step_seed(
     hash64(&bytes, 0x9e37_79b9_7f4a_7c15)
 }
 
-/// Apply accumulated gradients in `core` using `sgd.update_model_named(core.name(), ...)` (`DQ-189`).
+/// Apply accumulated gradients in `core` using `sgd.update_model_named(core.name(),...)`.
 pub fn finish_update_core(core: &mut TrainablePipeCore, sgd: &mut Optimizer) -> Result<()> {
     let name = core.name().to_string();
     let ops = core.ops_arc();
@@ -99,7 +99,7 @@ pub fn finish_update_core(core: &mut TrainablePipeCore, sgd: &mut Optimizer) -> 
 }
 
 /// Convert integer class indices `targets` into a `(targets.len(), n_classes)` one-hot or
-/// label-smoothed probability matrix matching `thinc/util.py::to_categorical` (`DQ-189`).
+/// label-smoothed probability matrix matching `thinc/util.py::to_categorical`.
 pub fn to_categorical(
     targets: &[usize],
     n_classes: usize,
@@ -145,7 +145,7 @@ pub fn to_categorical(
     Floats2d::from_vec(targets.len(), n_classes, data)
 }
 
-/// Compute Thinc `CategoricalCrossentropy` gradient and squared-gradient loss (`DQ-189`).
+/// Compute Thinc `CategoricalCrossentropy` gradient and squared-gradient loss.
 ///
 /// Mirrors `thinc/loss.py::CategoricalCrossentropy`:
 /// - `targets[i] == None` masks row `i` to all zeros (missing annotation).
@@ -240,7 +240,7 @@ pub fn categorical_crossentropy(
 }
 
 /// Compute Thinc `SequenceCategoricalCrossentropy` gradients and total loss over a batch of
-/// per-document score matrices (`DQ-189`).
+/// per-document score matrices.
 ///
 /// Matches `thinc/loss.py::SequenceCategoricalCrossentropy`: inner `CategoricalCrossentropy`
 /// runs with `normalize = false`, then each document gradient is divided by `guesses.len()` when
@@ -293,7 +293,7 @@ pub fn sequence_categorical_crossentropy(
     Ok((d_scores, total_loss))
 }
 
-/// Compute Thinc `L2Distance` gradient `(guesses - truths) [/ nrows]` and loss `sum(d^2)` (`DQ-189`).
+/// Compute Thinc `L2Distance` gradient `(guesses - truths) [/ nrows]` and loss `sum(d^2)`.
 pub fn l2_distance(
     guesses: &Floats2d,
     truths: &Floats2d,
@@ -331,7 +331,7 @@ pub fn l2_distance(
     Ok((Floats2d::from_vec(nrows, ncols, grad)?, loss))
 }
 
-/// Compute Thinc `CosineDistance` gradient and loss matching `thinc/loss.py::CosineDistance` (`DQ-189`).
+/// Compute Thinc `CosineDistance` gradient and loss matching `thinc/loss.py::CosineDistance`.
 pub fn cosine_distance(
     guesses: &Floats2d,
     truths: &Floats2d,
@@ -402,7 +402,7 @@ pub fn cosine_distance(
     Ok((Floats2d::from_vec(nrows, ncols, grad)?, total_loss))
 }
 
-/// Shared rehearsal helper for models outputting `ThincValue::Floats2dList` (`DQ-189`).
+/// Shared rehearsal helper for models outputting `ThincValue::Floats2dList`.
 ///
 /// When `core.rehearsal_model()` is present, regresses current predictions toward the frozen
 /// tutor model outputs using `(guesses - tutor) / n_docs` and accumulates `sum(d^2)` into
@@ -483,7 +483,7 @@ pub fn rehearse_floats2d_list_model(
     Ok(())
 }
 
-/// Shared rehearsal helper for models outputting `ThincValue::Floats2d` (`DQ-189`).
+/// Shared rehearsal helper for models outputting `ThincValue::Floats2d`.
 pub fn rehearse_floats2d_model(
     core: &mut TrainablePipeCore,
     docs: &[Doc],

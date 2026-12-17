@@ -1,5 +1,5 @@
 //! Explicit per-`Vocab` `Doc._.trf_data` extension registration and strongly typed [`TrfDocExt`]
-//! sharing a single `Doc::user_data` storage slot (`DQ-291`).
+//! sharing a single `Doc::user_data` storage slot.
 
 use spacy_core::tokens::doc::Doc;
 use spacy_core::tokens::underscore::{ExtValue, ExtensionSpec, ExtensionTarget, UserDataKey};
@@ -57,7 +57,7 @@ pub fn ensure_trf_extensions_named(vocab: &Vocab, attr_name: &str) -> Result<()>
 }
 
 /// Strongly typed extension trait accessing [`TransformerData`] directly from the same
-/// `Doc::user_data` slot used by dynamic `doc.ext().get("trf_data")` (`DQ-291`).
+/// `Doc::user_data` slot used by dynamic `doc.ext().get("trf_data")`.
 pub trait TrfDocExt {
     /// Read [`TransformerData`] from the default `"trf_data"` slot (returning `None` if unset or `Null`).
     fn trf_data(&self) -> Result<Option<TransformerData>>;

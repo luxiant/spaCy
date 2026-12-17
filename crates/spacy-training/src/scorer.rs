@@ -1,6 +1,5 @@
 //! Unified evaluation engine: [`PRFScore`], [`ROCAUCScore`], neutral [`ScoreValue`]/[`ScoreMap`],
-//! independent per-annotation scoring functions, [`Scorer`], and weight-combination helpers
-//! (`DQ-181`, `DQ-182`).
+//! independent per-annotation scoring functions, [`Scorer`], and weight-combination helpers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Add, AddAssign};
@@ -23,7 +22,7 @@ const PRF_EPS: f64 = 1e-100;
 const ROC_CUMSUM_RTOL: f64 = 1e-5;
 const ROC_CUMSUM_ATOL: f64 = 1e-8;
 
-/// Precision, recall, and F1 summary triple (`{"p": ..., "r": ..., "f": ...}`) (`DQ-181`).
+/// Precision, recall, and F1 summary triple (`{"p":..., "r":..., "f":...}`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PrfSummary {
     /// Precision in `[0.0, 1.0]`.
@@ -34,7 +33,7 @@ pub struct PrfSummary {
     pub f: f64,
 }
 
-/// Precision / recall / F1 accumulator matching `spacy.scorer.PRFScore` (`DQ-181`).
+/// Precision / recall / F1 accumulator matching `spacy.scorer.PRFScore`.
 ///
 /// Returns `0.0` instead of `NaN` whenever the denominator is zero.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -146,7 +145,7 @@ impl AddAssign for PRFScore {
     }
 }
 
-/// Pure safe Rust binary ROC-AUC accumulator using trapezoidal integration (`DQ-181`).
+/// Pure safe Rust binary ROC-AUC accumulator using trapezoidal integration.
 ///
 /// Mirrors `spacy.scorer.ROCAUCScore` without external numerical crates.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -283,7 +282,7 @@ impl ROCAUCScore {
     }
 }
 
-/// Neutral, `serde_json`-free value model representing spaCy evaluation metrics (`DQ-181`, `DQ-3`).
+/// Neutral, `serde_json`-free value model representing spaCy evaluation metrics.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScoreValue {
     /// Numeric scalar metric (e.g. `token_acc`, `ents_f`, `dep_las`).
@@ -298,10 +297,10 @@ pub enum ScoreValue {
     PerTypeScalar(BTreeMap<String, Option<f64>>),
 }
 
-/// Deterministic ordered map of evaluation metric names to [`ScoreValue`] (`DQ-181`).
+/// Deterministic ordered map of evaluation metric names to [`ScoreValue`].
 pub type ScoreMap = BTreeMap<String, ScoreValue>;
 
-/// Neutral JSON proxy for serializing [`ScoreValue`] without exposing `serde_json` (`DQ-3`).
+/// Neutral JSON proxy for serializing [`ScoreValue`] without exposing `serde_json`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 enum ScoreJsonProxy {
@@ -328,7 +327,7 @@ impl ScoreValue {
         matches!(self, Self::None)
     }
 
-    /// Convert this [`ScoreValue`] into a crate-owned [`ExtValue`] (`DQ-181`).
+    /// Convert this [`ScoreValue`] into a crate-owned [`ExtValue`].
     #[must_use]
     pub fn to_ext_value(&self) -> ExtValue {
         match self {
@@ -362,7 +361,7 @@ impl ScoreValue {
         }
     }
 
-    /// Reconstruct a [`ScoreValue`] from an [`ExtValue`] (`DQ-181`).
+    /// Reconstruct a [`ScoreValue`] from an [`ExtValue`].
     pub fn from_ext_value(val: &ExtValue) -> Result<Self> {
         match val {
             ExtValue::Null => Ok(Self::None),
@@ -427,7 +426,7 @@ impl ScoreValue {
         }
     }
 
-    /// Serialize this [`ScoreValue`] to a deterministic JSON string (`DQ-181`).
+    /// Serialize this [`ScoreValue`] to a deterministic JSON string.
     pub fn to_json_str(&self) -> Result<String> {
         json_dumps(&self.to_json_proxy())
     }
@@ -443,7 +442,7 @@ fn ext_as_f64(val: Option<&ExtValue>) -> Result<f64> {
     }
 }
 
-/// Convert a [`ScoreMap`] into an [`ExtValue::Map`] (`DQ-181`).
+/// Convert a [`ScoreMap`] into an [`ExtValue::Map`].
 #[must_use]
 pub fn score_map_to_ext_value(scores: &ScoreMap) -> ExtValue {
     let map = scores
@@ -453,7 +452,7 @@ pub fn score_map_to_ext_value(scores: &ScoreMap) -> ExtValue {
     ExtValue::Map(map)
 }
 
-/// Reconstruct a [`ScoreMap`] from an [`ExtValue::Map`] (`DQ-181`).
+/// Reconstruct a [`ScoreMap`] from an [`ExtValue::Map`].
 pub fn score_map_from_ext_value(val: &ExtValue) -> Result<ScoreMap> {
     let ExtValue::Map(map) = val else {
         return Err(SpacyError::InvalidInput(String::from(
@@ -467,14 +466,14 @@ pub fn score_map_from_ext_value(val: &ExtValue) -> Result<ScoreMap> {
     Ok(out)
 }
 
-/// Serialize a [`ScoreMap`] to a deterministic UTF-8 JSON object string (`DQ-181`).
+/// Serialize a [`ScoreMap`] to a deterministic UTF-8 JSON object string.
 pub fn score_map_to_json_str(scores: &ScoreMap) -> Result<String> {
     let proxy: BTreeMap<&String, ScoreJsonProxy> =
         scores.iter().map(|(k, v)| (k, v.to_json_proxy())).collect();
     json_dumps(&proxy)
 }
 
-/// Score tokenization accuracy and character-span PRF (`token_acc`, `token_p`, `token_r`, `token_f`) (`DQ-182`).
+/// Score tokenization accuracy and character-span PRF (`token_acc`, `token_p`, `token_r`, `token_f`).
 #[must_use]
 pub fn score_tokenization(examples: &[Example]) -> ScoreMap {
     let mut acc_score = PRFScore::new();
@@ -537,7 +536,7 @@ pub fn score_tokenization(examples: &[Example]) -> ScoreMap {
     out
 }
 
-/// Score a token-level attribute (`tag`, `pos`, `morph`, `lemma`, etc.) returning `{attr_name}_acc` (`DQ-182`).
+/// Score a token-level attribute (`tag`, `pos`, `morph`, `lemma`, etc.) returning `{attr_name}_acc`.
 pub fn score_token_attr(examples: &[Example], attr: AttrId, attr_name: &str) -> Result<ScoreMap> {
     let mut tag_score = PRFScore::new();
 
@@ -605,7 +604,7 @@ fn token_attr_id(token: &spacy_core::tokens::token::Token<'_>, attr: AttrId) -> 
     }
 }
 
-/// Score UFEATS morphological features (`{attr_name}_micro_p/r/f` and `{attr_name}_per_feat`) (`DQ-182`).
+/// Score UFEATS morphological features (`{attr_name}_micro_p/r/f` and `{attr_name}_per_feat`).
 pub fn score_token_attr_per_feat(
     examples: &[Example],
     attr: AttrId,
@@ -715,7 +714,7 @@ pub fn score_token_attr_per_feat(
     Ok(out)
 }
 
-/// Score syntactic dependencies (`{attr_name}_uas`, `{attr_name}_las`, `{attr_name}_las_per_type`) (`DQ-182`).
+/// Score syntactic dependencies (`{attr_name}_uas`, `{attr_name}_las`, `{attr_name}_las_per_type`).
 ///
 /// Mirrors `spacy.scorer.Scorer.score_deps` and `parser_score`: lowercases dependency labels and
 /// skips labels in `ignore_labels` (typically `&["p", "punct"]`).
@@ -846,14 +845,14 @@ pub fn score_deps(
     Ok(out)
 }
 
-/// Score sentence segmentation (`sents_p`, `sents_r`, `sents_f`) (`DQ-182`).
+/// Score sentence segmentation (`sents_p`, `sents_r`, `sents_f`).
 pub fn score_sents(examples: &[Example]) -> Result<ScoreMap> {
     let mut scores = score_spans(examples, "sents", None, true, false)?;
     scores.remove("sents_per_type");
     Ok(scores)
 }
 
-/// Score labeled or unlabeled spans (`{attr}_p`, `{attr}_r`, `{attr}_f`, and optional `{attr}_per_type`) (`DQ-182`).
+/// Score labeled or unlabeled spans (`{attr}_p`, `{attr}_r`, `{attr}_f`, and optional `{attr}_per_type`).
 ///
 /// - When `spans_key` is `Some(key)`, reads spans from `doc.spans()[key]` and skips documents
 ///   whose `reference` lacks `key`.
@@ -1021,7 +1020,7 @@ fn resolve_span_label(doc: &spacy_core::tokens::doc::Doc, label_id: u64) -> Resu
     }
 }
 
-/// Score named entities (`ents_p`, `ents_r`, `ents_f`, `ents_per_type`) matching `spacy.scorer.get_ner_prf` (`DQ-182`).
+/// Score named entities (`ents_p`, `ents_r`, `ents_f`, `ents_per_type`) matching `spacy.scorer.get_ner_prf`.
 pub fn get_ner_prf(examples: &[Example]) -> Result<ScoreMap> {
     let mut score_per_type: BTreeMap<String, PRFScore> = BTreeMap::new();
 
@@ -1096,7 +1095,7 @@ pub fn get_ner_prf(examples: &[Example]) -> Result<ScoreMap> {
     Ok(out)
 }
 
-/// Score document-level text categorization (`Doc.cats`) matching `spacy.scorer.Scorer.score_cats` (`DQ-182`).
+/// Score document-level text categorization (`Doc.cats`) matching `spacy.scorer.Scorer.score_cats`.
 pub fn score_cats(
     examples: &[Example],
     attr: &str,
@@ -1297,7 +1296,7 @@ fn max_cat_entry<'a>(cats: &BTreeMap<&'a str, f64>) -> Option<(&'a str, f64)> {
 }
 
 /// Score named entity linking (`nel_score`, `nel_score_desc`, `nel_micro_p/r/f`,
-/// `nel_macro_p/r/f`, `nel_f_per_type`) matching `spacy.scorer.Scorer.score_links` (`DQ-182`).
+/// `nel_macro_p/r/f`, `nel_f_per_type`) matching `spacy.scorer.Scorer.score_links`.
 pub fn score_links(examples: &[Example], negative_labels: &[&str]) -> Result<ScoreMap> {
     let neg_set: BTreeSet<&str> = negative_labels.iter().copied().collect();
     let mut f_per_type: BTreeMap<String, PRFScore> = BTreeMap::new();
@@ -1380,7 +1379,25 @@ pub fn score_links(examples: &[Example], negative_labels: &[&str]) -> Result<Sco
     Ok(out)
 }
 
-/// Immutable, `Send + Sync` pipeline evaluation engine (`DQ-182`).
+/// Immutable, `Send + Sync` pipeline evaluation engine computing tokenization,
+/// tagging, parsing, NER, span, textcat, and entity-linking metrics.
+///
+/// Corresponds to Python `spacy.scorer.Scorer`.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_ml::blank;
+/// use spacy_training::{Example, Scorer};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let ex = Example::new(nlp.make_doc("Hello world")?, nlp.make_doc("Hello world")?)?;
+/// let scores = Scorer::new().score(&[ex])?;
+/// assert_eq!(scores.get("token_acc").and_then(|v| v.as_f64()), Some(1.0));
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 pub struct Scorer {
     /// Dependency labels ignored during UAS/LAS evaluation (default `["p", "punct"]`).
@@ -1418,7 +1435,7 @@ impl Scorer {
     }
 
     /// Evaluate `examples` across tokenization, token attributes, morphology, sentences,
-    /// dependencies, named entities, and (when present) categories, spans, and entity links (`DQ-182`).
+    /// dependencies, named entities, and (when present) categories, spans, and entity links.
     pub fn score(&self, examples: &[Example]) -> Result<ScoreMap> {
         let mut scores = score_tokenization(examples);
         scores.extend(score_token_attr(examples, AttrId::Tag, "tag")?);
@@ -1468,7 +1485,7 @@ impl Scorer {
     }
 }
 
-/// Compute the normalized weighted average score from `scores` and `[training.score_weights]` (`DQ-182`).
+/// Compute the normalized weighted average score from `scores` and `[training.score_weights]`.
 ///
 /// Considers only keys present in both `scores` (as finite [`ScoreValue::Scalar`]) and `weights`
 /// (as finite `Some(w)`). Returns `sum(s * w) / weight_sum` when `weight_sum > 0.0`, or `0.0`

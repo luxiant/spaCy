@@ -97,12 +97,36 @@ struct LexemeTable {
     order: Vec<HashId>,
 }
 
-/// Shared, thread-safe spaCy vocabulary holding interned strings, lazily initialized lexemes,
+/// Shared, thread-safe vocabulary holding interned strings, lazily initialized lexemes,
 /// morphological analyses, lookup tables, lexical attribute getters, stop words, and vectors.
 ///
-/// To prevent lock-order deadlocks across concurrent readers and writers, cache misses release
-/// the `lexemes` read lock before interning strings, reading stop words, or computing lexical
-/// attributes, then re-acquire the `lexemes` write lock briefly for double-checked insertion.
+/// Corresponds to Python `spacy.vocab.Vocab`.
+///
+/// # Thread Safety
+///
+/// `Vocab` implements `Send + Sync` and is shared across [`Doc`](crate::Doc)s via
+/// `Arc<Vocab>`. Cache misses release the `lexemes` read lock before interning
+/// strings or computing lexical attributes, preventing lock-order deadlocks.
+///
+/// # Differences from Upstream
+///
+/// Custom `Doc`/`Token`/`Span` extensions are registered on a specific `Vocab`
+/// rather than global class attributes, allowing isolated concurrent pipelines.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_core::Vocab;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Vocab::new();
+/// vocab.set_stop_words(["the"])?;
+/// let lex = vocab.get_str("The")?;
+/// assert!(lex.is_stop());
+/// assert!(lex.is_title());
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Vocab {
     strings: Arc<StringStore>,
@@ -457,7 +481,7 @@ impl Vocab {
 
     /// Assign `vector` to `orth_id`, auto-growing the vector table if full (matching spaCy's `Vocab.set_vector`).
     ///
-    /// Acquires `vectors` and `lexemes` locks strictly sequentially to satisfy `DQ-39`.
+    /// Acquires `vectors` and `lexemes` locks strictly sequentially to prevent deadlocks.
     pub fn set_vector(&self, orth_id: HashId, vector: &[f32]) -> Result<()> {
         let attr = {
             let guard = self.read_vectors()?;

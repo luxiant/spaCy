@@ -1,5 +1,5 @@
 //! Layer 6 neural pipeline components, Layer 5/6 rule pipeline re-exports,
-//! and built-in 21-factory registration (`DQ-132`~`DQ-139`, `DQ-150`~`DQ-157`).
+//! and built-in 21-factory registration.
 
 pub mod edit_tree_lemmatizer;
 pub mod entity_linker;
@@ -107,7 +107,7 @@ pub fn register_builtin_factories(registry: &mut FactoryRegistry) -> Result<()> 
     Ok(())
 }
 
-/// Construct a [`FactoryRegistry`] pre-populated with all 21 built-in rule and neural factories (`DQ-157`).
+/// Construct a [`FactoryRegistry`] pre-populated with all 21 built-in rule and neural factories.
 pub fn builtin_factory_registry() -> Result<FactoryRegistry> {
     let mut registry = FactoryRegistry::new();
     register_builtin_factories(&mut registry)?;

@@ -1,4 +1,4 @@
-//! Central finite-difference gradient checker for Thinc layers, combinators, and models (`DQ-128`).
+//! Central finite-difference gradient checker for Thinc layers, combinators, and models.
 
 use spacy_infra::error::{Result, SpacyError};
 use spacy_tensor::{FloatTolerance, Floats2d, NdArray, Ops, Padded, Ragged, compare_f32_slices};

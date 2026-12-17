@@ -1,41 +1,69 @@
-//! Independent MIT LLM pipeline satellite crate for the Rust `spacy` workspace
-//! (`DQ-317`–`DQ-343`).
+//! Independent MIT structured LLM pipeline satellite crate for `spacy-resf`.
 //!
-//! Provides:
-//! - [`ty`]: core object-safe protocols ([`LlmBackend`], [`LlmTask`], [`ShardMapper`],
-//!   [`ShardReducer`], [`Normalizer`], [`TaskResponseParser`]) and neutral prompt/example models
-//!   ([`PromptInput`], [`ChatMessage`], [`FewShotExample`], [`ShardSpan`]).
-//! - [`templates`]: opaque `minijinja` wrappers ([`PromptTemplate`], [`TemplateEngine`]),
-//!   [`TemplateContext`], [`UndefinedPolicy`], and all 16 verbatim statically embedded `.jinja`
-//!   templates matching upstream `explosion/spacy-llm` v0.7.4.
-//! - [`readers`] & [`normalizer`]: `FileReader.v1`, `FewShotReader.v1` (JSON/JSONL/YAML + `.gz`),
-//!   and serializable/custom normalizers.
-//! - [`tasks`]: compositional [`BuiltinTaskCore`], [`LabelledTaskCore`], [`SpanTaskCore`],
-//!   sharding engine ([`ShardMapperKind`], [`WhitespaceTokenEstimator`]), baseline tasks
-//!   ([`NoOpTask`], [`RawTask`]), and all 9 standard domain task families ([`NerTask`] v1–v3,
-//!   [`SpanCatTask`] v1–v3, [`TextCatTask`] v1–v3, [`LemmaTask`] v1, [`RelTask`] v1,
-//!   [`EntityLinkerTask`] v1, [`SentimentTask`] v1, [`SummarizationTask`] v1, [`TranslationTask`]
-//!   v1).
-//! - [`extensions`]: explicit `Vocab`-scoped registration for all 6 standard LLM `Doc` extension
-//!   attributes (`llm_io`, `llm_reply`, `rel`, `sentiment`, `summary`, `translation`) and the
-//!   single-storage strongly-typed [`LlmDocExt`] accessor.
-//! - [`cache`]: deterministic `hash64`-keyed [`LlmCache`] with `DocBin(store_user_data = true)`
-//!   disk persistence and independent lock concurrency.
-//! - [`models`]: 4 backend modules aligned with upstream `spacy_llm/models/`:
-//!   [`models::mock`] (`MockBackend`), [`models::rest`] (`HttpTransport`, 46 upstream REST
-//!   identifiers, optional `UreqHttpTransport` under `--features rest`), [`models::hf`] (6 upstream
-//!   HF families, `LocalTextGenerator`, optional `tokenizers`/`safetensors` directory validation
-//!   under `--features hf`), and [`models::external`] (`ClosureBackend`, `ExternalBackendAdapter`).
-//! - [`pipeline`]: [`LLMWrapper`] (`"llm"`) with explicit `Vocab` `doc._.llm_io` registration,
-//!   3-key (`"cfg"`, `"vocab"`, `"task"`) `exclude` serialization, and `ScorablePipe` evaluation
-//!   delegation.
-//! - [`registry`]: explicit global-singleton-free registration across `FactoryRegistry`,
-//!   `RegistryHub` (complete 5-namespace upstream catalog: `"llm_tasks"` 18, `"llm_misc"` 22,
-//!   `"misc"` 4, `"llm_models"` 53, `"llm_queries"` 1), and `TrainingDispatchRegistry`, plus
-//!   convenience entry points (`blank`, `from_config`, `load_from_disk`).
+//! Implements [`LLMWrapper`] (`"llm"`), `minijinja`-backed prompt templates,
+//! document sharding, deterministic [`LlmCache`], four backend families
+//! (`mock`, `rest`, `hf`, `external`), all 11 standard task families with 16
+//! embedded `.jinja` templates, and explicit five-namespace registries while
+//! keeping core `spacy-resf` crates isolated from template and HTTP crates.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure CPU offline build with all 11 task families, 16 templates, `MockBackend`, `LlmCache`, `HttpTransport`, and `LocalTextGenerator` |
+//! | `rest` | No | Adds synchronous HTTPS transport (`UreqHttpTransport`) via `ureq` (`rustls`, `gzip`) |
+//! | `hf` | No | Adds local Hugging Face directory validation (`HfLocalModelBundle`) and tokenizer adapter via `tokenizers` and `safetensors` |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_infra::config::Config;
+//! use spacy_llm::from_config;
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let cfg = Config::from_str(r#"
+//! [nlp]
+//! lang = "en"
+//! pipeline = ["llm"]
+//!
+//! [components]
+//!
+//! [components.llm]
+//! factory = "llm"
+//!
+//! [components.llm.task]
+//! @llm_tasks = "spacy.NER.v2"
+//! labels = ["PERSON", "GPE"]
+//!
+//! [components.llm.model]
+//! @llm_models = "spacy.Mock.v1"
+//! fixed_response = "PERSON: Ada\nGPE: Paris"
+//! "#)?;
+//!
+//! let nlp = from_config(&cfg)?;
+//! let doc = nlp.call("Ada visited Paris.")?;
+//! assert_eq!(doc.ents().len(), 2);
+//! assert_eq!(doc.ents()[0].text(), "Ada");
+//! assert_eq!(doc.ents()[1].text(), "Paris");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`ty`] | Core object-safe protocols (`LlmBackend`, `LlmTask`, `ShardMapper`, `ShardReducer`, `Normalizer`, `TaskResponseParser`) |
+//! | [`templates`] | Opaque `minijinja` wrappers (`PromptTemplate`, `TemplateEngine`) and 16 embedded `.jinja` templates |
+//! | [`readers`], [`normalizer`] | `FileReader.v1`, `FewShotReader.v1`, and serializable/custom string normalizers |
+//! | [`tasks`] | `BuiltinTaskCore`, `LabelledTaskCore`, `SpanTaskCore`, sharding, and all 11 standard task families |
+//! | [`extensions`] | Explicit `Vocab` registration for 6 LLM extensions and [`LlmDocExt`] |
+//! | [`cache`] | Deterministic `hash64`-keyed [`LlmCache`] backed by `DocBin(store_user_data = true)` |
+//! | [`models`] | `mock`, `rest`, `hf`, and `external` backend implementations |
+//! | [`pipeline`] | [`LLMWrapper`] (`"llm"`) pipeline component and `ScorablePipe` evaluation |
+//! | [`registry`] | Explicit 5-namespace registry builders and convenience entry points (`blank`, `from_config`, `load_from_disk`) |
 
 #![deny(unsafe_code)]
-#![warn(missing_docs)]
 
 // DD:DQ-317 — Integrate independent MIT satellite crate crates/spacy-llm as the 18th workspace member with #![deny(unsafe_code)] and non-colliding feature boundaries.
 // DD:DQ-318 — Isolate minijinja behind opaque wrappers and reuse workspace ureq under the optional rest feature.

@@ -1,6 +1,6 @@
 //! Canonical `config.json` and `safetensors` checkpoint loader (`EncoderLoader`), strict
-//! pickle `.bin` rejection (`rej:pickle-serialization`), deterministic offline random
-//! initialization, and optional `hub` download delegation (`DQ-297`).
+//! pickle `.bin` rejection, deterministic offline random
+//! initialization, and optional `hub` download delegation.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -31,13 +31,13 @@ const KNOWN_ARCH_PREFIXES: [&str; 6] = [
 ];
 
 /// Canonical loader for [`EncoderBackbone`] from local directories, `safetensors` bytes,
-/// deterministic synthetic initialization, or optional Hugging Face Hub (`DQ-297`).
+/// deterministic synthetic initialization, or optional Hugging Face Hub.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EncoderLoader;
 
 impl EncoderLoader {
     /// Load an [`EncoderBackbone`] from a local directory containing `config.json` and either
-    /// `model.safetensors` or sharded `model.safetensors.index.json` (`DQ-297`).
+    /// `model.safetensors` or sharded `model.safetensors.index.json`.
     ///
     /// Rejects PyTorch pickle `.bin` files (`pytorch_model.bin`, `model.bin`) with
     /// [`SpacyError::Serialization`] and refuses missing required parameters, shape mismatches,
@@ -90,7 +90,7 @@ impl EncoderLoader {
     }
 
     /// Build an [`EncoderBackbone`] with deterministic synthetic normal/unit-LayerNorm weights
-    /// for offline CI testing and training from scratch (`DQ-297`).
+    /// for offline CI testing and training from scratch.
     pub fn from_config_random(
         config: EncoderConfig,
         seed: u64,
@@ -128,7 +128,7 @@ impl EncoderLoader {
 
     /// Download `config.json` and `safetensors` weights (single or sharded) from Hugging Face Hub
     /// via [`crate::backend::HfHubClient`] into the local cache and delegate to [`Self::from_local_dir`]
-    /// (`hub` feature only, `DQ-297`).
+    /// (`hub` feature only).
     #[cfg(feature = "hub")]
     pub fn from_hf_hub(
         repo_id: &str,
@@ -144,7 +144,7 @@ impl EncoderLoader {
     }
 
     /// Download files using an explicit [`crate::backend::HfHubClient`] and load via the canonical
-    /// local `safetensors` path (`hub` feature only, `DQ-297`).
+    /// local `safetensors` path (`hub` feature only).
     #[cfg(feature = "hub")]
     pub fn from_hf_hub_with_client(
         client: &crate::backend::HfHubClient,
@@ -263,7 +263,7 @@ impl EncoderLoader {
 
 /// Normalize a Hugging Face parameter key by stripping known architecture prefixes
 /// (`bert.`, `roberta.`, `albert.`, `xlm_roberta.`, `camembert.`), mapping legacy
-/// `LayerNorm.gamma`/`beta` suffixes to `weight`/`bias`, and normalizing ALBERT pooler keys (`DQ-297`).
+/// `LayerNorm.gamma`/`beta` suffixes to `weight`/`bias`, and normalizing ALBERT pooler keys.
 #[must_use]
 pub fn normalize_hf_param_key(raw: &str, architecture: EncoderArchitecture) -> String {
     let mut key = raw.trim().to_string();
@@ -293,7 +293,7 @@ pub fn normalize_hf_param_key(raw: &str, architecture: EncoderArchitecture) -> S
     key
 }
 
-/// Reject `.bin`, `.pt`, `.pth`, and `.pkl` paths explicitly per `rej:pickle-serialization`.
+/// Reject `.bin`, `.pt`, `.pth`, and `.pkl` paths because Python pickle deserialization is disallowed.
 pub(crate) fn reject_pickle_extension(path: &Path) -> Result<()> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         let lower = ext.to_ascii_lowercase();

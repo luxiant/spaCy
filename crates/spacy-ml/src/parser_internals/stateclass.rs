@@ -1,4 +1,4 @@
-//! Owned, lock-free transition-parser state container (`StateClass`) (`DQ-142`).
+//! Owned, lock-free transition-parser state container (`StateClass`).
 //!
 //! Unlike Cython's `StateC`, which stores raw pointers into `Doc.c`, this Rust
 //! implementation owns flat working arrays allocated via `Vec::with_capacity` and
@@ -91,7 +91,7 @@ static EMPTY_SNAPSHOT: TokenSnapshot = TokenSnapshot {
     is_space: false,
 };
 
-/// Owned transition-based parser/NER state (`DQ-142`).
+/// Owned transition-based parser/NER state.
 #[derive(Debug, Clone)]
 pub struct StateClass {
     length: usize,
@@ -111,7 +111,7 @@ pub struct StateClass {
 }
 
 impl StateClass {
-    /// Create a fresh initial state by copying read-only token annotations from `doc` (`DQ-142`).
+    /// Create a fresh initial state by copying read-only token annotations from `doc`.
     #[must_use]
     pub fn from_doc(doc: &Doc) -> Self {
         Self::from_doc_with_options(doc, 0, None)
@@ -413,7 +413,7 @@ impl StateClass {
         }
     }
 
-    /// Force the state into a terminal configuration to escape deadlocks (`DQ-144`).
+    /// Force the state into a terminal configuration to escape deadlocks.
     pub fn force_final(&mut self) {
         self.stack.clear();
         self.rebuffer.clear();
@@ -505,7 +505,7 @@ impl StateClass {
         }
     }
 
-    /// Extract upstream-compatible context feature token indices (`1, 2, 3, 6, 8, 13`) into `out` (`DQ-142`, `F-1`).
+    /// Extract upstream-compatible context feature token indices (`1, 2, 3, 6, 8, 13`) into `out`.
     ///
     /// Missing slots are written as `-1`; valid slots have `self.offset` added.
     /// Matches `_state.pxd` verbatim, including the `n == 13` slot 6 override (`ids[6] = R(S(0), 1)`).

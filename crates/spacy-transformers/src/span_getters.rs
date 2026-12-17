@@ -1,5 +1,5 @@
 //! Five-variant [`SpanGetter`] matching `spacy_transformers/span_getters.py` remainder window
-//! boundaries, `E030` sentence validation, and `RegistryHub` resolution (`DQ-289`).
+//! boundaries, `E030` sentence validation, and `RegistryHub` resolution.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -47,7 +47,7 @@ impl SpanRecord {
 /// Object-safe, thread-safe callback extracting per-document [`SpanRecord`] lists.
 pub type SpanGetterFunc = Arc<dyn Fn(&[Doc]) -> Result<Vec<Vec<SpanRecord>>> + Send + Sync>;
 
-/// Five-variant span getter matching `DQ-64`/`DQ-104`/`DQ-136`/`DQ-273`/`DQ-289`.
+/// Five-variant span getter supporting whole-document, sentence, strided, span-group, and custom callbacks.
 #[derive(Clone)]
 pub enum SpanGetter {
     /// Use the entire document as a single span (`spacy-transformers.doc_spans.v1`).

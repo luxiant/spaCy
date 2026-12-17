@@ -1,4 +1,4 @@
-//! `Senter` neural sentence boundary detector (`"senter"`) (`DQ-135`).
+//! `Senter` neural sentence boundary detector (`"senter"`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ use crate::thinc::model::{Model, ModelContext, ThincValue};
 /// Fixed binary label set for `Senter`: index `0` = inside sentence (`"I"`), index `1` = sentence start (`"S"`).
 pub const SENTER_LABELS: [&str; 2] = ["I", "S"];
 
-/// Neural sentence boundary recognizer (`"senter"`) (`DQ-135`).
+/// Neural sentence boundary recognizer (`"senter"`).
 #[derive(Debug, Clone)]
 pub struct Senter {
     core: TrainablePipeCore,
@@ -60,14 +60,14 @@ impl Senter {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose Senter core accessors for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
@@ -134,7 +134,7 @@ impl Senter {
         Ok(mats)
     }
 
-    /// Write predicted sentence start markers onto `docs`, enforcing `E043` if `DEP` is set (`DQ-135`).
+    /// Write predicted sentence start markers onto `docs`, enforcing `E043` if `DEP` is set.
     pub fn set_annotations(&self, docs: &mut [Doc], guesses: &[Vec<usize>]) -> Result<()> {
         if docs.len() != guesses.len() {
             return Err(SpacyError::Tensor(format!(

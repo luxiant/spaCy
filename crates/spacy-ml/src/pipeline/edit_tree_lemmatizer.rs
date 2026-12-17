@@ -1,4 +1,4 @@
-//! `EditTreeLemmatizer` neural lemmatization component (`"trainable_lemmatizer"`) (`DQ-138`).
+//! `EditTreeLemmatizer` neural lemmatization component (`"trainable_lemmatizer"`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -56,7 +56,7 @@ fn sync_u32_labels_to_cfg(cfg: &mut ConfigSection, tree_labels: &[u32]) {
     cfg.insert("labels", ConfigValue::Array(arr));
 }
 
-/// Neural edit-tree lemmatizer (`"trainable_lemmatizer"`) (`DQ-138`).
+/// Neural edit-tree lemmatizer (`"trainable_lemmatizer"`).
 #[derive(Debug, Clone)]
 pub struct EditTreeLemmatizer {
     core: TrainablePipeCore,
@@ -113,20 +113,20 @@ impl EditTreeLemmatizer {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose EditTreeLemmatizer core and reset_trees_and_labels helpers for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
     }
 
-    /// Clear `trees` and `tree_labels` and synchronize `cfg["labels"]` before sample initialization (`DQ-190`).
+    /// Clear `trees` and `tree_labels` and synchronize `cfg["labels"]` before sample initialization.
     pub fn reset_trees_and_labels(&mut self) {
         self.trees = EditTrees::new(Arc::clone(self.core.vocab().strings()));
         self.tree_labels.clear();

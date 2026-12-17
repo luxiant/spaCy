@@ -1,5 +1,5 @@
 //! Schedule-driven minibatch generators (`minibatch_by_words`, `minibatch_by_padded`,
-//! and `minibatch_by_sequence`) matching `spacy/training/batchers.py` (`DQ-180`).
+//! and `minibatch_by_sequence`) matching `spacy/training/batchers.py`.
 
 use spacy_infra::error::{Result, SpacyError};
 
@@ -29,7 +29,7 @@ fn next_positive_target_usize(size: &mut FloatSchedule, name: &str) -> Result<us
 }
 
 /// Partition `items` into minibatches targeting a scheduled number of words/tokens per batch
-/// (`spacy.batch_by_words.v1`) (`DQ-180`).
+/// (`spacy.batch_by_words.v1`).
 ///
 /// Mirrors `spacy/training/batchers.py::minibatch_by_words` including the `tolerance` overflow
 /// carry-over buffer and `discard_oversize` handling.
@@ -109,7 +109,7 @@ where
 }
 
 /// Partition `items` by padded batch size (`max_len * batch_len`) within `buffer`-sized windows
-/// (`spacy.batch_by_padded.v1`) (`DQ-180`).
+/// (`spacy.batch_by_padded.v1`).
 ///
 /// Mirrors `spacy/training/batchers.py::minibatch_by_padded_size`.
 pub fn minibatch_by_padded<T, I, F>(
@@ -214,7 +214,7 @@ fn batch_indices_by_length(lengths: &[usize], max_words: usize) -> Vec<Vec<usize
 }
 
 /// Partition `items` into sequential minibatches whose item count is drawn from `size`
-/// (`spacy.batch_by_sequence.v1` / `spacy.util.minibatch`) (`DQ-180`).
+/// (`spacy.batch_by_sequence.v1` / `spacy.util.minibatch`).
 pub fn minibatch_by_sequence<T, I>(items: I, mut size: FloatSchedule) -> Result<Vec<Vec<T>>>
 where
     I: IntoIterator<Item = T>,

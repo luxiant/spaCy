@@ -1,4 +1,4 @@
-//! Exclude-filtered MessagePack and single-file disk serialization for [`Tokenizer`] (`DQ-69`).
+//! Exclude-filtered MessagePack and single-file disk serialization for [`Tokenizer`].
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -18,7 +18,27 @@ use crate::tokenizer::{StanzaTokenizer, parse_package_spec};
 /// Canonical `@tokenizers` registry name for [`StanzaTokenizer`].
 pub const STANZA_TOKENIZER_FACTORY: &str = "spacy_stanza.PipelineAsTokenizer.v1";
 
-/// Load a [`Language`] pipeline for `lang` backed by a Stanza pipeline using default [`StanzaOptions`].
+/// Loads a [`Language`] pipeline for `lang` backed by `stanza-resf` using default [`StanzaOptions`].
+///
+/// Corresponds to Python `spacy_stanza.load_pipeline(name)`.
+///
+/// # Errors
+///
+/// Returns an error if `lang` is empty or unregistered, or if Stanza model resources
+/// cannot be loaded.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use spacy_stanza::load_pipeline;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load_pipeline("en")?;
+/// let doc = nlp.call("Stanford University is in California.")?;
+/// assert!(!doc.is_empty());
+/// # Ok(())
+/// # }
+/// ```
 pub fn load_pipeline(lang: &str) -> Result<Language> {
     load_pipeline_with_options(StanzaOptions::new(lang))
 }
@@ -40,9 +60,26 @@ pub fn load_pipeline_with_options(options: StanzaOptions) -> Result<Language> {
     Ok(nlp)
 }
 
-/// Load a deterministic offline [`Language`] pipeline for `lang` backed by `stanza-resf`'s
-/// built-in non-neural processors (`PretokenizedTokenizer` and `IdentityLemmatizer`),
-/// synchronizing `[nlp.tokenizer]` for disk/config round-trip restoration.
+/// Loads a deterministic offline [`Language`] pipeline for `lang` backed by
+/// `stanza-resf`'s built-in non-neural processors (`PretokenizedTokenizer` and
+/// `IdentityLemmatizer`).
+///
+/// # Errors
+///
+/// Returns [`SpacyError::InvalidInput`] if `lang` is empty or whitespace-only.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_stanza::load_offline_pretokenized;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load_offline_pretokenized("en")?;
+/// let doc = nlp.call("Cats sleep")?;
+/// assert_eq!(doc.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
 pub fn load_offline_pretokenized(lang: &str) -> Result<Language> {
     let trimmed = lang.trim();
     if trimmed.is_empty() {

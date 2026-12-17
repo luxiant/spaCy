@@ -1,5 +1,5 @@
 //! Shared CLI utilities: config overrides, `--gpu-id` backend selection, `--code` rejection,
-//! exit codes, and deterministic directory traversal (`DQ-220`, `DQ-222`).
+//! exit codes, and deterministic directory traversal.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -43,7 +43,7 @@ pub fn reject_code_paths(code_paths: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Resolve an [`Ops`] backend from `--gpu-id` / `-g` (`DQ-170`, `DQ-220`).
+/// Resolve an [`Ops`] backend from `--gpu-id` / `-g`.
 ///
 /// - `-1`: CPU (`spacy::require_cpu()`)
 /// - `>= 0`: explicit accelerator (`spacy::require_gpu(id as usize)?`, no silent CPU fallback)
@@ -61,7 +61,7 @@ pub fn resolve_ops_from_gpu_id(gpu_id: i32) -> Result<Arc<dyn Ops>> {
 }
 
 /// Parse trailing CLI config overrides (`--<section>.<key> <value>` and
-/// `--<section>.<key>=<value>`) into a deterministic `BTreeMap<String, ConfigValue>` (`DQ-220`).
+/// `--<section>.<key>=<value>`) into a deterministic `BTreeMap<String, ConfigValue>`.
 ///
 /// Rejects flags without a dot (`.`), positional tokens not starting with `--`, empty keys,
 /// or options missing a value with `SpacyError::InvalidInput`.
@@ -245,7 +245,7 @@ pub fn load_config_with_overrides(
     Ok(cfg)
 }
 
-/// Map a [`SpacyError`] into a clean user-facing message (without internal `DD:` tags) and exit code `1`.
+/// Format a [`SpacyError`] as a concise user-facing diagnostic line for exit code `1`.
 #[must_use]
 pub fn format_cli_error(err: &SpacyError) -> String {
     format!("Error: {err}")

@@ -1,38 +1,53 @@
-//! Independent MIT transformer satellite crate for the Rust `spacy` workspace
-//! (`DQ-283`–`DQ-315`).
+//! Independent MIT transformer satellite crate backed by `candle-core` and
+//! `candle-nn` for `spacy-resf`.
 //!
-//! Provides:
-//! - [`backend`]: `candle` tensor conversions, separated inference/training parameter views
-//!   (`TrfEvalParams` / `TrfVarStore` with deterministic `safetensors` I/O), single- and
-//!   multi-layer external VJP backpropagation bridge, `GradAccumulator`, peak-normalized
-//!   `clip_grad_norm_l2`, decoupled `TrfAdamW` integrated with `spacy_training::schedule::FloatSchedule`,
-//!   and optional `hub` client.
-//! - [`encoders`]: pure safe Rust native implementations of five encoder architectures
-//!   (`Bert`, `Roberta`, `Albert`, `XlmRoberta`, `Camembert`) directly on `candle-core`/`candle-nn`
-//!   plus canonical `config.json` / `safetensors` (single and sharded) checkpoint loading.
-//! - [`tokenization`]: opaque `Send + Sync` [`SubwordTokenizer`] supporting Hugging Face
-//!   `tokenizer.json`, `curated-tokenizers` WordPiece/Byte-BPE/SentencePiece-Unigram vocabularies
-//!   (including a pure safe Rust SentencePiece `.model` protobuf wire reader), [`WordpieceBatch`],
-//!   [`SpecialTokenIds`], [`TruncationPolicy`], `strip_bos_eos`, and `with_non_ws_tokens`.
-//! - [`span_getters`]: five-variant [`SpanGetter`] with exact upstream strided remainder windows.
-//! - [`align`]: `spacy-alignments`-backed subword alignment, overlapping window accumulation,
-//!   `apply_alignment`, `split_by_doc`, and `unsplit_by_doc`.
-//! - [`data_classes`] & [`extensions`]: [`TransformerData`], [`TransformerModelOutput`],
-//!   [`FullTransformerBatch`], [`DocTransformerOutput`], explicit `Vocab` `trf_data` registration,
-//!   and strongly typed [`TrfDocExt`].
-//! - [`pooling`]: [`PoolingKind`], [`ScalarWeight`], and [`trfs2arrays`].
-//! - [`pipeline`] & [`architectures`]: [`Transformer`] (`"transformer"`), [`CuratedTransformer`]
-//!   (`"curated_transformer"`), two-stage [`TrfListenerChannel`], [`connect_transformer_listeners`],
-//!   and `spacy-transformers` / `spacy-curated-transformers` Thinc `Model` architecture families.
-//! - [`hf_pipelines`]: pretrained inference-only Hugging Face classification heads
-//!   ([`SequenceClassificationModel`], [`TokenClassificationModel`]) and pipeline components
-//!   ([`HFTextClassificationPipe`] `"hf_text_pipe"`, [`HFTokenClassificationPipe`] `"hf_token_pipe"`).
-//! - [`registry`]: explicit global-singleton-free registration across `FactoryRegistry` (4 factories),
-//!   `RegistryHub`, and `TrainingDispatchRegistry`, plus convenience entry points (`blank`,
-//!   `from_config`, `load_from_disk`).
+//! Implements five native encoder architectures (`Bert`, `Roberta`, `Albert`,
+//! `XlmRoberta`, `Camembert`), subword tokenization and alignment,
+//! fine-tunable [`Transformer`] and [`CuratedTransformer`] components, and
+//! pretrained inference-only [`HFTextClassificationPipe`] and
+//! [`HFTokenClassificationPipe`] pipelines while keeping the core `spacy-resf`
+//! dependency graph isolated.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU execution with local `safetensors` and offline initialization |
+//! | `hub` | No | Optional synchronous Hugging Face Hub downloads via `hf-hub` (`ureq`) |
+//! | `candle-cuda` | No | Enables `candle-core/cuda` and `candle-nn/cuda` |
+//! | `candle-metal` | No | Enables `candle-core/metal` and `candle-nn/metal` (Apple Silicon macOS) |
+//! | `candle-accelerate` | No | Enables `candle-core/accelerate` and `candle-nn/accelerate` (macOS) |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_transformers::{EncoderConfig, EncoderLoader, TrfDevice};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let cfg = EncoderConfig::bert(64, 16, 1, 2, 32);
+//! let backbone = EncoderLoader::from_config_random(cfg, 42, TrfDevice::Cpu)?;
+//! assert_eq!(backbone.config().hidden_size, 16);
+//! assert_eq!(backbone.config().num_hidden_layers, 1);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`backend`] | `candle` tensor bridge, [`TrfEvalParams`], [`TrfVarStore`], external VJP, [`TrfAdamW`], and optional `hub` client |
+//! | [`encoders`] | Native `Bert`, `Roberta`, `Albert`, `XlmRoberta`, and `Camembert` encoders and `safetensors` loader |
+//! | [`tokenization`] | Opaque [`SubwordTokenizer`] (`tokenizer.json`, WordPiece, Byte-BPE, SentencePiece/Unigram) |
+//! | [`span_getters`] | Five-variant [`SpanGetter`] with strided windowing |
+//! | [`align`] | Subword-to-token alignment and overlapping window accumulation |
+//! | [`data_classes`], [`extensions`] | [`TransformerData`], [`FullTransformerBatch`], and `doc._.trf_data` ([`TrfDocExt`]) |
+//! | [`pooling`] | [`PoolingKind`], [`ScalarWeight`], and [`trfs2arrays`] |
+//! | [`pipeline`], [`architectures`] | [`Transformer`], [`CuratedTransformer`], [`TrfListenerChannel`], and listener architectures |
+//! | [`hf_pipelines`] | [`SequenceClassificationModel`], [`TokenClassificationModel`], [`HFTextClassificationPipe`], and [`HFTokenClassificationPipe`] |
+//! | [`registry`] | Explicit registry builders and convenience entry points (`blank`, `from_config`, `load_from_disk`) |
 
 #![deny(unsafe_code)]
-#![warn(missing_docs)]
 
 // DD:DQ-283 — Integrate independent MIT satellite crate crates/spacy-transformers with #![deny(unsafe_code)] and non-colliding feature boundaries.
 // DD:DQ-284 — Adopt candle as the single tensor/autograd backend with pure-Rust training extensions and strict DQ-3 external type isolation.

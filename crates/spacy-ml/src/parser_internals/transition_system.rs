@@ -1,5 +1,5 @@
 //! Object-safe [`TransitionSystem`] trait and upstream-compatible `moves`
-//! MessagePack/JSON serialization helpers (`DQ-143`, `F-1`).
+//! MessagePack/JSON serialization helpers.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -28,7 +28,7 @@ pub struct Transition {
 }
 
 /// Object-safe, thread-safe transition system interface shared by `DependencyParser`
-/// (`ArcEager`) and `EntityRecognizer` (`BiluoPushDown`) (`DQ-143`).
+/// (`ArcEager`) and `EntityRecognizer` (`BiluoPushDown`).
 ///
 /// Training oracle methods (`init_gold_batch`, `preprocess_gold`, `get_cost`) depend
 /// on Layer 7 `Example` and are intentionally excluded until the `training` arc.

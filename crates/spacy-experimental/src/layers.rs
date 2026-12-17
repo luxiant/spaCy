@@ -1,4 +1,4 @@
-//! Pure safe Rust shared neural network layers for `spacy-experimental` (`DQ-264`).
+//! Pure safe Rust shared neural network layers for `spacy-experimental`.
 //!
 //! Provides:
 //! - [`FlattenerOp`] / [`flattener`] and [`build_span_finder_model`] (`spacy-experimental.SpanFinder.v1`)
@@ -27,7 +27,7 @@ use crate::error::invalid_param;
 /// Padding mask value matching upstream `pytorch_pairwise_bilinear.py` (`-10000.0`).
 const PADDING_MASK_VALUE: f32 = -10_000.0;
 
-/// Alias matching `DQ-264` terminology for the all-pairs biaffine scoring operator.
+/// Type alias for the all-pairs biaffine scoring operator.
 pub type BiaffineOp = PairwiseBilinearOp;
 
 fn rng_unit_f64(rng: &mut Rng) -> f64 {
@@ -326,7 +326,7 @@ impl LayerOp for FlattenerOp {
     }
 }
 
-/// Construct the `Flattener` layer (`spacy-experimental.Flattener.v1`) (`DQ-264`).
+/// Construct the `Flattener` layer (`spacy-experimental.Flattener.v1`).
 #[must_use]
 pub fn flattener() -> Model {
     let mut m = Model::new("Flattener", Arc::new(FlattenerOp));
@@ -337,7 +337,7 @@ pub fn flattener() -> Model {
 
 /// Construct `spacy-experimental.SpanFinder.v1`:
 /// `chain(tok2vec, with_array(scorer), flattener())` with refs `"tok2vec"`, `"scorer"`, and
-/// `"logistic_layer"` (`DQ-264`, `DQ-266`).
+/// `"logistic_layer"`.
 pub fn build_span_finder_model(tok2vec: Model, scorer: Model) -> Result<Model> {
     let n_o = scorer.maybe_get_dim("nO");
     let logistic_layer = with_array(scorer, 0);
@@ -356,7 +356,7 @@ pub fn build_span_finder_model(tok2vec: Model, scorer: Model) -> Result<Model> {
 // -----------------------------------------------------------------------------
 
 /// Pure safe Rust all-pairs biaffine scoring operator matching upstream
-/// `PairwiseBilinearModel` (`ArcPredicter`) (`DQ-264`).
+/// `PairwiseBilinearModel` (`ArcPredicter`).
 ///
 /// Input: `ThincValue::Pair(Floats2d(T, nI), Ints1d(seq_lens))`.
 /// Output:
@@ -755,7 +755,7 @@ impl LayerOp for PairwiseBilinearOp {
     }
 }
 
-/// Construct a standalone [`PairwiseBilinearOp`] layer (`spacy-experimental.PairwiseBilinearLayer.v1`) (`DQ-264`).
+/// Construct a standalone [`PairwiseBilinearOp`] layer (`spacy-experimental.PairwiseBilinearLayer.v1`).
 pub fn pairwise_bilinear_layer(
     n_i: Option<usize>,
     n_o: Option<usize>,
@@ -792,7 +792,7 @@ pub fn pairwise_bilinear_layer(
 
 /// Construct `spacy-experimental.PairwiseBilinear.v1`:
 /// `chain(with_getitem(0, chain(tok2vec, list2array())), pairwise_bilinear)` with refs
-/// `"tok2vec"` and `"pairwise_bilinear"` (`DQ-264`, `DQ-270`).
+/// `"tok2vec"` and `"pairwise_bilinear"`.
 pub fn build_pairwise_bilinear(
     tok2vec: Model,
     n_o: Option<usize>,
@@ -813,7 +813,7 @@ pub fn build_pairwise_bilinear(
 // -----------------------------------------------------------------------------
 
 /// Pure safe Rust indexed `(head, dependent)` bilinear classifier matching upstream
-/// `BilinearModel` (`ArcLabeler`) (`DQ-264`).
+/// `BilinearModel` (`ArcLabeler`).
 ///
 /// Input: `ThincValue::Pair(Floats2d(T, nI), Ints1d(heads))`.
 /// Output: `Floats2d(T, nO)` (probabilities via `softmax(-1)` during training, raw logits during
@@ -1114,7 +1114,7 @@ impl LayerOp for BilinearOp {
     }
 }
 
-/// Construct a standalone [`BilinearOp`] layer (`spacy-experimental.BilinearLayer.v1`) (`DQ-264`).
+/// Construct a standalone [`BilinearOp`] layer (`spacy-experimental.BilinearLayer.v1`).
 pub fn bilinear_layer(
     n_i: Option<usize>,
     n_o: Option<usize>,
@@ -1147,7 +1147,7 @@ pub fn bilinear_layer(
 
 /// Construct `spacy-experimental.Bilinear.v1`:
 /// `chain(with_getitem(0, chain(tok2vec, list2array())), bilinear)` with refs
-/// `"tok2vec"` and `"bilinear"` (`DQ-264`, `DQ-271`).
+/// `"tok2vec"` and `"bilinear"`.
 pub fn build_bilinear(
     tok2vec: Model,
     n_o: Option<usize>,

@@ -1,9 +1,41 @@
-//! Independent MIT document layout preprocessing satellite crate (`spacy-layout`).
+//! Independent MIT document layout preprocessing satellite crate for `spacy-resf`.
 //!
-//! Converts structured documents through an isolated internal `docling` adapter and
-//! builds lossless [`spacy_core::Doc`] instances annotated with layout span groups,
-//! top-left page/bounding-box metadata, heading references, Markdown exports, and
-//! pure-Rust [`TableData`] structures.
+//! Converts structured documents through an isolated internal `docling` adapter
+//! and builds lossless [`spacy_core::Doc`] instances annotated with layout span
+//! groups, top-left page/bounding-box metadata, heading references, Markdown
+//! exports, and pure-Rust [`TableData`] structures.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Declarative formats (Markdown, HTML, JSON, DOCX, PPTX, XLSX, CSV, AsciiDoc, LaTeX, EPUB, RTF) without ONNX Runtime |
+//! | `pdf` | No | Enables `docling/pdf` for PDF and raster image conversion via ONNX Runtime (`ort`) |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_language::blank;
+//! use spacy_layout::{LayoutDocExt, LayoutInput, SpacyLayout};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let nlp = blank("xx")?;
+//! let layout = SpacyLayout::new()?;
+//! let doc = layout.call(&nlp, LayoutInput::Markdown("# Report\n\nRevenue increased.\n"))?;
+//! assert!(!doc.layout_spans()?.is_empty());
+//! assert!(doc.text().contains("Revenue increased."));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`layout`] | [`SpacyLayout`] document converter and streaming `pipe` / `pipe_tuples` |
+//! | [`options`] | [`LayoutOptions`], [`LayoutInput`], and [`DisplayTableFn`] |
+//! | [`extensions`] | [`LayoutAttrs`], [`LayoutDocExt`], [`LayoutSpanExt`], and explicit `Vocab` registration |
+//! | [`types`] | Neutral [`DocLayout`], [`PageLayout`], [`SpanLayout`], [`SpanRef`], [`TableData`], and [`TableCell`] |
 
 #![deny(unsafe_code)]
 

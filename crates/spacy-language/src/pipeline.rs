@@ -1,6 +1,5 @@
 //! Object-safe [`Pipe`] trait, component metadata ([`FactoryMeta`]), read-only
-//! [`FactoryContext`], stateless [`FunctionPipe`], and explicit [`FactoryRegistry`]
-//! (`DQ-72`, `DQ-73`).
+//! [`FactoryContext`], stateless [`FunctionPipe`], and explicit [`FactoryRegistry`].
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -297,7 +296,7 @@ impl<'a> FactoryContext<'a> {
     }
 
     /// Attach an optional [`RegistryHub`] for resolving `@architectures`, `@layers`, and `@misc`
-    /// sub-blocks inside component configurations (`DQ-131`, `DQ-139`).
+    /// sub-blocks inside component configurations.
     #[must_use]
     pub const fn with_registry_hub(mut self, registry_hub: Option<&'a RegistryHub>) -> Self {
         self.registry_hub = registry_hub;
@@ -590,7 +589,7 @@ impl FactoryRegistry {
     }
 
     /// Instantiate a [`Pipe`] from `factory_name` while forwarding an optional [`RegistryHub`]
-    /// inside [`FactoryContext`] (`DQ-131`, `DQ-139`).
+    /// inside [`FactoryContext`].
     #[allow(clippy::too_many_arguments)]
     pub fn create_pipe_with_hub(
         &self,

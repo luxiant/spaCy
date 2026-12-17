@@ -1,4 +1,4 @@
-//! `spacy benchmark speed` subcommand measuring throughput (WPS / DPS) with `std::time::Instant` (`DQ-222`, `DQ-223`).
+//! `spacy benchmark speed` subcommand measuring throughput (WPS / DPS) with `std::time::Instant`.
 
 use std::path::PathBuf;
 use std::time::Instant;

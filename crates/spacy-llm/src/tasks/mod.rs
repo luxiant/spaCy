@@ -1,6 +1,6 @@
 //! Task cores, sharding engine, baseline tasks (`NoOp`, `Raw`), and all 9 standard domain LLM
 //! task families (`NER`, `SpanCat`, `TextCat`, `Lemma`, `REL`, `EntityLinker`, `Sentiment`,
-//! `Summarization`, `Translation`) (`DQ-323`, `DQ-327`, `DQ-331`–`DQ-338`).
+//! `Summarization`, `Translation`).
 
 pub mod builtin_task;
 pub mod entity_linker;

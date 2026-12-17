@@ -1,5 +1,5 @@
 //! Layer 7 [`LanguageTrainingExt`] implementation and free-function entry points for
-//! [`Language`] (`DQ-199`, `DQ-200`).
+//! [`Language`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -572,7 +572,7 @@ impl LanguageTrainingExt for Language {
 // Free-function entry points (`DQ-200`)
 // =============================================================================
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::initialize`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::initialize`].
 pub fn initialize_language(
     nlp: &mut Language,
     examples: &[Example],
@@ -582,7 +582,7 @@ pub fn initialize_language(
     LanguageTrainingExt::initialize(nlp, examples, sgd, seed)
 }
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::resume_training`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::resume_training`].
 pub fn resume_training_language(
     nlp: &mut Language,
     sgd: Option<Optimizer>,
@@ -591,7 +591,7 @@ pub fn resume_training_language(
     LanguageTrainingExt::resume_training(nlp, sgd, seed)
 }
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::update`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::update`].
 pub fn update_language(
     nlp: &mut Language,
     examples: &[Example],
@@ -604,7 +604,7 @@ pub fn update_language(
     LanguageTrainingExt::update(nlp, examples, drop, sgd, losses, exclude, annotates)
 }
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::rehearse`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::rehearse`].
 pub fn rehearse_language(
     nlp: &mut Language,
     examples: &[Example],
@@ -615,12 +615,12 @@ pub fn rehearse_language(
     LanguageTrainingExt::rehearse(nlp, examples, sgd, losses, exclude)
 }
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::evaluate`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::evaluate`].
 pub fn evaluate_language(nlp: &Language, examples: &[Example]) -> Result<ScoreMap> {
     LanguageTrainingExt::evaluate(nlp, examples)
 }
 
-/// Free-function entry point mirroring [`LanguageTrainingExt::evaluate_per_component`] (`DQ-200`).
+/// Free-function entry point mirroring [`LanguageTrainingExt::evaluate_per_component`].
 pub fn evaluate_language_per_component(
     nlp: &Language,
     examples: &[Example],

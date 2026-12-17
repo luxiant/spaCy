@@ -1,4 +1,4 @@
-//! Pure safe Rust transition-based parsing and NER core engine (`DQ-142`~`DQ-144`).
+//! Pure safe Rust transition-based parsing and NER core engine.
 //!
 //! Organizes owned state storage ([`StateClass`]), object-safe [`TransitionSystem`],
 //! [`ArcEager`] dependency transitions, [`BiluoPushDown`] NER transitions,

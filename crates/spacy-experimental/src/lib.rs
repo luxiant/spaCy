@@ -1,19 +1,54 @@
-//! Independent MIT satellite crate porting spaCy experimental components to pure safe Rust
-//! (`DQ-261`~`DQ-281`).
+//! Independent MIT satellite crate implementing experimental spaCy NLP
+//! components in pure safe Rust for `spacy-resf`.
 //!
-//! Delivers:
-//! - Explicit global-singleton-free registration (`FactoryRegistry`, `RegistryHub`,
-//!   `TrainingDispatchRegistry`) and convenience loaders (`blank`, `from_config`, `load_from_disk`)
-//! - Pure safe Rust shared neural layers (`PairwiseBilinearOp` / `BiaffineOp`, `BilinearOp`,
-//!   `FlattenerOp`, `LstmOp`, `CorefClustererOp`, `HeadDataProviderOp`, `SpanResolverOp`)
-//!   and all five upstream architectures (`SpanFinder.v1`, `PairwiseBilinear.v1`, `Bilinear.v1`,
-//!   `Coref.v1`, `SpanResolver.v1`)
-//! - Character-level tokenization (`CharPretokenizer`, `CharTaggerTokenizer`, `CharNerTokenizer`)
-//! - Neural candidate span boundary detection (`SpanFinder`)
-//! - Seven `@misc` candidate span suggesters and eight `@scorers` factories
-//! - Modular Biaffine dependency parsing (`ArcPredicter`, `ArcLabeler`, Chu-Liu-Edmonds MST)
-//! - Document-level coreference resolution (`CoreferenceResolver`), mention span reconstruction
-//!   (`SpanResolver`), and intermediate span cleanup (`SpanCleaner`)
+//! Provides character-level tokenizers, neural span boundary detection
+//! (`SpanFinder`), seven `@misc` candidate span suggesters, modular Biaffine
+//! dependency parsing (`ArcPredicter`, `ArcLabeler`, Chu-Liu-Edmonds MST),
+//! document-level coreference resolution (`CoreferenceResolver`,
+//! `SpanResolver`, `SpanCleaner`), and eight `@scorers` factories with explicit
+//! global-singleton-free registration.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU execution with zero additional external dependencies |
+//! | `cuda` | No | Forwards NVIDIA CUDA acceleration to `spacy-resf-training/cuda` |
+//! | `apple-accelerate` | No | Forwards macOS Apple Accelerate acceleration to `spacy-resf-training/apple-accelerate` |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_experimental::{blank, experimental_registry_hub};
+//! use spacy_language::AddPipeOptions;
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let hub = experimental_registry_hub()?;
+//! let mut nlp = blank("en")?;
+//! nlp.add_pipe("sentencizer", AddPipeOptions::default())?;
+//! nlp.add_pipe_with_hub("experimental_arc_predicter", AddPipeOptions::default(), Some(&hub))?;
+//! nlp.add_pipe_with_hub("experimental_arc_labeler", AddPipeOptions::default(), Some(&hub))?;
+//! assert_eq!(
+//!     nlp.pipe_names(),
+//!     vec!["sentencizer", "experimental_arc_predicter", "experimental_arc_labeler"]
+//! );
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`char_tokenizer`] | [`CharPretokenizer`], [`CharTaggerTokenizer`], and [`CharNerTokenizer`] |
+//! | [`span_finder`] | Neural candidate span boundary detector ([`SpanFinder`]) |
+//! | [`suggesters`] | Seven `@misc` candidate span suggester factories |
+//! | [`biaffine`] | [`ArcPredicter`], [`ArcLabeler`], and [`chu_liu_edmonds`] MST decoder |
+//! | [`coref`] | [`CoreferenceResolver`], [`SpanResolver`], [`SpanCleaner`], and [`lea`] scorer |
+//! | [`layers`] | Shared neural layers (`PairwiseBilinearOp`, `BilinearOp`, `FlattenerOp`) |
+//! | [`scorers`] | Eight `@scorers` evaluation factories |
+//! | [`registry`] | Explicit builders (`experimental_factory_registry`, `experimental_registry_hub`, `experimental_dispatch_registry`) and convenience loaders |
+//! | [`error`] | Error-code helpers for experimental components |
 
 #![deny(unsafe_code)]
 

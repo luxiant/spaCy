@@ -1,4 +1,4 @@
-//! Dedicated `@scorers` factories for `spacy-experimental` components (`DQ-268`).
+//! Dedicated `@scorers` factories for `spacy-experimental` components.
 //!
 //! Registers all four upstream scorers (`tokenizer_scorer.v1`, `tokenizer_senter_scorer.v1`,
 //! `span_finder_scorer.v1`, `biaffine_parser_scorer.v1`) alongside compatible aliases

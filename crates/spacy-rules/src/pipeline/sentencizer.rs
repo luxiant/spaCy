@@ -1,4 +1,4 @@
-//! Rule-based sentence boundary detector (`Sentencizer`) matching `spacy/pipeline/sentencizer.pyx` (`DQ-99`).
+//! Rule-based sentence boundary detector (`Sentencizer`) matching `spacy/pipeline/sentencizer.pyx`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};

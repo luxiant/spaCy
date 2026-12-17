@@ -1,9 +1,38 @@
-//! Layer 5 rule-based matching engines (`Matcher`, `PhraseMatcher`, `DependencyMatcher`,
-//! `levenshtein`, `filter_spans`), Knowledge Base (`KnowledgeBase`, `Candidate`,
-//! `InMemoryLookupKB`), Layer 6 non-neural rule pipeline components (`Sentencizer`,
-//! `MergeEntities`, `MergeSubtokens`, `EntityRuler`, `AttributeRuler`, `SpanRuler`,
-//! `Lemmatizer`), external `lookups` loaders, `LANG_ALIASES`, English rules (`EnLanguage`),
-//! and unified assembly entry points (`DQ-85`~`DQ-110`).
+//! Rule-based matching engines, knowledge bases, non-neural pipeline components,
+//! external lookup loaders, and built-in English language rules for `spacy-resf`.
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use std::sync::Arc;
+//! use spacy_language::AddPipeOptions;
+//! use spacy_rules::{Matcher, TokenPattern, blank};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let mut nlp = blank("en")?;
+//! nlp.add_pipe("sentencizer", AddPipeOptions::default())?;
+//!
+//! let doc = nlp.call("Hello world. Rust parses text.")?;
+//! assert_eq!(doc.sents()?.len(), 2);
+//!
+//! let mut matcher = Matcher::new(Arc::clone(nlp.vocab()));
+//! matcher.add("GREETING", vec![vec![TokenPattern::new().with_lower("hello")]])?;
+//! let matches = matcher.call(&doc)?;
+//! assert_eq!(matches.len(), 1);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`matcher`] | [`Matcher`], [`PhraseMatcher`], [`DependencyMatcher`], [`levenshtein()`], and [`filter_spans`] |
+//! | [`kb`] | [`KnowledgeBase`] trait, [`InMemoryLookupKB`], and [`Candidate`] generators |
+//! | [`pipeline`] | [`Sentencizer`], [`EntityRuler`], [`AttributeRuler`], [`SpanRuler`], [`Lemmatizer`], [`MergeEntities`], and [`MergeSubtokens`] |
+//! | [`lang`] | [`EnLanguage`], [`LANG_ALIASES`], and built-in language registry helpers |
+//! | [`lookups`] | External lookup table directory and file loaders |
+//! | [`util`] | Config and pipeline assembly helpers wired to built-in rule factories |
 
 #![deny(unsafe_code)]
 

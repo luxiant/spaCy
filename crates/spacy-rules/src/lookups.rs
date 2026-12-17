@@ -1,4 +1,4 @@
-//! Layer 6 lookup table re-exports and external lemmatizer lookup loader/validator (`DQ-106`).
+//! Layer 6 lookup table re-exports and external lemmatizer lookup loader/validator.
 //!
 //! Large lookup datasets (`spacy-lookups-data`) are intentionally not embedded in crate binaries;
 //! callers load external `.json`, `.json.gz`, `.msgpack`, `.msgpack.gz`, or `lookups.bin` files

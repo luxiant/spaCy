@@ -1,4 +1,4 @@
-//! Metadata model ([`LanguageMeta`], [`VectorsMetaInfo`]) matching spaCy's `meta.json` (`DQ-74`).
+//! Metadata model ([`LanguageMeta`], [`VectorsMetaInfo`]) matching spaCy's `meta.json`.
 
 use std::collections::BTreeMap;
 

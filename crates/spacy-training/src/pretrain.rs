@@ -1,7 +1,7 @@
 //! Unsupervised `Tok2Vec` pretraining loop (`pretrain`, `pretrain_with_options`,
 //! [`PretrainOptions`], [`PretrainSummary`]) with separated two-stage forward/backward execution,
 //! deterministic BERT-style MLM masking, checkpointing (`model{epoch}.bin`, `model-last.bin`,
-//! `log.jsonl`), and `resume_path` recovery (`DQ-212`, `DQ-213`).
+//! `log.jsonl`), and `resume_path` recovery.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -46,7 +46,7 @@ pub const DEFAULT_MLM_MASK_PROB: f64 = 0.15;
 const MASK_TOKEN: &str = "[MASK]";
 const MAX_RANDOM_WORDS: usize = 10_000;
 
-/// Options configuring [`pretrain_with_options`] (`DQ-212`, `DQ-213`).
+/// Options configuring [`pretrain_with_options`].
 pub struct PretrainOptions<'a> {
     /// Optional path to a previously saved `model{epoch}.bin` checkpoint to resume from.
     pub resume_path: Option<PathBuf>,
@@ -110,7 +110,7 @@ impl<'a> PretrainOptions<'a> {
     }
 }
 
-/// Structured summary returned by [`pretrain`] and [`pretrain_with_options`] (`DQ-212`).
+/// Structured summary returned by [`pretrain`] and [`pretrain_with_options`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PretrainSummary {
     /// First epoch index executed (`0` on fresh run, or resumed epoch index).
@@ -479,13 +479,34 @@ fn derive_pretrain_batch_seed(base_seed: u64, epoch: usize, batch_idx: usize) ->
     hash64(&buf, 0x9e37_79b9_7f4a_7c15)
 }
 
-/// Pretrain a `Tok2Vec` encoder from `config`, saving intermediate and final weights into
-/// `output_dir` using default [`PretrainOptions`] (`DQ-212`, `DQ-213`).
+/// Pretrains a `Tok2Vec` encoder from `config`, writing intermediate and final
+/// weights into `output_dir` using default [`PretrainOptions`].
+///
+/// Corresponds to Python `spacy.training.pretrain.pretrain(config, output_dir)`.
+///
+/// # Errors
+///
+/// Returns configuration, corpus-reading, objective, or filesystem errors.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use std::path::Path;
+/// use spacy_infra::config::Config;
+/// use spacy_training::pretrain;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let cfg = Config::from_file("config.cfg")?;
+/// let summary = pretrain(&cfg, Path::new("pretrain_out"))?;
+/// assert!(summary.epochs_completed > 0);
+/// # Ok(())
+/// # }
+/// ```
 pub fn pretrain(config: &Config, output_dir: &Path) -> Result<PretrainSummary> {
     pretrain_with_options(config, output_dir, PretrainOptions::default())
 }
 
-/// Pretrain a `Tok2Vec` encoder from `config` with explicit [`PretrainOptions`] (`DQ-212`, `DQ-213`).
+/// Pretrain a `Tok2Vec` encoder from `config` with explicit [`PretrainOptions`].
 #[allow(clippy::too_many_lines)]
 pub fn pretrain_with_options(
     config: &Config,

@@ -1,5 +1,5 @@
 //! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`TextCategorizer`]
-//! (`"textcat"` and `"textcat_multilabel"`) (`DQ-193`).
+//! (`"textcat"` and `"textcat_multilabel"`).
 
 use std::collections::BTreeMap;
 

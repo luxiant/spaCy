@@ -1,4 +1,4 @@
-//! Subcommand implementations for `spacy-cli` (16 subcommands) (`DQ-221`~`DQ-226`).
+//! Subcommand implementations for `spacy-cli` (16 subcommands).
 
 pub mod apply;
 pub mod archive;

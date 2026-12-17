@@ -1,4 +1,4 @@
-//! `spacy pretrain` subcommand delegating 1:1 to `spacy::pretrain_with_options` (`DQ-222`, `DQ-223`).
+//! `spacy pretrain` subcommand delegating 1:1 to `spacy::pretrain_with_options`.
 
 use std::collections::BTreeMap;
 use std::fs;

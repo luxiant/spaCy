@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Language orchestrator, rule-based Tokenizer, Pipe trait, FactoryRegistry, and parallel pipe execution for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-language"
 keywords = ["nlp", "spacy", "tokenizer", "pipeline", "language"]
 categories = ["text-processing"]
-include = ["/Cargo.toml", "/src/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**"]
 
 [lib]
 name = "spacy_language"

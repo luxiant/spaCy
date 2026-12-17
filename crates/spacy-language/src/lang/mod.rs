@@ -1,4 +1,4 @@
-//! Language registry and built-in language lookup without global mutable singletons (`DQ-62`).
+//! Language registry and built-in language lookup without global mutable singletons.
 
 pub mod xx;
 

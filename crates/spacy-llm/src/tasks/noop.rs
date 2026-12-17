@@ -1,4 +1,4 @@
-//! Baseline no-op LLM task (`spacy.NoOp.v1` and `spacy.NoOpNoShards.v1` alias) (`DQ-327`).
+//! Baseline no-op LLM task (`spacy.NoOp.v1` and `spacy.NoOpNoShards.v1` alias).
 
 use std::any::Any;
 use std::collections::BTreeMap;

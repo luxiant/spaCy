@@ -1,5 +1,5 @@
 //! `spacy convert` subcommand supporting CoNLL-U, CoNLL, NER, IOB, spaCy v2 JSON, JSONL,
-//! and `.spacy` DocBin inputs (`DQ-221`).
+//! and `.spacy` DocBin inputs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -20,7 +20,7 @@ use crate::common::walk_directory;
 // DD:DQ-221 — Implement deterministic convert supporting conllu/conllubio/conll/ner/iob/json/jsonl/.spacy into .spacy DocBin or JSON.
 // DD:DQ-350 — Enforce 256 MiB CoNLL-U input cap and explicit InvalidInput rejection on out-of-bounds HEAD and reversed/overlapping MWT ranges.
 
-/// Maximum single CoNLL-U input size accepted by `spacy convert` (256 MiB, `DQ-350`).
+/// Maximum single CoNLL-U input size accepted by `spacy convert` (256 MiB).
 pub const MAX_CONLLU_INPUT_BYTES: usize = 256 * 1024 * 1024;
 
 const DOC_DELIMITER: &str = "-DOCSTART- -X- O O";

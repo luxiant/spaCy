@@ -1,5 +1,5 @@
 //! `DependencyParser` neural dependency parsing pipeline component (`"parser"`, `"beam_parser"`)
-//! built by composing [`TransitionParserCore<ArcEager>`] (`DQ-151`).
+//! built by composing [`TransitionParserCore<ArcEager>`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,7 +25,7 @@ use crate::thinc::model::Model;
 
 // DD:DQ-151 — Implement DependencyParser ("parser", "beam_parser") composing TransitionParserCore<ArcEager> with deprojectivize, optional merge_subtokens, and sentence boundary sync.
 
-/// Neural dependency parser pipeline component (`"parser"` and `"beam_parser"`) (`DQ-151`).
+/// Neural dependency parser pipeline component (`"parser"` and `"beam_parser"`).
 #[derive(Debug, Clone)]
 pub struct DependencyParser {
     inner: TransitionParserCore<ArcEager>,
@@ -114,7 +114,7 @@ impl DependencyParser {
     }
 
     /// Apply decoded dependency trees onto `docs`, running `nonproj::deprojectivize`,
-    /// optional `merge_subtokens` (`learn_tokens == true`), and `doc.set_sent_starts_from_heads()` (`DQ-151`).
+    /// optional `merge_subtokens` (`learn_tokens == true`), and `doc.set_sent_starts_from_heads()`.
     pub fn set_annotations(&self, docs: &mut [Doc], states: &[StateClass]) -> Result<()> {
         if docs.len() != states.len() {
             return Err(SpacyError::Tensor(format!(
@@ -279,7 +279,7 @@ fn parser_score_weights() -> BTreeMap<String, Option<f64>> {
     ])
 }
 
-/// Default [`FactoryMeta`] for `"parser"` (`DQ-151`).
+/// Default [`FactoryMeta`] for `"parser"`.
 #[must_use]
 pub fn parser_factory_meta() -> FactoryMeta {
     let mut default_cfg = ConfigSection::new();
@@ -303,7 +303,7 @@ pub fn parser_factory_meta() -> FactoryMeta {
         .with_default_score_weights(parser_score_weights())
 }
 
-/// Default [`FactoryMeta`] for `"beam_parser"` (`DQ-151`).
+/// Default [`FactoryMeta`] for `"beam_parser"`.
 #[must_use]
 pub fn beam_parser_factory_meta() -> FactoryMeta {
     let mut default_cfg = ConfigSection::new();
@@ -376,7 +376,7 @@ fn build_parser_from_ctx(
     )?))
 }
 
-/// Register `"parser"` and `"beam_parser"` factories into `registry` (`DQ-151`).
+/// Register `"parser"` and `"beam_parser"` factories into `registry`.
 pub fn register_parser_factories(registry: &mut FactoryRegistry) -> Result<()> {
     if !registry.has_factory("parser") {
         registry.register_factory("parser", parser_factory_meta(), |ctx| {

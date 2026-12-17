@@ -1,5 +1,5 @@
 //! Unified Layer 6 ML utility surface uniting `spacy_rules::util` helpers with
-//! `spacy_ml` integrated config, disk, and top-level model loaders (`DQ-139`, `DQ-156`).
+//! `spacy_ml` integrated config, disk, and top-level model loaders.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +23,7 @@ pub use spacy_rules::util::{
 };
 
 /// Resolve the per-user default directory where `spacy download` installs models and where
-/// [`crate::load_with_options`] searches as stage 5 (`DQ-226`).
+/// [`crate::load_with_options`] searches as stage 5.
 ///
 /// Uses only standard environment variables without external directory crates:
 /// - Windows: `%LOCALAPPDATA%\spacy\models`
@@ -95,7 +95,7 @@ pub fn get_lang_class_from_registry(
     spacy_rules::util::get_lang_class_from_registry(registry, lang)
 }
 
-/// Load a [`Language`] pipeline via the unified [`crate::load_with_options`] resolution path (`DQ-156`).
+/// Load a [`Language`] pipeline via the unified [`crate::load_with_options`] resolution path.
 pub fn load_model(name_or_path: impl AsRef<Path>, options: LoadOptions<'_>) -> Result<Language> {
     crate::load_with_options(name_or_path, options)
 }

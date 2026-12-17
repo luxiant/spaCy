@@ -1,4 +1,4 @@
-//! Character-level pretokenizer and trainable neural retokenizers (`DQ-265`).
+//! Character-level pretokenizer and trainable neural retokenizers.
 //!
 //! - [`CharPretokenizer`]: `DocTokenizer` splitting every Unicode scalar into an individual token
 //!   (`spacy-experimental.char_pretokenizer.v1`).
@@ -26,7 +26,7 @@ use spacy_core::tokens::doc::Doc;
 use spacy_infra::error::{Result, SpacyError};
 
 /// Normalize trailing single spaces on merged tokens into `spacy = true` whitespace flags while
-/// preserving `doc.text() == orig_text` and optional sentence starts (`DQ-265`).
+/// preserving `doc.text() == orig_text` and optional sentence starts.
 pub(crate) fn finalize_merged_doc(
     doc: &mut Doc,
     orig_text: &str,

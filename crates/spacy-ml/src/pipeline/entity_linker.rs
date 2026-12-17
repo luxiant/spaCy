@@ -1,6 +1,5 @@
 //! `EntityLinker` neural entity-linking pipeline component (`"entity_linker"`)
-//! backed by [`spacy_rules::kb::KnowledgeBase`] and [`crate::models::entity_linker`]
-//! (`DQ-153`, `DQ-154`, `DQ-155`).
+//! backed by [`spacy_rules::kb::KnowledgeBase`] and [`crate::models::entity_linker`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -38,7 +37,7 @@ use crate::thinc::model::{Backprop, Model, ModelContext, ThincValue};
 /// Standard spaCy identifier denoting a non-linked entity mention (`EntityLinker.NIL`).
 pub const ENTITY_LINKER_NIL: &str = "NIL";
 
-/// Configuration options for constructing an [`EntityLinker`] (`DQ-153`).
+/// Configuration options for constructing an [`EntityLinker`].
 #[derive(Debug, Clone)]
 pub struct EntityLinkerOptions {
     /// NER labels that automatically receive `"NIL"` without candidate lookup.
@@ -80,7 +79,7 @@ impl Default for EntityLinkerOptions {
     }
 }
 
-/// Neural entity-linking pipeline component (`"entity_linker"`) (`DQ-153`~`DQ-155`).
+/// Neural entity-linking pipeline component (`"entity_linker"`).
 pub struct EntityLinker {
     core: TrainablePipeCore,
     kb: Option<Box<dyn KnowledgeBase>>,
@@ -170,38 +169,38 @@ impl EntityLinker {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose EntityLinker core, config accessors, and differentiable context encoding for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
     }
 
-    /// Return whether gold entities should be used during training/evaluation (`DQ-190`).
+    /// Return whether gold entities should be used during training/evaluation.
     #[must_use]
     pub const fn use_gold_ents(&self) -> bool {
         self.use_gold_ents
     }
 
-    /// Return whether existing `token.ent_kb_id` values are overwritten (`DQ-190`).
+    /// Return whether existing `token.ent_kb_id` values are overwritten.
     #[must_use]
     pub const fn overwrite(&self) -> bool {
         self.overwrite
     }
 
-    /// Return the configured entity vector length (`DQ-190`).
+    /// Return the configured entity vector length.
     #[must_use]
     pub const fn entity_vector_length(&self) -> usize {
         self.entity_vector_length
     }
 
-    /// Return the configured candidate batch size (`DQ-190`).
+    /// Return the configured candidate batch size.
     #[must_use]
     pub const fn candidates_batch_size(&self) -> usize {
         self.candidates_batch_size
@@ -346,7 +345,7 @@ impl EntityLinker {
         Ok(())
     }
 
-    /// Predict KB entity identifiers (or `"NIL"`) for every entity across `docs` (`DQ-153`, `DQ-154`).
+    /// Predict KB entity identifiers (or `"NIL"`) for every entity across `docs`.
     ///
     /// Executes lock-free with `&self` (`Send + Sync`), deterministic tie-breaking (first maximum
     /// retained without `random.shuffle`), zero-norm cosine safety (`0.0`), `score = prior + sim - prior * sim`,
@@ -527,7 +526,7 @@ impl EntityLinker {
     }
 
     /// Run a differentiable training forward pass encoding entity contexts across `docs`,
-    /// supporting both `EntityLinker.v2` (`include_span_maker = true`) and legacy `v1` (`DQ-190`).
+    /// supporting both `EntityLinker.v2` (`include_span_maker = true`) and legacy `v1`.
     pub fn encode_entity_contexts_begin_update(
         &self,
         docs: &[Doc],
@@ -658,7 +657,7 @@ impl EntityLinker {
     }
 
     /// Write predicted KB IDs onto entity tokens in `docs`, validating count (`E148`) and
-    /// respecting `self.overwrite` (`DQ-154`).
+    /// respecting `self.overwrite`.
     pub fn set_annotations(&self, docs: &mut [Doc], kb_ids: &[String]) -> Result<()> {
         let total_ents: usize = docs.iter().map(|d| d.ents().len()).sum();
         if total_ents != kb_ids.len() {
@@ -1159,7 +1158,7 @@ fn default_nel_model_section() -> ConfigSection {
     model_sec
 }
 
-/// Default [`FactoryMeta`] for `"entity_linker"` (`DQ-153`).
+/// Default [`FactoryMeta`] for `"entity_linker"`.
 #[must_use]
 pub fn entity_linker_factory_meta() -> FactoryMeta {
     let mut cand_sec = ConfigSection::new();
@@ -1206,7 +1205,7 @@ pub fn entity_linker_factory_meta() -> FactoryMeta {
         .with_default_score_weights(score_weights)
 }
 
-/// Register the `"entity_linker"` factory into `registry` (`DQ-153`).
+/// Register the `"entity_linker"` factory into `registry`.
 pub fn register_entity_linker_factory(registry: &mut FactoryRegistry) -> Result<()> {
     if registry.has_factory("entity_linker") {
         return Ok(());

@@ -1,4 +1,4 @@
-//! Thin binary entry point for the `spacy` CLI (`DQ-219`, `DQ-220`).
+//! Thin binary entry point for the `spacy` CLI.
 
 #![deny(unsafe_code)]
 

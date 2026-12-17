@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Thinc-compatible neural layers and trainable NLP components (Tok2Vec, Tagger, Parser, NER, TextCat, SpanCat, EntityLinker) for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-ml"
 keywords = ["nlp", "spacy", "ner", "pos-tagging", "dependency-parsing"]
 categories = ["text-processing", "science", "algorithms"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_ml"

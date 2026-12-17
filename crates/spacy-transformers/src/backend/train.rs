@@ -1,6 +1,6 @@
 //! Pure safe Rust transformer training extensions over `candle` inspired by `burn`,
 //! `udpipe-resf`, and `stanza-resf`: [`GradAccumulator`], peak-normalized [`clip_grad_norm_l2`],
-//! and decoupled [`TrfAdamW`] integrated with [`spacy_training::schedule::FloatSchedule`] (`DQ-284`, `DQ-285`).
+//! and decoupled [`TrfAdamW`] integrated with [`spacy_training::schedule::FloatSchedule`].
 
 use std::collections::BTreeMap;
 

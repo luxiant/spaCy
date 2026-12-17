@@ -1,6 +1,6 @@
 //! Span categorization LLM task (`spacy.SpanCat.v1`–`v3`, `spacy.SpanCatShardReducer.v1`)
 //! composing [`SpanTaskCore`], overlapping [`SpanGroup`] storage, strict non-empty `spans_key`
-//! validation, and `spacy_training::scorer::score_spans` (`DQ-333`, `DQ-335`, `DQ-340`).
+//! validation, and `spacy_training::scorer::score_spans`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -42,7 +42,7 @@ pub const SPANCAT_SHARD_REDUCER_NAME: &str = "spacy.SpanCatShardReducer.v1";
 /// Default `Doc.spans` key matching upstream `spacy.SpanCat` (`"sc"`).
 pub const DEFAULT_SPANS_KEY: &str = "sc";
 
-/// Validate that `spans_key` is neither empty nor whitespace-only (`DQ-333`).
+/// Validate that `spans_key` is neither empty nor whitespace-only.
 pub fn validate_spans_key(spans_key: &str) -> Result<()> {
     if spans_key.trim().is_empty() {
         return Err(invalid_input_err(
@@ -149,7 +149,7 @@ impl ShardReducer for SpanCatShardReducer {
 }
 
 /// Standard overlapping span categorization LLM task supporting `spacy.SpanCat.v1`,
-/// `spacy.SpanCat.v2`, and `spacy.SpanCat.v3` (`DQ-333`).
+/// `spacy.SpanCat.v2`, and `spacy.SpanCat.v3`.
 pub struct SpanCatTask {
     version: SpanCatVersion,
     spans_key: String,

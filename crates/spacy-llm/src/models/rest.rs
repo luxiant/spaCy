@@ -1,6 +1,5 @@
 //! REST LLM backend abstraction, synchronous `ureq` transport (`#[cfg(feature = "rest")]`),
-//! retry policy, and adapters for all 46 upstream `models/rest/` `@llm_models` identifiers
-//! (`DQ-3`, `DQ-318`, `DQ-325`).
+//! retry policy, and adapters for all 46 upstream `models/rest/` `@llm_models` identifiers.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -88,6 +87,15 @@ pub trait HttpTransport: Send + Sync {
 }
 
 /// Synchronous production HTTP transport backed by `ureq` (`rustls` + `gzip`) under `--features rest`.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_llm::UreqHttpTransport;
+///
+/// let transport = UreqHttpTransport;
+/// assert!(format!("{transport:?}").contains("UreqHttpTransport"));
+/// ```
 #[cfg(feature = "rest")]
 pub struct UreqHttpTransport;
 
@@ -582,7 +590,7 @@ pub fn known_rest_context_length(model_name: &str) -> Option<usize> {
 
 /// Configuration for [`RestBackend`].
 ///
-/// Credentials (`api_key`) are never persisted by `LLMWrapper` serialization (`DQ-326`).
+/// Credentials (`api_key`) are never persisted by `LLMWrapper` serialization.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RestConfig {
     /// Upstream provider protocol.

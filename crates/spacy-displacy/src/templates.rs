@@ -1,4 +1,4 @@
-//! HTML and SVG templates matching upstream `spacy/displacy/templates.py` (`DQ-216`, `DQ-217`).
+//! HTML and SVG templates matching upstream `spacy/displacy/templates.py`.
 
 // DD:DQ-217 — Match upstream displaCy SVG/HTML templates with strict XSS-escaped interpolation.
 

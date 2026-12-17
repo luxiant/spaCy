@@ -1,5 +1,5 @@
 //! Config-driven pipeline initialization (`init_nlp`, `init_nlp_with_options`, [`InitNlpOptions`])
-//! executing the deterministic 6-stage `[initialize]` workflow (`DQ-203`).
+//! executing the deterministic 6-stage `[initialize]` workflow.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -59,7 +59,7 @@ const ALLOWED_INIT_KEYS: [&str; 8] = [
 
 const STREAMED_INIT_SAMPLE_LIMIT: usize = 100;
 
-/// Explicit dependency and override options for [`init_nlp_with_options`] (`DQ-203`).
+/// Explicit dependency and override options for [`init_nlp_with_options`].
 #[derive(Default)]
 pub struct InitNlpOptions<'a> {
     /// Optional [`Ops`] backend injected into every built-in neural component via `set_pipeline_ops`.
@@ -101,7 +101,7 @@ impl<'a> InitNlpOptions<'a> {
 }
 
 /// Return all component names in `config`'s `[components]` section that declare `"source"`
-/// without `"factory"`, matching `spacy/util.py::get_sourced_components` (`DQ-203`).
+/// without `"factory"`, matching `spacy/util.py::get_sourced_components`.
 #[must_use]
 pub fn get_sourced_components(config: &Config) -> Vec<String> {
     let mut sourced = Vec::new();
@@ -212,7 +212,7 @@ pub(crate) fn pipe_model_and_ops_mut(pipe: &mut dyn Pipe) -> Option<(&mut Model,
     None
 }
 
-/// Borrow the underlying [`Model`] of any built-in or dispatched neural [`Pipe`] (`DQ-263`).
+/// Borrow the underlying [`Model`] of any built-in or dispatched neural [`Pipe`].
 pub(crate) fn pipe_model_ref_with<'p>(
     pipe: &'p dyn Pipe,
     dispatch: Option<&TrainingDispatchRegistry>,
@@ -220,7 +220,7 @@ pub(crate) fn pipe_model_ref_with<'p>(
     pipe_model_ref(pipe).or_else(|| dispatch.and_then(|reg| reg.model_ref(pipe)))
 }
 
-/// Mutably borrow both the [`Model`] and cloned [`Arc<dyn Ops>`] of any built-in or dispatched neural [`Pipe`] (`DQ-263`).
+/// Mutably borrow both the [`Model`] and cloned [`Arc<dyn Ops>`] of any built-in or dispatched neural [`Pipe`].
 pub(crate) fn pipe_model_and_ops_mut_with<'p>(
     pipe: &'p mut dyn Pipe,
     dispatch: Option<&TrainingDispatchRegistry>,
@@ -233,7 +233,7 @@ pub(crate) fn pipe_model_and_ops_mut_with<'p>(
     pipe_model_and_ops_mut(pipe)
 }
 
-/// Add a string label to any built-in or dispatched resizable neural [`Pipe`] via [`TrainablePipe::add_label`] (`DQ-263`).
+/// Add a string label to any built-in or dispatched resizable neural [`Pipe`] via [`TrainablePipe::add_label`].
 fn add_label_to_pipe(
     pipe: &mut dyn Pipe,
     label: &str,
@@ -291,7 +291,7 @@ fn add_label_to_builtin_pipe(pipe: &mut dyn Pipe, label: &str) -> Result<usize> 
 
 /// Resolve the concrete `(component_name, layer_ref)` target for `pretrain` / `init_tok2vec`,
 /// automatically redirecting `Tok2VecListener` nodes to their upstream `Tok2Vec` component
-/// matching `spacy/training/pretrain.py::create_pretraining_model` (`DQ-203`, `DQ-212`).
+/// matching `spacy/training/pretrain.py::create_pretraining_model`.
 pub(crate) fn resolve_tok2vec_target_location(
     nlp: &Language,
     component: &str,
@@ -342,7 +342,7 @@ pub(crate) fn resolve_tok2vec_target_location_with(
 }
 
 /// Resolve a dot-separated section path (e.g. `"corpora.train"`) from `config` into a
-/// [`CorpusReaderFactory`] using `hub` (`DQ-203`, `DQ-205`, `DQ-212`).
+/// [`CorpusReaderFactory`] using `hub`.
 pub(crate) fn resolve_corpus_dot_name(
     config: &Config,
     dot_name: &str,
@@ -394,7 +394,7 @@ enum JsonAttrVal {
     Other(serde::de::IgnoredAny),
 }
 
-/// Load `[initialize]` lookups, `vocab_data` JSONL, and local `vectors` into `nlp.vocab()` (`DQ-203`).
+/// Load `[initialize]` lookups, `vocab_data` JSONL, and local `vectors` into `nlp.vocab()`.
 pub(crate) fn init_vocab_from_section(
     nlp: &mut Language,
     init_sec: &ConfigSection,
@@ -1018,14 +1018,48 @@ fn warn_frozen_listener_mismatches(
     Ok(())
 }
 
-/// Assemble and deterministically initialize a [`Language`] pipeline from `config` using default
-/// [`InitNlpOptions`] (`DQ-203`).
+/// Assembles and deterministically initializes a [`Language`] pipeline from `config`
+/// using default [`InitNlpOptions`].
+///
+/// Corresponds to Python `spacy.training.initialize.init_nlp(config)`.
+///
+/// # Errors
+///
+/// Returns configuration, registry, corpus-loading, or component-initialization errors.
+///
+/// # Differences from Upstream
+///
+/// Uses explicit [`InitNlpOptions`] (via [`init_nlp_with_options`]) for custom
+/// factories, registries, and dispatch hooks without global mutable singletons.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_infra::config::Config;
+/// use spacy_training::init_nlp;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let cfg = Config::from_str(r#"
+/// [nlp]
+/// lang = "en"
+/// pipeline = ["sentencizer"]
+///
+/// [components]
+///
+/// [components.sentencizer]
+/// factory = "sentencizer"
+/// "#)?;
+/// let nlp = init_nlp(&cfg)?;
+/// assert_eq!(nlp.pipe_names(), vec!["sentencizer"]);
+/// # Ok(())
+/// # }
+/// ```
 pub fn init_nlp(config: &Config) -> Result<Language> {
     init_nlp_with_options(config, InitNlpOptions::default())
 }
 
 /// Assemble and deterministically initialize a [`Language`] pipeline from `config` and explicit
-/// [`InitNlpOptions`], executing the full 6-stage `[initialize]` workflow (`DQ-203`).
+/// [`InitNlpOptions`], executing the full 6-stage `[initialize]` workflow.
 #[allow(clippy::too_many_lines)]
 pub fn init_nlp_with_options(config: &Config, options: InitNlpOptions<'_>) -> Result<Language> {
     // 0. Apply overrides, interpolate, identify sourced components, and resolve RegistryHub.

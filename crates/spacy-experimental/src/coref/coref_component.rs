@@ -1,4 +1,4 @@
-//! Neural coreference resolution pipeline component (`"experimental_coref"`) (`DQ-275`).
+//! Neural coreference resolution pipeline component (`"experimental_coref"`).
 //!
 //! Composes [`TrainablePipeCore`] over `@architectures = "spacy-experimental.Coref.v1"`,
 //! writing connected-component head clusters to `doc.spans` under `{span_cluster_prefix}_{id}`
@@ -42,7 +42,7 @@ use crate::error::invalid_param;
 
 // DD:DQ-275 — Implement CoreferenceResolver (experimental_coref) with connected-component clustering, strict key collision and alignment checks, marginal log-likelihood backprop, and 3-entry exclude serialization.
 
-/// Neural document-level coreference resolver (`"experimental_coref"`) (`DQ-275`).
+/// Neural document-level coreference resolver (`"experimental_coref"`).
 #[derive(Debug, Clone)]
 pub struct CoreferenceResolver {
     core: TrainablePipeCore,
@@ -743,7 +743,7 @@ fn coref_default_config() -> ConfigSection {
     cfg
 }
 
-/// Default [`FactoryMeta`] for `"experimental_coref"` (`DQ-275`).
+/// Default [`FactoryMeta`] for `"experimental_coref"`.
 #[must_use]
 pub fn coref_factory_meta() -> FactoryMeta {
     let mut weights = BTreeMap::new();

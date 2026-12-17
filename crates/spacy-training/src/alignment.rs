@@ -1,4 +1,4 @@
-//! Backward-compatible re-export of [`spacy_alignments`] (`DQ-177`, `DQ-235`).
+//! Backward-compatible re-export of [`spacy_alignments`].
 
 // DD:DQ-235 — Re-export spacy_alignments through spacy_training::alignment for full backward compatibility.
 

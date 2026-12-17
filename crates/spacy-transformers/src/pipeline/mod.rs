@@ -1,6 +1,5 @@
 //! Upstream transformer pipeline components ([`Transformer`], [`CuratedTransformer`]),
-//! two-stage [`TrfListenerChannel`], and explicit listener wiring ([`connect_transformer_listeners`])
-//! (`DQ-298`, `DQ-299`, `DQ-302`, `DQ-303`).
+//! two-stage [`TrfListenerChannel`], and explicit listener wiring ([`connect_transformer_listeners`]).
 
 pub mod curated;
 pub mod listener_channel;
@@ -119,7 +118,7 @@ fn builtin_pipe_model_mut(pipe: &mut dyn Pipe) -> Option<&mut Model> {
 
 /// Connect all downstream transformer listener channels inside `nlp` to their matching upstream
 /// [`Transformer`] or [`CuratedTransformer`] components, returning the number of connected
-/// listeners (`DQ-303`).
+/// listeners.
 ///
 /// - `upstream == "*"` matches the single upstream `Transformer`/`CuratedTransformer` in `nlp`
 ///   and fails with `E954` if zero or multiple upstream transformer components exist.
@@ -131,7 +130,7 @@ pub fn connect_transformer_listeners(nlp: &mut Language) -> Result<usize> {
 
 /// Connect all downstream transformer listener channels inside `nlp` — including listeners owned
 /// by external satellite components resolved via `extra_model_ref` — returning the number of
-/// connected listeners (`DQ-303`).
+/// connected listeners.
 pub fn connect_transformer_listeners_with<F>(
     nlp: &mut Language,
     mut extra_model_ref: F,

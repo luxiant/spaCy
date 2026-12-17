@@ -1,5 +1,5 @@
 //! Rule-based token attribute exception component (`AttributeRuler`) matching
-//! `spacy/pipeline/attributeruler.py` (`DQ-101`, `DQ-103`).
+//! `spacy/pipeline/attributeruler.py`.
 
 use std::any::Any;
 use std::collections::BTreeMap;

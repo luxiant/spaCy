@@ -1,4 +1,4 @@
-//! Pure safe Rust coreference (LEA) and span-resolver scorers (`DQ-276`, `DQ-277`).
+//! Pure safe Rust coreference (LEA) and span-resolver scorers.
 //!
 //! The LEA (Link-based Entity Aware, Moosavi & Strube 2016) metric implementation is adapted from
 //! `coval` (MIT License, Copyright 2018 Nafise Sadat Moosavi) via `explosion/spacy-experimental`.

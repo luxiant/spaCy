@@ -1,5 +1,5 @@
 //! `Tok2VecListener` protocol (`spacy.Tok2VecListener.v1`) and thread-safe
-//! training gradient exchange channel (`DQ-133`, `DQ-134`).
+//! training gradient exchange channel.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ use crate::thinc::random::Rng;
 // DD:DQ-134 — Compute deterministic batch_id from token ORTH sums and detect upstream mismatch (E953) or missing input (E954).
 
 /// Training-time cache exchanged between an upstream `Tok2Vec` component and a downstream
-/// `Tok2VecListener` layer (`DQ-133`).
+/// `Tok2VecListener` layer.
 #[derive(Debug, Default)]
 pub struct ListenerCache {
     /// Whether this listener has been wired to an upstream `Tok2Vec` component.
@@ -30,7 +30,7 @@ pub struct ListenerCache {
     pub d_outputs: Option<Vec<Floats2d>>,
 }
 
-/// Shared, thread-safe channel connecting an upstream `Tok2Vec` to a `Tok2VecListener` (`DQ-133`).
+/// Shared, thread-safe channel connecting an upstream `Tok2Vec` to a `Tok2VecListener`.
 ///
 /// Only accessed during training (`is_train == true`) or explicit listener management;
 /// inference (`is_train == false`) reads `doc.tensor()` lock-free without acquiring this lock.
@@ -148,7 +148,7 @@ impl ListenerChannel {
         Ok(guard.d_outputs.take())
     }
 
-    /// Return `true` if this channel currently holds a published upstream batch (`DQ-190`).
+    /// Return `true` if this channel currently holds a published upstream batch.
     pub fn has_batch(&self) -> Result<bool> {
         // DD:DQ-190 — Expose read-only batch/gradient presence probes on ListenerChannel for Layer 7 Tok2Vec protocol.
         let guard = self.inner.read().map_err(|_| {
@@ -157,7 +157,7 @@ impl ListenerChannel {
         Ok(guard.batch_id.is_some() && guard.outputs.is_some())
     }
 
-    /// Return `true` if this channel currently holds accumulated downstream gradients (`DQ-190`).
+    /// Return `true` if this channel currently holds accumulated downstream gradients.
     pub fn has_grad(&self) -> Result<bool> {
         let guard = self.inner.read().map_err(|_| {
             SpacyError::Internal(String::from("ListenerChannel read lock poisoned"))
@@ -177,7 +177,7 @@ impl ListenerChannel {
     }
 }
 
-/// Compute the deterministic spaCy `Tok2VecListener` batch ID by summing all `token.orth` hashes (`DQ-134`).
+/// Compute the deterministic spaCy `Tok2VecListener` batch ID by summing all `token.orth` hashes.
 #[must_use]
 pub fn compute_batch_id(docs: &[Doc]) -> u64 {
     let mut acc = 0_u64;
@@ -313,7 +313,7 @@ impl LayerOp for Tok2VecListenerOp {
     }
 }
 
-/// Construct a `spacy.Tok2VecListener.v1` layer (`DQ-133`, `DQ-134`).
+/// Construct a `spacy.Tok2VecListener.v1` layer.
 ///
 /// Matches upstream `Tok2VecListener(upstream_name=upstream, width=width)` with node name
 /// `"tok2vec-listener"`, dimension `"nO"`, and attribute `"upstream_name"`.
@@ -349,7 +349,7 @@ pub fn extract_listener_channel(model: &Model) -> Option<ListenerChannel> {
 }
 
 /// Walk `model` in BFS order and collect `(upstream_name, ListenerChannel)` pairs for every
-/// `Tok2VecListener` node contained in the tree (`DQ-134`).
+/// `Tok2VecListener` node contained in the tree.
 #[must_use]
 pub fn find_listeners(model: &Model) -> Vec<(String, ListenerChannel)> {
     let mut out = Vec::new();

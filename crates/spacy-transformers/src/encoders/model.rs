@@ -1,6 +1,5 @@
 //! Pure safe Rust implementation of the five transformer encoder backbones (`Bert`, `Roberta`,
-//! `Albert`, `XlmRoberta`, `Camembert`) directly over `candle-core` and `candle-nn 0.11`
-//! (`DQ-295`, `DQ-296`).
+//! `Albert`, `XlmRoberta`, `Camembert`) directly over `candle-core` and `candle-nn 0.11`.
 //!
 //! Separates lock-free `&self` `Send + Sync` inference ([`EncoderBackbone::forward_eval`])
 //! from autograd-attached training ([`EncoderBackbone::forward_train`]) returning an opaque
@@ -25,7 +24,7 @@ use crate::error::map_candle_err;
 /// Additive attention padding mask penalty preventing NaN even on all-pad rows.
 const ATTN_MASK_BIAS: f32 = -1.0e9;
 
-/// Output tensors produced by an [`EncoderBackbone`] forward pass (`DQ-295`).
+/// Output tensors produced by an [`EncoderBackbone`] forward pass.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncoderForwardOutput {
     /// Final encoder hidden layer output of shape `[batch, seq_len, hidden_size]`.
@@ -36,7 +35,7 @@ pub struct EncoderForwardOutput {
     pub pooled_output: Option<Floats2d>,
 }
 
-/// Active autograd handle returned by [`EncoderBackbone::forward_train`] for VJP backpropagation (`DQ-295`).
+/// Active autograd handle returned by [`EncoderBackbone::forward_train`] for VJP backpropagation.
 #[derive(Debug)]
 pub struct EncoderTrainHandle {
     all_hidden_tensors: Vec<TrfTensor>,
@@ -63,7 +62,7 @@ impl EncoderTrainHandle {
     }
 
     /// Backpropagate per-layer 3D gradients (`num_hidden_layers + 1` tensors, embedding + encoder layers)
-    /// through all active layer outputs in a single `candle` autograd pass (`DQ-295`).
+    /// through all active layer outputs in a single `candle` autograd pass.
     pub fn backward_all_layers(
         &self,
         d_all_hidden: &[Floats3d],
@@ -162,7 +161,7 @@ pub(crate) fn expected_param_specs(
 }
 
 /// Opaque, `Send + Sync` transformer encoder backbone separating lock-free inference snapshots
-/// ([`TrfEvalParams`]) from mutable training storage ([`TrfVarStore`]) (`DQ-295`).
+/// ([`TrfEvalParams`]) from mutable training storage ([`TrfVarStore`]).
 #[derive(Debug, Clone)]
 pub struct EncoderBackbone {
     config: EncoderConfig,
@@ -261,7 +260,7 @@ impl EncoderBackbone {
     }
 
     /// Run lock-free `&self` `Send + Sync` inference over batched `input_ids`, `attention_mask`,
-    /// and optional `token_type_ids` (`DQ-295`).
+    /// and optional `token_type_ids`.
     pub fn forward_eval(
         &self,
         input_ids: &Ints2d,
@@ -284,7 +283,7 @@ impl EncoderBackbone {
 
     /// Run autograd-attached forward execution over [`TrfVarStore`] with optional deterministic
     /// seed-controlled dropout (`is_train == true`), returning outputs and an [`EncoderTrainHandle`]
-    /// for 3D or multi-layer VJP backpropagation (`DQ-295`).
+    /// for 3D or multi-layer VJP backpropagation.
     pub fn forward_train(
         &self,
         input_ids: &Ints2d,

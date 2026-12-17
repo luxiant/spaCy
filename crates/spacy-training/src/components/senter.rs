@@ -1,4 +1,4 @@
-//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Senter`] (`DQ-192`).
+//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Senter`].
 
 use std::collections::BTreeMap;
 

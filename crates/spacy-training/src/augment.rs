@@ -1,4 +1,4 @@
-//! Deterministic data augmentation callbacks (`Augmenter` and 3 built-in augmenters) (`DQ-180`).
+//! Deterministic data augmentation callbacks (`Augmenter` and 3 built-in augmenters).
 //!
 //! Uses `spacy_ml::thinc::random::Rng` (via explicit atomic/seed progression or local seed)
 //! so augmentation is reproducible across runs and platforms with zero external PRNG crates.
@@ -46,7 +46,7 @@ pub struct OrthVariants {
 
 type AugmentFn = dyn Fn(&Language, Example) -> Result<Vec<Example>> + Send + Sync;
 
-/// Opaque, cloneable, `Send + Sync` data augmentation callback (`DQ-180`).
+/// Opaque, cloneable, `Send + Sync` data augmentation callback.
 #[derive(Clone)]
 pub struct Augmenter(Arc<AugmentFn>);
 
@@ -92,7 +92,7 @@ fn lock_rng<'a>(rng: &'a Mutex<Rng>) -> Result<std::sync::MutexGuard<'a, Rng>> {
         .map_err(|_| SpacyError::Internal(String::from("augmenter RNG mutex poisoned")))
 }
 
-/// Construct a deterministic lower-casing augmenter (`spacy.lower_case.v1`) (`DQ-180`).
+/// Construct a deterministic lower-casing augmenter (`spacy.lower_case.v1`).
 pub fn lower_casing_augmenter(level: f64, seed: u64) -> Result<Augmenter> {
     validate_probability("level", level)?;
     let rng = Arc::new(Mutex::new(Rng::seed_from_u64(seed)));
@@ -106,7 +106,7 @@ pub fn lower_casing_augmenter(level: f64, seed: u64) -> Result<Augmenter> {
     }))
 }
 
-/// Construct a deterministic orthography-variant augmenter (`spacy.orth_variants.v1`) (`DQ-180`).
+/// Construct a deterministic orthography-variant augmenter (`spacy.orth_variants.v1`).
 pub fn orth_variants_augmenter(
     level: f64,
     lower: f64,
@@ -161,7 +161,7 @@ impl Default for CombinedAugmenterConfig {
 }
 
 /// Construct the combined lower-case, orthography-variant, and whitespace augmenter
-/// (`spacy.combined_augmenter.v1`) (`DQ-180`).
+/// (`spacy.combined_augmenter.v1`).
 pub fn combined_augmenters(cfg: CombinedAugmenterConfig) -> Result<Augmenter> {
     validate_probability("lower_level", cfg.lower_level)?;
     validate_probability("orth_level", cfg.orth_level)?;

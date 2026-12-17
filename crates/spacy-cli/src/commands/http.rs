@@ -1,4 +1,4 @@
-//! Private HTTP transport abstraction isolating `ureq` completely inside `spacy-cli` (`DQ-3`, `DQ-224`).
+//! Private HTTP transport abstraction isolating `ureq` completely inside `spacy-cli`.
 
 use std::time::Duration;
 

@@ -1,5 +1,5 @@
 //! Document sharding engine (`spacy.NTokenEstimator.v1`, `spacy.ShardMapper.v1`) and shard
-//! slicing helpers (`DQ-323`).
+//! slicing helpers.
 
 use std::fmt;
 use std::sync::Arc;

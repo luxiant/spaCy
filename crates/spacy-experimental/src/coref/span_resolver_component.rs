@@ -1,4 +1,4 @@
-//! Neural span reconstruction component (`"experimental_span_resolver"`) (`DQ-277`).
+//! Neural span reconstruction component (`"experimental_span_resolver"`).
 //!
 //! Composes [`TrainablePipeCore`] over `@architectures = "spacy-experimental.SpanResolver.v1"`,
 //! expanding single-token head clusters from `doc.spans[{input_prefix}_{id}]` into full mention
@@ -45,7 +45,7 @@ use crate::error::invalid_param;
 
 // DD:DQ-277 — Implement SpanResolver (experimental_span_resolver) expanding head clusters into valid [start, end) mention spans with aligned cross-entropy training, span_resolver_scorer.v1, and 3-entry exclude serialization.
 
-/// Neural mention span resolver (`"experimental_span_resolver"`) (`DQ-277`).
+/// Neural mention span resolver (`"experimental_span_resolver"`).
 #[derive(Debug, Clone)]
 pub struct SpanResolver {
     core: TrainablePipeCore,
@@ -813,7 +813,7 @@ fn span_resolver_default_config() -> ConfigSection {
     cfg
 }
 
-/// Default [`FactoryMeta`] for `"experimental_span_resolver"` (`DQ-277`).
+/// Default [`FactoryMeta`] for `"experimental_span_resolver"`.
 #[must_use]
 pub fn span_resolver_factory_meta() -> FactoryMeta {
     let mut weights = BTreeMap::new();

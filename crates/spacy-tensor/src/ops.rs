@@ -1,5 +1,5 @@
 //! Object-safe linear algebra and vector operations backend (`Ops`) and pure safe Rust
-//! CPU implementation (`CpuOps`) isolating `faer` behind crate-owned types (`DQ-116`, `DQ-117`).
+//! CPU implementation (`CpuOps`) isolating `faer` behind crate-owned types.
 
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -42,17 +42,16 @@ pub type LayerNormGrads = (Floats2d, Floats1d, Floats1d);
 pub enum BackendKind {
     /// Standard CPU backend (`CpuOps`).
     Cpu,
-    /// Optional CUDA GPU backend (reserved for `ml-4`).
+    /// Optional NVIDIA CUDA GPU backend (`cuda` feature).
     Cuda,
-    /// Optional Apple Accelerate backend (reserved for `ml-4`).
+    /// Optional Apple Accelerate backend (`apple-accelerate` feature).
     AppleAccelerate,
 }
 
-/// Object-safe, thread-safe tensor and linear algebra backend contract (`DQ-116`).
+/// Object-safe, thread-safe tensor and linear algebra backend contract.
 ///
 /// Designed for explicit `&dyn Ops` or `Arc<dyn Ops>` injection without global mutable
-/// backend singletons. Future phases (`ml-2`..`ml-4`) extend this trait incrementally with
-/// neural network kernels carrying default CPU-compatible implementations.
+/// backend singletons. Neural network kernels carry default CPU-compatible implementations.
 pub trait Ops: Send + Sync {
     /// Return the backend kind identifier.
     fn backend_kind(&self) -> BackendKind;
@@ -60,30 +59,30 @@ pub trait Ops: Send + Sync {
     /// Return the compute device associated with this backend.
     fn device(&self) -> DeviceId;
 
-    /// Return `true` when this backend uses a hardware accelerator rather than plain CPU (`DQ-169`).
+    /// Return `true` when this backend uses a hardware accelerator rather than plain CPU.
     fn is_accelerated(&self) -> bool {
         self.backend_kind() != BackendKind::Cpu
     }
 
-    /// Transfer (or clone) a 2D `f32` matrix onto this backend's device (`DQ-162`, `DQ-165`).
+    /// Transfer (or clone) a 2D `f32` matrix onto this backend's device.
     fn to_device_f32(&self, x: &Floats2d) -> Result<Floats2d> {
         ensure_host_device("to_device_f32", x.device())?;
         Ok(x.clone())
     }
 
-    /// Transfer (or clone) a 2D `f32` matrix back to host CPU memory (`DQ-162`, `DQ-165`).
+    /// Transfer (or clone) a 2D `f32` matrix back to host CPU memory.
     fn to_host_f32(&self, x: &Floats2d) -> Result<Floats2d> {
         ensure_host_device("to_host_f32", x.device())?;
         Ok(x.clone())
     }
 
-    /// Transfer (or clone) a 1D `f32` vector onto this backend's device (`DQ-162`, `DQ-165`).
+    /// Transfer (or clone) a 1D `f32` vector onto this backend's device.
     fn to_device_f32_1d(&self, x: &Floats1d) -> Result<Floats1d> {
         ensure_host_device("to_device_f32_1d", x.device())?;
         Ok(x.clone())
     }
 
-    /// Transfer (or clone) a 1D `f32` vector back to host CPU memory (`DQ-162`, `DQ-165`).
+    /// Transfer (or clone) a 1D `f32` vector back to host CPU memory.
     fn to_host_f32_1d(&self, x: &Floats1d) -> Result<Floats1d> {
         ensure_host_device("to_host_f32_1d", x.device())?;
         Ok(x.clone())
@@ -1683,7 +1682,7 @@ pub trait Ops: Send + Sync {
     // ml-3 transition-parser step kernels with pure safe Rust CPU defaults (DQ-147)
     // -------------------------------------------------------------------------
 
-    /// Gather and sum precomputed per-token feature vectors for each parser state (`DQ-147`).
+    /// Gather and sum precomputed per-token feature vectors for each parser state.
     ///
     /// - `cached` has shape `(n_tokens + 1, n_feats * out_width)`: row `0` stores the learned
     ///   padding vector for missing slots (`token_id < 0`), and row `1 + tid` stores token `tid`.
@@ -1756,7 +1755,7 @@ pub trait Ops: Send + Sync {
     }
 
     /// Backward pass for [`Ops::sum_state_features`], accumulating gradients into
-    /// `(n_tokens + 1, n_feats * out_width)` where row `0` receives missing-slot (`< 0`) gradients (`DQ-147`).
+    /// `(n_tokens + 1, n_feats * out_width)` where row `0` receives missing-slot (`< 0`) gradients.
     fn backprop_sum_state_features(
         &self,
         d_out: &Floats2d,
@@ -1827,7 +1826,7 @@ pub trait Ops: Send + Sync {
     }
 
     /// Select the highest-scoring valid action index per row using strict `>` comparison
-    /// (smallest index wins ties; returns `None` when no action is valid) (`DQ-147`).
+    /// (smallest index wins ties; returns `None` when no action is valid).
     fn arg_max_if_true(
         &self,
         scores: &Floats2d,
@@ -1948,7 +1947,7 @@ fn validate_ragged_lengths(
     Ok(total)
 }
 
-/// Default CPU [`Ops`] backend supporting fast `faer` GEMM and a deterministic reference mode (`DQ-117`).
+/// Default CPU [`Ops`] backend supporting fast `faer` GEMM and a deterministic reference mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuOps {
     deterministic: bool,
@@ -1985,7 +1984,7 @@ impl CpuOps {
     }
 }
 
-/// Construct a shared immutable default CPU [`Ops`] instance (`DQ-116`).
+/// Construct a shared immutable default CPU [`Ops`] instance.
 #[must_use]
 pub fn default_cpu_ops() -> Arc<dyn Ops> {
     Arc::new(CpuOps::new())
@@ -1997,7 +1996,7 @@ pub fn default_cpu_ops() -> Arc<dyn Ops> {
 // -------------------------------------------------------------------------
 
 /// Return `true` when the `cuda` feature is enabled, CUDA/cuBLAS dynamic libraries are present,
-/// and at least one NVIDIA CUDA device is available (`DQ-164`).
+/// and at least one NVIDIA CUDA device is available.
 ///
 /// Never panics when drivers or GPUs are absent.
 #[must_use]
@@ -2012,7 +2011,7 @@ pub fn is_cuda_available() -> bool {
     }
 }
 
-/// Return the number of available NVIDIA CUDA devices, or `0` when unavailable (`DQ-164`).
+/// Return the number of available NVIDIA CUDA devices, or `0` when unavailable.
 ///
 /// Never panics when drivers or GPUs are absent.
 #[must_use]
@@ -2027,7 +2026,7 @@ pub fn cuda_device_count() -> usize {
     }
 }
 
-/// Construct a CUDA [`Ops`] backend for `device_id` (`DQ-164`).
+/// Construct a CUDA [`Ops`] backend for `device_id`.
 ///
 /// Returns [`SpacyError::Tensor`] without panicking when the `cuda` feature is disabled,
 /// drivers are missing, `device_id` is out of range, or initialization fails.
@@ -2044,7 +2043,7 @@ pub fn create_cuda_ops(device_id: usize) -> Result<Arc<dyn Ops>> {
     }
 }
 
-/// Return `true` when the `apple-accelerate` feature is enabled on macOS (`DQ-167`).
+/// Return `true` when the `apple-accelerate` feature is enabled on macOS.
 #[must_use]
 pub fn is_apple_accelerate_available() -> bool {
     #[cfg(feature = "apple-accelerate")]
@@ -2057,7 +2056,7 @@ pub fn is_apple_accelerate_available() -> bool {
     }
 }
 
-/// Construct an Apple Accelerate [`Ops`] backend (`DQ-167`).
+/// Construct an Apple Accelerate [`Ops`] backend.
 ///
 /// Returns [`SpacyError::Tensor`] when the `apple-accelerate` feature is disabled or on non-macOS targets.
 pub fn create_apple_ops() -> Result<Arc<dyn Ops>> {
@@ -2073,19 +2072,43 @@ pub fn create_apple_ops() -> Result<Arc<dyn Ops>> {
     }
 }
 
-/// Return `true` when any optional hardware accelerator (CUDA or Apple Accelerate) is available (`DQ-170`).
+/// Return `true` when any optional hardware accelerator (CUDA or Apple Accelerate) is available.
 #[must_use]
 pub fn is_gpu_available() -> bool {
     is_cuda_available() || is_apple_accelerate_available()
 }
 
-/// Return an accelerated [`Ops`] backend for `gpu_id` if available, falling back to CPU without panicking (`DQ-169`, `DQ-170`).
+/// Returns an accelerator [`Ops`] backend for `gpu_id` if available, falling back to CPU.
 ///
-/// Selection priority:
-/// 1. If CUDA is available, attempt `create_cuda_ops(gpu_id)`. If that fails (e.g. invalid `gpu_id`),
-///    fall back directly to [`default_cpu_ops`] without silently substituting another GPU.
-/// 2. Otherwise, if `gpu_id == 0` and Apple Accelerate is available, attempt `create_apple_ops()`.
-/// 3. Otherwise, return [`default_cpu_ops`].
+/// Corresponds to Python `spacy.prefer_gpu(gpu_id)`.
+///
+/// # Arguments
+///
+/// - `gpu_id`: Zero-based accelerator device index.
+///
+/// # Returns
+///
+/// An `Arc<dyn Ops>` selected in priority order:
+/// 1. CUDA (`create_cuda_ops(gpu_id)`) when the `cuda` feature and runtime are available; falls back to [`default_cpu_ops`] on error without substituting another GPU.
+/// 2. Apple Accelerate (`create_apple_ops()`) when `gpu_id == 0` and `apple-accelerate` is active on macOS.
+/// 3. [`default_cpu_ops`] otherwise.
+///
+/// # Differences from Upstream
+///
+/// Returns an explicit `Arc<dyn Ops>` handle instead of mutating a global Thinc
+/// backend singleton.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_tensor::{BackendKind, prefer_gpu};
+///
+/// let ops = prefer_gpu(0);
+/// assert!(matches!(
+///     ops.backend_kind(),
+///     BackendKind::Cpu | BackendKind::Cuda | BackendKind::AppleAccelerate
+/// ));
+/// ```
 #[must_use]
 pub fn prefer_gpu(gpu_id: usize) -> Arc<dyn Ops> {
     if is_cuda_available() {
@@ -2103,13 +2126,30 @@ pub fn prefer_gpu(gpu_id: usize) -> Arc<dyn Ops> {
     default_cpu_ops()
 }
 
-/// Require an accelerated [`Ops`] backend for `gpu_id`, never silently falling back to CPU (`DQ-169`, `DQ-170`).
+/// Requires an active hardware accelerator [`Ops`] backend for `gpu_id`, never silently falling back to CPU.
 ///
-/// Selection priority matches [`prefer_gpu`]:
-/// 1. If CUDA is available, propagate the result of `create_cuda_ops(gpu_id)`.
-/// 2. Otherwise, if Apple Accelerate is available, return `create_apple_ops()` for `gpu_id == 0`
-///    and [`SpacyError::Tensor`] for `gpu_id != 0`.
-/// 3. Otherwise, return [`SpacyError::Tensor`] distinguishing missing Cargo features from missing runtime hardware/platform.
+/// Corresponds to Python `spacy.require_gpu(gpu_id)`.
+///
+/// # Errors
+///
+/// Returns [`SpacyError::Tensor`] when no compiled accelerator feature or runtime
+/// hardware device is available, or when `gpu_id` is out of range.
+///
+/// # Differences from Upstream
+///
+/// Returns `Result<Arc<dyn Ops>>` rather than mutating global Thinc ops state.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use spacy_tensor::require_gpu;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let ops = require_gpu(0)?;
+/// assert!(ops.is_accelerated());
+/// # Ok(())
+/// # }
+/// ```
 pub fn require_gpu(gpu_id: usize) -> Result<Arc<dyn Ops>> {
     if is_cuda_available() {
         return create_cuda_ops(gpu_id);
@@ -2144,7 +2184,22 @@ pub fn require_gpu(gpu_id: usize) -> Result<Arc<dyn Ops>> {
     }
 }
 
-/// Explicitly construct a CPU [`Ops`] backend (`DQ-169`, `DQ-170`).
+/// Constructs a deterministic pure-Rust CPU [`Ops`] backend.
+///
+/// Corresponds to Python `spacy.require_cpu()`.
+///
+/// # Differences from Upstream
+///
+/// Returns an `Arc<dyn Ops>` handle for explicit injection into pipelines and models.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_tensor::{BackendKind, require_cpu};
+///
+/// let ops = require_cpu();
+/// assert_eq!(ops.backend_kind(), BackendKind::Cpu);
+/// ```
 #[must_use]
 pub fn require_cpu() -> Arc<dyn Ops> {
     default_cpu_ops()

@@ -1,4 +1,4 @@
-//! Two-tier numerical parity verification harness (`DQ-118`).
+//! Two-tier numerical parity verification harness.
 //!
 //! Implements NumPy `allclose` semantics (`|a - b| <= atol + rtol * |b|`) with strict
 //! rejection of `NaN` and unexpected `Inf` values, shared across `CpuOps` cross-checks,

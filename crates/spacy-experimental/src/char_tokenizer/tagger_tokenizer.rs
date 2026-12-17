@@ -1,4 +1,4 @@
-//! Tagger-based trainable character retokenizer (`"experimental_char_tagger_tokenizer"`) (`DQ-265`).
+//! Tagger-based trainable character retokenizer (`"experimental_char_tagger_tokenizer"`).
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,7 +29,7 @@ use crate::scorers::{tokenizer_score, tokenizer_senter_score};
 
 // DD:DQ-265 — Implement CharTaggerTokenizer (experimental_char_tagger_tokenizer) with atomic Doc::retokenize merge, trailing-space normalization, and S/T/I/O tag learning.
 
-/// Trainable character-level tagger retokenizer (`"experimental_char_tagger_tokenizer"`) (`DQ-265`).
+/// Trainable character-level tagger retokenizer (`"experimental_char_tagger_tokenizer"`).
 #[derive(Debug, Clone)]
 pub struct CharTaggerTokenizer {
     inner: Tagger,

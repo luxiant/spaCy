@@ -16,7 +16,7 @@ use crate::error::map_stanza_error;
 // DD:DQ-246 — Enforce sent_start -> UPOS/XPOS/UFeats/LEMMA -> HEAD/DEPREL -> doc.ents order with MWT span mapping.
 // DD:DQ-350 — Enforce 256 MiB CoNLL-U input cap and explicit InvalidInput rejection on reversed/overlapping MWTs and bad HEADs.
 
-/// Maximum CoNLL-U input byte size accepted by [`conllu_to_doc`] (256 MiB, `DQ-350`).
+/// Maximum CoNLL-U input byte size accepted by [`conllu_to_doc`] (256 MiB).
 pub const MAX_CONLLU_INPUT_BYTES: usize = 256 * 1024 * 1024;
 
 /// Map an optional Universal Dependencies `UPOS` tag into a spaCy [`Pos`] variant.

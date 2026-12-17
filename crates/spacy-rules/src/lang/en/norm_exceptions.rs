@@ -1,7 +1,7 @@
 //! English normalization exceptions combined with language-neutral [`spacy_language::defaults::BASE_NORMS`].
 //!
 //! Upstream spaCy v3 does not ship an inline `spacy/lang/en/norm_exceptions.py` table;
-//! large English lexeme normalization tables live in external lookup packs (`DQ-106`, `DQ-108`).
+//! large English lexeme normalization tables live in external lookup packs.
 
 use spacy_core::lex_attrs;
 use spacy_language::defaults::lookup_base_norm;

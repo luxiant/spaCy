@@ -1,5 +1,5 @@
 //! Separated immutable inference views ([`TrfEvalParams`]) and mutable training parameter
-//! storage ([`TrfVarStore`]) with deterministic `safetensors` I/O (`DQ-284`, `DQ-285`).
+//! storage ([`TrfVarStore`]) with deterministic `safetensors` I/O.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +21,7 @@ use crate::error::map_safetensors_err;
 // DD:DQ-285 — Separate lock-free Send+Sync inference parameter views from mutable VarMap training storage with deterministic safetensors I/O.
 // DD:DQ-350 — Enforce 100 MiB safetensors metadata header cap, pickle extension/magic rejection, and non-finite float rejection consistently.
 
-/// Maximum `safetensors` JSON metadata header size accepted by loaders (100 MiB, `DQ-350`).
+/// Maximum `safetensors` JSON metadata header size accepted by loaders (100 MiB).
 pub const MAX_SAFETENSORS_HEADER_BYTES: usize = 100 * 1024 * 1024;
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -481,7 +481,7 @@ fn serialize_tensor_map_safetensors(tensors: &BTreeMap<String, TrfTensor>) -> Re
 
 /// Validate raw `safetensors` framing before deserialization: non-empty, not ZIP/pickle magic,
 /// 8-byte little-endian header prefix present, and declared header size within
-/// [`MAX_SAFETENSORS_HEADER_BYTES`] (`DQ-350`).
+/// [`MAX_SAFETENSORS_HEADER_BYTES`].
 pub(crate) fn validate_safetensors_header(bytes: &[u8]) -> Result<()> {
     if bytes.is_empty() {
         return Err(SpacyError::Serialization {
@@ -527,7 +527,7 @@ pub(crate) fn validate_safetensors_header(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Reject non-finite IEEE-754 `F16` / `BF16` bit patterns explicitly when encountered (`DQ-350`).
+/// Reject non-finite IEEE-754 `F16` / `BF16` bit patterns explicitly when encountered.
 pub(crate) fn validate_half_float_bytes_finite(
     dtype: safetensors::Dtype,
     data: &[u8],

@@ -1,9 +1,42 @@
-//! Layer 6 pure safe Rust lightweight `thinc` core, `spacy.ml` architectures and registries,
-//! `parser_internals` transition engine, `TrainablePipe` / `Tok2Vec` + `Tok2VecListener`,
-//! non-transition & transition neural pipeline components (`Tagger`, `Morphologizer`, `Senter`,
-//! `TextCategorizer`, `SpanCategorizer`, `EditTreeLemmatizer`, `DependencyParser`,
-//! `EntityRecognizer`, `EntityLinker`), and top-level [`load`] / [`load_with_options`]
-//! (`DQ-125`~`DQ-158`).
+//! Pure safe Rust Thinc-compatible neural layers, transition parsing engine,
+//! trainable NLP pipeline components, and top-level [`load`] / [`load_with_options`]
+//! assembly entry points for `spacy-resf`.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU execution via `spacy-resf-tensor` |
+//! | `cuda` | No | Forwards NVIDIA CUDA acceleration to `spacy-resf-tensor/cuda` |
+//! | `apple-accelerate` | No | Forwards macOS Apple Accelerate acceleration to `spacy-resf-tensor/apple-accelerate` |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_language::AddPipeOptions;
+//! use spacy_ml::blank;
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let mut nlp = blank("en")?;
+//! nlp.add_pipe("sentencizer", AddPipeOptions::default())?;
+//! nlp.add_pipe("tagger", AddPipeOptions::default())?;
+//! assert_eq!(nlp.pipe_names(), vec!["sentencizer", "tagger"]);
+//!
+//! let doc = nlp.make_doc("Rust builds safe pipelines.")?;
+//! assert_eq!(doc.len(), 5);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`thinc`] | [`Model`], [`LayerOp`], [`Backprop`], [`Initializer`], deterministic [`Rng`], and `gradcheck` |
+//! | [`models`] | Built-in `spacy.*` architectures, embeddings, reducers, listeners, and [`builtin_registry_hub`] |
+//! | [`parser_internals`] | [`ArcEager`] and [`BiluoPushDown`] transition systems, greedy/beam decoders, and [`deprojectivize`] |
+//! | [`pipeline`] | [`Tok2Vec`], [`Tagger`], [`Morphologizer`], [`Senter`], [`TextCategorizer`], [`SpanCategorizer`], [`EditTreeLemmatizer`], [`DependencyParser`], [`EntityRecognizer`], [`EntityLinker`], and [`set_pipeline_ops`] |
+//! | [`util`] | Model path resolution, [`from_config`], and [`load_from_disk`] helpers |
 
 #![deny(unsafe_code)]
 
@@ -74,7 +107,7 @@ pub use thinc::{
     Model, ModelContext, Rng, ThincValue, check_model_grads, check_softmax_ce_grads,
 };
 
-/// Options configuring [`load_with_options`] (`DQ-156`).
+/// Options configuring [`load_with_options`].
 #[derive(Default)]
 pub struct LoadOptions<'a> {
     /// Optional pre-existing shared [`Vocab`].
@@ -95,7 +128,7 @@ pub struct LoadOptions<'a> {
     pub registry_hub: Option<&'a RegistryHub>,
     /// Optional [`Ops`] backend injected into every loaded built-in [`TrainablePipe`].
     pub ops: Option<Arc<dyn Ops>>,
-    /// Explicit search directories consulted before environment variables (`DQ-156`).
+    /// Explicit search directories consulted before environment variables.
     pub search_paths: Vec<PathBuf>,
 }
 
@@ -241,24 +274,109 @@ fn resolve_load_target(name_or_path: &Path, search_paths: &[PathBuf]) -> Result<
     ))
 }
 
-/// Load a [`Language`] pipeline from `"blank:<lang>"`, a local model directory (direct or nested
-/// `<pkg>-<ver>` package layout), `SPACY_MODEL_PATH` / `SPACY_MODEL_DIR`, or
-/// [`util::default_models_dir`] (`DQ-156`, `DQ-226`).
+/// Loads a [`Language`] pipeline from `"blank:<lang>"`, a local model directory,
+/// or a configured model search path.
+///
+/// Corresponds to Python `spacy.load(name)`.
+///
+/// # Arguments
+///
+/// - `name_or_path`: `"blank:<lang>"`, a direct model directory containing
+///   `config.cfg`, a package directory containing `<pkg>-<ver>/config.cfg`, or a
+///   model name resolved through `SPACY_MODEL_PATH`, `SPACY_MODEL_DIR`, and
+///   [`util::default_models_dir`].
+///
+/// # Returns
+///
+/// An initialized, `Send + Sync` [`Language`] pipeline with `Tok2VecListener`
+/// channels wired automatically.
+///
+/// # Errors
+///
+/// - `E050` when the model cannot be located in any search directory.
+/// - `E053` when a matching directory exists without a readable `config.cfg`.
+/// - Configuration, registry, or deserialization errors propagated from the model.
+///
+/// # Differences from Upstream
+///
+/// - Does not import installed Python packages via `importlib`; resolves local
+///   paths, environment variables, and per-user model directories only.
+/// - Returns `Result<Language>` instead of raising Python exceptions.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_ml::load;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load("blank:en")?;
+/// let doc = nlp.call("Hello spaCy.")?;
+/// assert_eq!(doc.len(), 3);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Loading an installed model directory from disk:
+///
+/// ```rust,no_run
+/// use spacy_ml::load;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load("/path/to/en_core_web_sm")?;
+/// let doc = nlp.call("Apple bought a startup.")?;
+/// assert!(!doc.is_empty());
+/// # Ok(())
+/// # }
+/// ```
 pub fn load(name_or_path: impl AsRef<Path>) -> Result<Language> {
     load_with_options(name_or_path, LoadOptions::default())
 }
 
-/// Load a [`Language`] pipeline with explicit [`LoadOptions`] (`DQ-156`, `DQ-226`).
+/// Loads a [`Language`] pipeline with explicit [`LoadOptions`].
 ///
-/// Resolution order:
+/// Corresponds to Python `spacy.load(name, vocab=..., disable=..., enable=..., exclude=..., config=...)`.
+///
+/// # Arguments
+///
+/// - `name_or_path`: `"blank:<lang>"`, local path, or model package name.
+/// - `options`: Explicit [`LoadOptions`] specifying shared [`Vocab`],
+///   disabled/enabled/excluded components, config overrides, custom registries,
+///   an [`Ops`] backend, and extra search directories.
+///
+/// # Resolution Order
+///
 /// 1. `"blank:<lang>"`
-/// 2. Direct path (`config.cfg` directly -> `meta.json` `{lang}_{name}-{version}` -> deterministic 1-level `<pkg>-<ver>/config.cfg`; `E053` if directory exists without `config.cfg`)
+/// 2. Direct path (`config.cfg`, `meta.json` `{lang}_{name}-{version}`, or deterministic 1-level `<pkg>-<ver>/config.cfg`)
 /// 3. [`LoadOptions::search_paths`]
-/// 4. Environment variables `SPACY_MODEL_PATH` (`std::env::split_paths`) and `SPACY_MODEL_DIR`
+/// 4. `SPACY_MODEL_PATH` and `SPACY_MODEL_DIR`
 /// 5. Per-user [`util::default_models_dir`]
 ///
-/// Fails with `E050` if no path matches. Injects [`LoadOptions::ops`] into all loaded built-in
-/// [`TrainablePipe`]s and wires `Tok2VecListener` channels via [`connect_tok2vec_listeners`].
+/// # Errors
+///
+/// Returns `E050` if no path matches, `E053` if a matched directory lacks
+/// `config.cfg`, or any config/deserialization error.
+///
+/// # Differences from Upstream
+///
+/// Custom factories, registries, and [`Ops`] backends are passed via [`LoadOptions`]
+/// rather than global module state.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_ml::{LoadOptions, load_with_options};
+/// use spacy_tensor::require_cpu;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let opts = LoadOptions {
+///     ops: Some(require_cpu()),
+///     ..LoadOptions::default()
+/// };
+/// let nlp = load_with_options("blank:en", opts)?;
+/// assert_eq!(nlp.lang(), "en");
+/// # Ok(())
+/// # }
+/// ```
 pub fn load_with_options(
     name_or_path: impl AsRef<Path>,
     options: LoadOptions<'_>,
@@ -332,8 +450,47 @@ fn resolve_lang_for_registry(lang: &str, registry: &LanguageRegistry) -> String 
     }
 }
 
-/// Create a blank [`Language`] pipeline for `lang` with all 21 built-in rule + neural factories
-/// and the built-in ML [`spacy_infra::registry::RegistryHub`] pre-configured (`DQ-139`, `DQ-157`).
+/// Creates a blank [`Language`] pipeline for `lang` with all 21 built-in rule
+/// and neural component factories pre-registered.
+///
+/// Corresponds to Python `spacy.blank(name)`.
+///
+/// # Arguments
+///
+/// - `lang`: ISO language code (such as `"en"` or `"xx"`) or registered alias.
+///
+/// # Returns
+///
+/// A [`Language`] with an empty active pipeline, built-in tokenizer rules, and
+/// access to all 21 built-in factories via [`Language::add_pipe`].
+///
+/// # Errors
+///
+/// Returns `SpacyError::Domain` when `lang` is not registered.
+///
+/// # Thread Safety & Determinism
+///
+/// The returned [`Language`] is `Send + Sync` and deterministic across calls.
+///
+/// # Differences from Upstream
+///
+/// Built-in languages and factories are injected explicitly without mutable global
+/// registries.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_ml::blank;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let doc = nlp.call("Don't stop.")?;
+/// assert_eq!(doc.len(), 4);
+/// assert_eq!(doc.get(0).map(|t| t.text()), Some("Do"));
+/// assert_eq!(doc.get(1).map(|t| t.text()), Some("n't"));
+/// # Ok(())
+/// # }
+/// ```
 pub fn blank(lang: &str) -> Result<Language> {
     blank_with_options(lang, BlankOptions::default())
 }
@@ -419,8 +576,44 @@ pub fn blank_with_options(lang: &str, mut options: BlankOptions<'_>) -> Result<L
     )
 }
 
-/// Assemble a [`Language`] pipeline from `config` using built-in languages, all 21 factories,
-/// `builtin_registry_hub()`, and automatic `connect_tok2vec_listeners` (`DQ-139`, `DQ-157`).
+/// Assembles a [`Language`] pipeline from `config` using built-in languages,
+/// all 21 built-in factories, [`builtin_registry_hub`], and automatic listener wiring.
+///
+/// Corresponds to Python `Language.from_config(config)`.
+///
+/// # Errors
+///
+/// Returns configuration, registry, or factory errors if `[nlp]` or `[components]`
+/// sections are invalid.
+///
+/// # Differences from Upstream
+///
+/// Automatically runs [`connect_tok2vec_listeners`] after component creation without
+/// mutating global state.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_infra::config::Config;
+/// use spacy_ml::from_config;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let cfg = Config::from_str(r#"
+/// [nlp]
+/// lang = "en"
+/// pipeline = ["sentencizer"]
+///
+/// [components]
+///
+/// [components.sentencizer]
+/// factory = "sentencizer"
+/// "#)?;
+/// let nlp = from_config(&cfg)?;
+/// let doc = nlp.call("One. Two.")?;
+/// assert_eq!(doc.sents()?.len(), 2);
+/// # Ok(())
+/// # }
+/// ```
 pub fn from_config(config: &Config) -> Result<Language> {
     from_config_with_options(config, FromConfigOptions::default())
 }
@@ -495,8 +688,27 @@ pub fn from_config_with_options(
     Ok(nlp)
 }
 
-/// Load a [`Language`] pipeline from `path` using built-in languages, all 21 factories,
-/// `builtin_registry_hub()`, and automatic `connect_tok2vec_listeners` (`DQ-139`, `DQ-156`).
+/// Loads a serialized [`Language`] pipeline directory from `path`.
+///
+/// Corresponds to Python `nlp.from_disk(path)` combined with `Language.from_config`.
+///
+/// # Errors
+///
+/// Returns `E052` if `path` does not exist, `E053` if `config.cfg` is missing,
+/// or any I/O or deserialization error.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use spacy_ml::load_from_disk;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load_from_disk("output/model-best")?;
+/// let doc = nlp.call("Loaded from disk.")?;
+/// assert!(!doc.is_empty());
+/// # Ok(())
+/// # }
+/// ```
 pub fn load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
     load_from_disk_with_options(path, FromConfigOptions::default())
 }

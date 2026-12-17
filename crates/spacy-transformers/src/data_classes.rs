@@ -1,5 +1,5 @@
 //! Neutral transformer batch and per-document data containers with deterministic
-//! `msgpack_numpy` + MessagePack serialization (`DQ-291`).
+//! `msgpack_numpy` + MessagePack serialization.
 
 use serde::{Deserialize, Serialize};
 use spacy_infra::error::{Result, SpacyError};
@@ -12,7 +12,7 @@ use crate::tokenization::WordpieceBatch;
 
 // DD:DQ-291 — Define TransformerModelOutput, TransformerData, FullTransformerBatch, and DocTransformerOutput with deterministic msgpack_numpy + MessagePack serialization.
 
-/// Neutral container for transformer encoder tensor outputs (`DQ-291`).
+/// Neutral container for transformer encoder tensor outputs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TransformerModelOutput {
     /// Final hidden state tensor of shape `[n_spans, seq_len, hidden_size]`.
@@ -158,7 +158,7 @@ impl TransformerModelOutput {
     }
 }
 
-/// Per-document transformer outputs attached to `doc._.trf_data` (`DQ-291`).
+/// Per-document transformer outputs attached to `doc._.trf_data`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransformerData {
     /// Subword tokenization slice belonging to this document.
@@ -249,7 +249,7 @@ impl TransformerData {
     }
 }
 
-/// Whole-batch transformer inputs and outputs prior to splitting per document (`DQ-291`).
+/// Whole-batch transformer inputs and outputs prior to splitting per document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FullTransformerBatch {
     /// Per-document span records produced by a [`crate::span_getters::SpanGetter`].
@@ -286,7 +286,7 @@ impl FullTransformerBatch {
     }
 }
 
-/// Curated-transformers-compatible per-document multi-layer ragged output container (`DQ-291`).
+/// Curated-transformers-compatible per-document multi-layer ragged output container.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocTransformerOutput {
     /// Per-layer ragged piece representations (embedding layer + encoder hidden layers, or last layer only).

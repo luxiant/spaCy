@@ -1,4 +1,4 @@
-//! Pure safe Rust wire-compatible codec for `srsly._msgpack_numpy` (`DQ-115`, `O-4`).
+//! Pure safe Rust wire-compatible codec for `srsly._msgpack_numpy`.
 //!
 //! Serializes and deserializes NumPy arrays using MessagePack binary (`bin`) map keys
 //! (`b"nd"`, `b"type"`, `b"kind"`, `b"shape"`, `b"data"`), matching Explosion's `srsly`
@@ -233,7 +233,7 @@ impl WireNdArrayDec {
 }
 
 /// Serde wrapper embedding an [`NdArray`] inline as a `srsly._msgpack_numpy` map inside
-/// larger MessagePack payloads such as Thinc's `Model.to_bytes()` (`DQ-115`, `DQ-128`).
+/// larger MessagePack payloads such as Thinc's `Model.to_bytes()`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MsgpackNdArray(pub NdArray);
 

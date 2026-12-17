@@ -1,5 +1,5 @@
 //! File and few-shot example readers (`spacy.FileReader.v1`, `spacy.FewShotReader.v1`) backed by
-//! `spacy_infra::serde` without silent fallbacks (`DQ-322`).
+//! `spacy_infra::serde` without silent fallbacks.
 
 use std::fs;
 use std::path::Path;

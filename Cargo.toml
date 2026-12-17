@@ -31,6 +31,7 @@ homepage = "https://github.com/luxiant/spacy"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+missing_docs = "deny"
 deprecated = "deny"
 future_incompatible = { level = "deny", priority = -1 }
 unused_must_use = "deny"
@@ -90,11 +91,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Pure safe Rust implementation of spaCy for tokenization, rule matching, neural NLP pipelines, training, and visualization"
 documentation = "https://docs.rs/spacy-resf"
 keywords = ["nlp", "spacy", "tokenizer", "ner", "parsing"]
 categories = ["text-processing", "science", "algorithms"]
-include = ["/Cargo.toml", "/LICENSE", "/src/**"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/examples/**", "/src/**"]
 
 [lib]
 name = "spacy"

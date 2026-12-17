@@ -1,5 +1,5 @@
 //! Optional Apple Silicon Accelerate [`Ops`] backend using direct macOS `Accelerate.framework`
-//! CBLAS linkage without external binding crates (`DQ-161`, `DQ-166`, `DQ-167`, `DQ-168`).
+//! CBLAS linkage without external binding crates.
 //!
 //! On non-macOS targets, the framework link is omitted and [`AppleOps::new`] returns an explicit
 //! platform-unsupported [`SpacyError::Tensor`], enabling warning-free feature compilation and error
@@ -258,7 +258,7 @@ pub(crate) const fn is_apple_accelerate_available_impl() -> bool {
     cfg!(target_os = "macos")
 }
 
-/// Optional Apple Silicon Accelerate [`Ops`] backend (`DQ-166`, `DQ-167`, `DQ-168`).
+/// Optional Apple Silicon Accelerate [`Ops`] backend.
 ///
 /// Immutable and lock-free (`Send + Sync`), operating directly on unified host memory
 /// (`DeviceId::Cpu`) via macOS `Accelerate.framework` CBLAS and delegating all remaining
@@ -269,7 +269,7 @@ pub struct AppleOps {
 }
 
 impl AppleOps {
-    /// Construct an [`AppleOps`] backend on macOS, or return [`SpacyError::Tensor`] on non-macOS targets (`DQ-166`, `DQ-167`).
+    /// Construct an [`AppleOps`] backend on macOS, or return [`SpacyError::Tensor`] on non-macOS targets.
     pub fn new() -> Result<Self> {
         #[cfg(target_os = "macos")]
         {

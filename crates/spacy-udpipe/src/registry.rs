@@ -16,8 +16,33 @@ use crate::tokenizer::UDPipeTokenizer;
 /// Canonical `@tokenizers` registry name for [`UDPipeTokenizer`].
 pub const UDPIPE_TOKENIZER_FACTORY: &str = "spacy_udpipe.PipelineAsTokenizer.v1";
 
-/// Load a [`Language`] pipeline for `lang` using a local `.udpipe` or `.udpipe2` model
-/// with default [`UDPipeOptions`] (`tag = true`, `parse = true`, `pretokenized = false`).
+/// Loads a [`Language`] pipeline for `lang` backed by a local `.udpipe` or `.udpipe2`
+/// model using default [`UDPipeOptions`].
+///
+/// Corresponds to Python `spacy_udpipe.load_from_path(lang, path)`.
+///
+/// # Errors
+///
+/// Returns an error if `lang` is unregistered, `model_path` does not exist, or
+/// the UDPipe model file fails validation.
+///
+/// # Differences from Upstream
+///
+/// Runs direct struct-level inference through `udpipe-resf` without CoNLL-U
+/// string round-trips and keeps all engine types private.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use spacy_udpipe::load_from_path;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = load_from_path("en", "models/english-ewt.udpipe2")?;
+/// let doc = nlp.call("Cats sleep.")?;
+/// assert_eq!(doc.len(), 3);
+/// # Ok(())
+/// # }
+/// ```
 pub fn load_from_path(lang: &str, model_path: impl AsRef<Path>) -> Result<Language> {
     load_from_path_with_options(lang, model_path, UDPipeOptions::new())
 }
@@ -57,10 +82,26 @@ where
     Ok(nlp)
 }
 
-/// Register `"spacy_udpipe.PipelineAsTokenizer.v1"` under the `"tokenizers"` namespace in `hub`.
+/// Registers `"spacy_udpipe.PipelineAsTokenizer.v1"` under `"tokenizers"` in `hub`.
 ///
-/// Does not rely on global singletons or dynamic entry points; callers explicitly inject
-/// `hub` into [`spacy_language::language::FromConfigOptions`] or `spacy_ml::LoadOptions`.
+/// # Differences from Upstream
+///
+/// Explicit registration replaces global Python entry-point discovery; pass `hub`
+/// via [`spacy_language::language::FromConfigOptions`] or `spacy_ml::LoadOptions`.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_infra::registry::RegistryHub;
+/// use spacy_udpipe::register_udpipe_registries;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let mut hub = RegistryHub::new();
+/// register_udpipe_registries(&mut hub)?;
+/// assert!(hub.contains("tokenizers", spacy_udpipe::UDPIPE_TOKENIZER_FACTORY));
+/// # Ok(())
+/// # }
+/// ```
 pub fn register_udpipe_registries(hub: &mut RegistryHub) -> Result<()> {
     hub.register("tokenizers", UDPIPE_TOKENIZER_FACTORY, |section| {
         build_udpipe_tokenizer_factory(&section)

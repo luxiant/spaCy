@@ -1,5 +1,5 @@
 //! Layer 6 non-neural rule pipeline components, Layer 4 pipeline re-exports,
-//! and built-in rule factory registration (`DQ-98`~`DQ-105`).
+//! and built-in rule factory registration.
 
 pub mod attribute_ruler;
 pub mod entity_ruler;

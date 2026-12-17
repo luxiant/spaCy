@@ -1,5 +1,5 @@
 //! Pure safe Rust span-reconstruction neural layers and
-//! `@architectures = "spacy-experimental.SpanResolver.v1"` (`DQ-277`).
+//! `@architectures = "spacy-experimental.SpanResolver.v1"`.
 //!
 //! Mirrors upstream `span_resolver_model.py` and `pytorch_span_resolver_model.py` without external
 //! deep-learning runtimes:
@@ -990,7 +990,7 @@ pub fn span_resolver_layer(
 
 /// Build `@architectures = "spacy-experimental.SpanResolver.v1"` combining
 /// `(tok2vec & HeadDataProvider(prefix)) >> span_resolver` with named refs `"tok2vec"`,
-/// `"head_data"`, and `"span_resolver"` (`DQ-277`).
+/// `"head_data"`, and `"span_resolver"`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_span_resolver_model(
     tok2vec: Model,

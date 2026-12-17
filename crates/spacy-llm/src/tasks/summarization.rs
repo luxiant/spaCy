@@ -1,5 +1,5 @@
 //! Document summarization LLM task (`spacy.Summarization.v1`,
-//! `spacy.SummarizationShardReducer.v1`) storing concise summaries in `doc._.summary` (`DQ-338`).
+//! `spacy.SummarizationShardReducer.v1`) storing concise summaries in `doc._.summary`.
 
 use std::any::Any;
 use std::path::Path;
@@ -115,7 +115,7 @@ impl ShardReducer for SummarizationShardReducer {
     }
 }
 
-/// Standard document summarization LLM task (`spacy.Summarization.v1`) (`DQ-338`).
+/// Standard document summarization LLM task (`spacy.Summarization.v1`).
 pub struct SummarizationTask {
     core: BuiltinTaskCore,
     field: String,

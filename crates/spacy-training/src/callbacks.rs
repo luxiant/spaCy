@@ -1,4 +1,4 @@
-//! Built-in `@callbacks` implementations and config-section resolvers (`DQ-204`, `DQ-205`).
+//! Built-in `@callbacks` implementations and config-section resolvers.
 //!
 //! Reuses [`LanguageCallback`] from `spacy-language` for `before_init`, `after_init`, and
 //! `before_to_disk`, and provides [`BeforeUpdateCallback`] for `[training] before_update`.
@@ -19,7 +19,7 @@ use spacy_ml::{LoadOptions, load_with_options};
 
 type BeforeUpdateFn = Arc<dyn Fn(&mut Language, usize, usize) -> Result<()> + Send + Sync>;
 
-/// Public `Send + Sync` callback wrapper for `[training] before_update` (`DQ-205`).
+/// Public `Send + Sync` callback wrapper for `[training] before_update`.
 ///
 /// Invoked at the start of every training optimization step with `(nlp, epoch, step)`.
 #[derive(Clone)]
@@ -47,7 +47,7 @@ impl BeforeUpdateCallback {
     }
 }
 
-/// Construct the built-in `spacy.copy_from_base_model.v1` [`LanguageCallback`] (`DQ-204`).
+/// Construct the built-in `spacy.copy_from_base_model.v1` [`LanguageCallback`].
 ///
 /// Copies the tokenizer (verifying identical `[nlp.tokenizer]` config or returning `E872`) and/or
 /// vocabulary from local model directories resolved via [`spacy_ml::load_with_options`] (`E050`/`E053`).
@@ -135,7 +135,7 @@ fn copy_tokenizer_state(base_nlp: &Language, nlp: &mut Language) -> Result<()> {
     }
 }
 
-/// Resolve a [`LanguageCallback`] from an `@callbacks` [`ConfigSection`] using `hub` (`DQ-204`).
+/// Resolve a [`LanguageCallback`] from an `@callbacks` [`ConfigSection`] using `hub`.
 pub fn resolve_callback_from_section(
     section: &ConfigSection,
     hub: &RegistryHub,
@@ -175,7 +175,7 @@ pub fn resolve_optional_callback(
     }
 }
 
-/// Resolve a [`BeforeUpdateCallback`] from an `@callbacks` [`ConfigSection`] using `hub` (`DQ-205`).
+/// Resolve a [`BeforeUpdateCallback`] from an `@callbacks` [`ConfigSection`] using `hub`.
 pub fn resolve_before_update_from_section(
     section: &ConfigSection,
     hub: &RegistryHub,

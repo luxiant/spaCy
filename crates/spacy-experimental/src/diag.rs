@@ -1,4 +1,4 @@
-//! Internal `tracing` diagnostic helpers keeping `tracing` types out of the public API (`DQ-261`).
+//! Internal `tracing` diagnostic helpers keeping `tracing` types out of the public API.
 
 // DD:DQ-261 — Isolate tracing macros behind crate-private helpers matching workspace conventions.
 

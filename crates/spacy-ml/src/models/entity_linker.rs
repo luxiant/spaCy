@@ -1,5 +1,5 @@
 //! `spacy.ml` entity linking architectures (`spacy.EntityLinker.v1/.v2`, `span_maker`),
-//! [`CandidateGenerator`], and [`KbFactory`] (`DQ-148`, `DQ-149`, `DQ-154`, `DQ-155`).
+//! [`CandidateGenerator`], and [`KbFactory`].
 
 use std::fmt;
 use std::path::PathBuf;
@@ -32,7 +32,7 @@ pub type CustomCandidateFn =
 pub type CustomCandidateBatchFn =
     Arc<dyn Fn(&dyn KnowledgeBase, &[Span<'_>]) -> Result<Vec<Vec<Candidate>>> + Send + Sync>;
 
-/// Candidate generator strategy used by [`crate::pipeline::EntityLinker`] (`DQ-154`).
+/// Candidate generator strategy used by [`crate::pipeline::EntityLinker`].
 ///
 /// Built-in variants (`Default`, `DefaultBatch`) serialize to `@misc` configuration sections,
 /// whereas `Custom` and `CustomBatch` fail explicitly with [`SpacyError::Serialization`].
@@ -286,7 +286,7 @@ pub fn set_nel_n_sents(model: &mut Model, n_sents: usize) {
     }
 }
 
-/// Build the `spacy.EntityLinker.v2` context encoder (`DQ-153`):
+/// Build the `spacy.EntityLinker.v2` context encoder:
 ///
 /// `((tok2vec >> list2ragged()) & span_maker(0)) >> extract_spans() >> reduce_mean() >> residual(Maxout(w, w, nP=2)) >> Linear(nO, w)`
 pub fn build_nel_encoder_v2(tok2vec: Model, n_o: Option<usize>) -> Result<Model> {
@@ -309,7 +309,7 @@ pub fn build_nel_encoder_v2(tok2vec: Model, n_o: Option<usize>) -> Result<Model>
     Ok(model)
 }
 
-/// Build the legacy `spacy.EntityLinker.v1` / `spacy-legacy.EntityLinker.v1` encoder (`DQ-153`):
+/// Build the legacy `spacy.EntityLinker.v1` / `spacy-legacy.EntityLinker.v1` encoder:
 ///
 /// `tok2vec >> list2ragged() >> reduce_mean() >> residual(Maxout(w, w, nP=2)) >> Linear(nO, w)`
 pub fn build_nel_encoder_v1(tok2vec: Model, n_o: Option<usize>) -> Result<Model> {

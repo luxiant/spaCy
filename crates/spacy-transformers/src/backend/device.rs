@@ -1,4 +1,4 @@
-//! Neutral compute device descriptor and opaque `candle` tensor wrapper (`DQ-284`, `DQ-285`).
+//! Neutral compute device descriptor and opaque `candle` tensor wrapper.
 
 use std::fmt;
 
@@ -127,7 +127,7 @@ impl TrfDType {
     }
 }
 
-/// Opaque, `Send + Sync` transformer tensor isolating `candle_core::Tensor` (`DQ-3`, `DQ-285`).
+/// Opaque, `Send + Sync` transformer tensor isolating `candle_core::Tensor`.
 #[derive(Clone)]
 pub struct TrfTensor {
     inner: candle_core::Tensor,

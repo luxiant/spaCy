@@ -1,4 +1,4 @@
-//! Pure safe Rust BILUO, IOB, and character-offset conversion utilities (`DQ-179`).
+//! Pure safe Rust BILUO, IOB, and character-offset conversion utilities.
 //!
 //! Mirrors `spacy/training/iob_utils.py`, emitting `[W030]` via [`crate::diag`] on token-boundary
 //! misalignment and returning [`SpacyError::Domain`] (`E067`, `E068`, `E103`, `E177`) on invalid
@@ -14,7 +14,7 @@ use crate::diag;
 
 // DD:DQ-179 — Implement pure safe Rust BILUO/IOB/offset conversions with W030 misalignment warnings and strict domain errors.
 
-/// Convert IOB tags (`O`, `B-X`, `I-X`, or already-BILUO `L-X`/`U-X`) into BILUO tags (`DQ-179`).
+/// Convert IOB tags (`O`, `B-X`, `I-X`, or already-BILUO `L-X`/`U-X`) into BILUO tags.
 ///
 /// Returns [`SpacyError::Domain`] (`E177`) on ill-formed tags lacking an entity label.
 pub fn iob_to_biluo(tags: &[&str]) -> Result<Vec<String>> {
@@ -61,7 +61,7 @@ pub fn iob_to_biluo(tags: &[&str]) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// Convert BILUO tags into IOB tags by mapping `U-` to `B-` and `L-` to `I-` (`DQ-179`).
+/// Convert BILUO tags into IOB tags by mapping `U-` to `B-` and `L-` to `I-`.
 pub fn biluo_to_iob(tags: &[&str]) -> Result<Vec<String>> {
     let mut out = Vec::with_capacity(tags.len());
     for &tag in tags {
@@ -77,7 +77,7 @@ pub fn biluo_to_iob(tags: &[&str]) -> Result<Vec<String>> {
 }
 
 /// Encode character-offset entity triples `(start_char, end_char, label)` into per-token BILUO tags
-/// using `"O"` as the default non-entity tag (`DQ-179`).
+/// using `"O"` as the default non-entity tag.
 ///
 /// Emits a `[W030]` warning when any entity offset fails to align with token boundaries (leaving `"-"`),
 /// and returns [`SpacyError::Domain`] (`E103`) on overlapping, reversed, or out-of-bounds offsets.
@@ -210,7 +210,7 @@ pub fn doc_to_biluo_tags_with_partial(doc: &Doc) -> Result<Vec<String>> {
     Ok(ents)
 }
 
-/// Parse BILUO tags into `(label, start_token, end_token_inclusive)` tuples (`DQ-179`).
+/// Parse BILUO tags into `(label, start_token, end_token_inclusive)` tuples.
 ///
 /// Mirrors `spacy/training/iob_utils.py::tags_to_entities`: `end_token_inclusive` is inclusive
 /// (increment by `1` for half-open spans). Unset/`"-"` tokens outside an open span yield
@@ -267,7 +267,7 @@ pub fn tags_to_entities(tags: &[&str]) -> Result<Vec<(String, usize, usize)>> {
     Ok(entities)
 }
 
-/// Convert per-token BILUO tags into [`SpanRecord`] entries on `doc` (`DQ-179`).
+/// Convert per-token BILUO tags into [`SpanRecord`] entries on `doc`.
 ///
 /// Missing-IOB tokens (`"-"`) are returned as [`SpanRecord`] with `label == 0`.
 pub fn biluo_tags_to_spans(doc: &Doc, tags: &[&str]) -> Result<Vec<SpanRecord>> {
@@ -304,7 +304,7 @@ pub fn biluo_tags_to_spans(doc: &Doc, tags: &[&str]) -> Result<Vec<SpanRecord>> 
     Ok(spans)
 }
 
-/// Convert per-token BILUO tags into character-offset `(start_char, end_char, label)` triples (`DQ-179`).
+/// Convert per-token BILUO tags into character-offset `(start_char, end_char, label)` triples.
 pub fn biluo_tags_to_offsets(doc: &Doc, tags: &[&str]) -> Result<Vec<(usize, usize, String)>> {
     let spans = biluo_tags_to_spans(doc, tags)?;
     let mut out = Vec::with_capacity(spans.len());
@@ -320,7 +320,7 @@ pub fn biluo_tags_to_offsets(doc: &Doc, tags: &[&str]) -> Result<Vec<(usize, usi
     Ok(out)
 }
 
-/// Remove the leading BILUO prefix (up to and including the first `'-'`) from `tag` (`DQ-179`).
+/// Remove the leading BILUO prefix (up to and including the first `'-'`) from `tag`.
 #[must_use]
 pub fn remove_biluo_prefix(tag: &str) -> &str {
     match tag.split_once('-') {
@@ -335,7 +335,7 @@ pub fn remove_bilu_prefix(tag: &str) -> &str {
     remove_biluo_prefix(tag)
 }
 
-/// Split a BILUO tag such as `"B-ORG"` into `("B", "ORG")` (`DQ-179`).
+/// Split a BILUO tag such as `"B-ORG"` into `("B", "ORG")`.
 ///
 /// If `tag` contains no `'-'`, returns `(tag, "")`.
 #[must_use]

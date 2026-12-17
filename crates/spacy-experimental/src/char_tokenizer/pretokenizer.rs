@@ -1,4 +1,4 @@
-//! Character-level pretokenizer implementing [`DocTokenizer`] (`DQ-265`).
+//! Character-level pretokenizer implementing [`DocTokenizer`].
 
 use std::any::Any;
 use std::sync::Arc;

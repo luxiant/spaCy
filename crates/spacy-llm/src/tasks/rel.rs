@@ -1,6 +1,5 @@
 //! Relation extraction LLM task (`spacy.REL.v1`, `spacy.RELShardReducer.v1`) and crate-neutral
-//! [`RelationItem`] data model storing extracted entity relations in `doc._.rel` (`DQ-336`,
-//! `DQ-338`, `DQ-340`).
+//! [`RelationItem`] data model storing extracted entity relations in `doc._.rel`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,8 +34,7 @@ pub const REL_SHARD_REDUCER_NAME: &str = "spacy.RELShardReducer.v1";
 /// Default `Doc` extension attribute name storing extracted relations (`"rel"`).
 pub const DEFAULT_REL_FIELD: &str = "rel";
 
-/// Crate-neutral extracted relation record linking entity index `dep` to `dest` with `relation`
-/// (`DQ-336`).
+/// Crate-neutral extracted relation record linking entity index `dep` to `dest` with `relation`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RelationItem {
     /// Zero-based index of the source/dependent entity in `doc.ents`.
@@ -281,7 +279,7 @@ impl ShardReducer for RelShardReducer {
     }
 }
 
-/// Standard relation extraction LLM task (`spacy.REL.v1`) (`DQ-336`).
+/// Standard relation extraction LLM task (`spacy.REL.v1`).
 pub struct RelTask {
     labelled: LabelledTaskCore,
     field: String,

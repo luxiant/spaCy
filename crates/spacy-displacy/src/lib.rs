@@ -1,9 +1,42 @@
-//! Pure safe Rust displaCy visualization crate (`DQ-216`, `DQ-217`, `DQ-218`).
+//! Pure safe Rust displaCy SVG and HTML visualizer with a bounded local
+//! HTTP/1.1 preview server for `spacy-resf`.
 //!
-//! Provides `wasm32`-friendly SVG/HTML renderers for dependency parses (`DepRenderer`), named
-//! entities (`EntRenderer`), and overlapping spans (`SpanRenderer`) with strict XSS escaping and
-//! KB URL scheme sanitization, plus an optional `std::net::TcpListener` local preview server
-//! gated behind `#[cfg(not(target_arch = "wasm32"))]`.
+//! Renders dependency trees ([`DepRenderer`]), named entities ([`EntRenderer`]),
+//! and overlapping span groups ([`SpanRenderer`]) with strict XSS escaping and
+//! knowledge-base URL scheme sanitization. Core renderers compile cleanly on
+//! `wasm32-unknown-unknown`; the local `std::net::TcpListener` preview server
+//! (`serve`) is gated behind `#[cfg(not(target_arch = "wasm32"))]`.
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use std::sync::Arc;
+//! use spacy_core::{Doc, SetEntsDefault, SpanRecord, Vocab};
+//! use spacy_displacy::{DisplacyStyle, RenderOptions, render_doc};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let vocab = Arc::new(Vocab::new());
+//! let mut doc = Doc::from_words(Arc::clone(&vocab), &["Apple", "grew"], None)?;
+//! let org = vocab.strings().add("ORG")?;
+//! doc.set_ents(&[SpanRecord::with_label(0, 1, org)], SetEntsDefault::Outside)?;
+//!
+//! let html = render_doc(&doc, DisplacyStyle::Ent, &RenderOptions::default())?;
+//! assert!(html.contains("Apple"));
+//! assert!(html.contains("ORG"));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`render`] | Top-level [`render_doc`], [`render_docs`], [`render_span`], [`render_manual`], [`DisplacyStyle`], and [`RenderOptions`] |
+//! | [`dep`] | Dependency parse SVG renderer ([`DepRenderer`], [`parse_deps`]) |
+//! | [`ent`] | Named entity HTML renderer ([`EntRenderer`], [`parse_ents`]) |
+//! | [`span`] | Overlapping token-span HTML renderer ([`SpanRenderer`], [`parse_spans`]) |
+//! | [`escape`] | Strict HTML/SVG XSS escaping, URL sanitization, and template minification |
+//! | `serve` *(non-`wasm32`)* | Bounded loopback HTTP/1.1 preview server (`serve`, `serve_manual`, `DisplacyServer`) |
 
 #![deny(unsafe_code)]
 

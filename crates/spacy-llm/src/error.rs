@@ -1,5 +1,5 @@
 //! Crate-internal error construction helpers mapping LLM failures onto existing
-//! [`SpacyError`] variants without exposing internal decision markers (`DQ-3`, `DQ-320`).
+//! [`SpacyError`] variants without exposing internal decision markers.
 
 use spacy_infra::error::SpacyError;
 

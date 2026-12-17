@@ -1,7 +1,7 @@
 //! Tok2Vec pretraining objective contract ([`PretrainObjective`], [`PretrainObjectiveFactory`]),
 //! pure safe Rust `MultiSoftmaxOp` (`LayerOp`), and built-in objectives
 //! [`PretrainCharacters`] (`spacy.PretrainCharacters.v1`) and [`PretrainVectors`]
-//! (`spacy.PretrainVectors.v1`) (`DQ-202`, `DQ-211`).
+//! (`spacy.PretrainVectors.v1`).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -30,7 +30,7 @@ use crate::components::{
 
 const CHAR_VOCAB_SIZE: usize = 256;
 
-/// Object-safe, thread-safe pretraining objective contract (`DQ-211`).
+/// Object-safe, thread-safe pretraining objective contract.
 pub trait PretrainObjective: Send + Sync {
     /// Return the canonical objective identifier (e.g. `"spacy.PretrainCharacters.v1"`).
     fn name(&self) -> &str;
@@ -51,7 +51,7 @@ pub trait PretrainObjective: Send + Sync {
 
 type ObjectiveFactoryFn = Arc<dyn Fn() -> Result<Box<dyn PretrainObjective>> + Send + Sync>;
 
-/// Downcast wrapper registered in [`RegistryHub`] under `"architectures"` for pretraining objectives (`DQ-211`).
+/// Downcast wrapper registered in [`RegistryHub`] under `"architectures"` for pretraining objectives.
 #[derive(Clone)]
 pub struct PretrainObjectiveFactory(ObjectiveFactoryFn);
 
@@ -200,7 +200,7 @@ impl LayerOp for MultiSoftmaxOp {
     }
 }
 
-/// Construct a Thinc `MultiSoftmax` layer applying independent softmax slices across `n_os` (`DQ-202`).
+/// Construct a Thinc `MultiSoftmax` layer applying independent softmax slices across `n_os`.
 pub fn multi_softmax(n_os: Vec<usize>, n_i: Option<usize>) -> Result<Model> {
     if n_os.is_empty() || n_os.contains(&0) {
         return Err(SpacyError::InvalidInput(format!(
@@ -238,7 +238,7 @@ pub fn multi_softmax(n_os: Vec<usize>, n_i: Option<usize>) -> Result<Model> {
 // PretrainCharacters (`spacy.PretrainCharacters.v1`)
 // =============================================================================
 
-/// Character-prediction Tok2Vec pretraining objective (`spacy.PretrainCharacters.v1`) (`DQ-211`).
+/// Character-prediction Tok2Vec pretraining objective (`spacy.PretrainCharacters.v1`).
 ///
 /// Predicts interleaved leading and trailing UTF-8 bytes (`Doc.to_utf8_array(n_characters)`)
 /// using `list2array -> Maxout -> LayerNorm -> MultiSoftmax([256] * n_characters)`.
@@ -263,7 +263,7 @@ impl Default for PretrainCharacters {
 }
 
 impl PretrainCharacters {
-    /// Construct and validate a [`PretrainCharacters`] objective (`DQ-211`).
+    /// Construct and validate a [`PretrainCharacters`] objective.
     pub fn new(maxout_pieces: usize, hidden_size: usize, n_characters: usize) -> Result<Self> {
         if maxout_pieces == 0 {
             return Err(SpacyError::Config(String::from(
@@ -382,7 +382,7 @@ impl PretrainObjective for PretrainCharacters {
 // PretrainVectors (`spacy.PretrainVectors.v1`)
 // =============================================================================
 
-/// Distance loss variant supported by [`PretrainVectors`] (`spacy.PretrainVectors.v1`) (`DQ-211`).
+/// Distance loss variant supported by [`PretrainVectors`] (`spacy.PretrainVectors.v1`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PretrainVectorLoss {
     /// Normalized cosine distance ignoring zero target rows (`"cosine"`).
@@ -416,7 +416,7 @@ impl PretrainVectorLoss {
     }
 }
 
-/// Static-vector regression Tok2Vec pretraining objective (`spacy.PretrainVectors.v1`) (`DQ-211`).
+/// Static-vector regression Tok2Vec pretraining objective (`spacy.PretrainVectors.v1`).
 ///
 /// Regresses masked token representations onto `Vocab::vectors` using
 /// `list2array -> Maxout(normalize=True) -> Linear(init_W=zero)` with cosine or L2 loss.
@@ -441,7 +441,7 @@ impl Default for PretrainVectors {
 }
 
 impl PretrainVectors {
-    /// Construct and validate a [`PretrainVectors`] objective (`DQ-211`).
+    /// Construct and validate a [`PretrainVectors`] objective.
     pub fn new(maxout_pieces: usize, hidden_size: usize, loss: PretrainVectorLoss) -> Result<Self> {
         if maxout_pieces == 0 {
             return Err(SpacyError::Config(String::from(
@@ -554,7 +554,7 @@ impl PretrainObjective for PretrainVectors {
     }
 }
 
-/// Resolve a [`PretrainObjective`] from a `[pretraining.objective]` [`ConfigSection`] (`DQ-211`).
+/// Resolve a [`PretrainObjective`] from a `[pretraining.objective]` [`ConfigSection`].
 pub fn resolve_objective_from_section(
     section: &ConfigSection,
     hub: &RegistryHub,

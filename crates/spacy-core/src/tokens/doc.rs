@@ -112,9 +112,35 @@ impl ExactSizeIterator for DocIter<'_> {}
 
 /// Single-owner annotated document container (`Send + Sync`).
 ///
+/// Corresponds to Python `spacy.tokens.Doc`.
+///
 /// Owns a shared [`Arc<Vocab>`], contiguous [`TokenData`] records, a lossless UTF-8
 /// `text` buffer, document categories (`cats`), named [`SpanGroup`]s (`spans`), and
 /// deterministic extension / user metadata (`user_data`).
+///
+/// # Differences from Upstream
+///
+/// - [`Token`] and [`Span`] are lightweight borrowed views rather than reference-counted
+///   objects holding back-pointers to `Doc`.
+/// - Token mutations go through `&mut Doc` or [`Doc::token_mut`].
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_core::{Doc, Pos, Vocab};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Arc::new(Vocab::new());
+/// let mut doc = Doc::from_words(vocab, &["Rust", "runs"], Some(&[true, false]))?;
+/// if let Some(mut tok) = doc.token_mut(0) {
+///     tok.set_pos(Pos::Propn);
+/// }
+/// assert_eq!(doc.text(), "Rust runs");
+/// assert_eq!(doc.get(0).map(|t| t.pos()), Some(Pos::Propn));
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 pub struct Doc {
     vocab: Arc<Vocab>,
@@ -959,7 +985,7 @@ impl Doc {
         self.spans.remove(key)
     }
 
-    /// Execute an atomic batch retokenization closure against this document (`DQ-48`).
+    /// Execute an atomic batch retokenization closure against this document.
     ///
     /// If the closure returns an error or batch validation fails, `self` remains unmodified.
     pub fn retokenize<F>(&mut self, f: F) -> Result<()>

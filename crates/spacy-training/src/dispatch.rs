@@ -1,5 +1,5 @@
 //! Layer 7 dispatch engine resolving explicit [`TrainingDispatchRegistry`] registrations first
-//! and falling back to built-in 21-factory automatic downcast dispatch (`DQ-198`).
+//! and falling back to built-in 21-factory automatic downcast dispatch.
 
 use std::collections::BTreeMap;
 
@@ -38,7 +38,7 @@ fn unregistered_trainable_error(pipe: &dyn Pipe, op: &str) -> SpacyError {
 /// 1. Explicit per-component `custom_scorer` (`@scorers` override),
 /// 2. Explicit [`TrainingDispatchRegistry`],
 /// 3. Automatic built-in downcast across all 17 concrete types (21 built-in factories),
-/// 4. Empty [`ScoreMap`] for unknown non-registered components (`DQ-198`).
+/// 4. Empty [`ScoreMap`] for unknown non-registered components.
 pub fn score_pipe_dispatched(
     pipe: &dyn Pipe,
     examples: &[Example],
@@ -113,7 +113,7 @@ pub fn score_pipe_dispatched(
 }
 
 /// Dispatch [`TrainableComponent::initialize`] (or lightweight rule initialization) with strict
-/// error on unregistered `is_trainable() == true` components (`DQ-198`).
+/// error on unregistered `is_trainable() == true` components.
 pub fn initialize_pipe_dispatched(
     pipe: &mut dyn Pipe,
     examples: &[Example],
@@ -169,7 +169,7 @@ pub fn initialize_pipe_dispatched(
 }
 
 /// Dispatch [`TrainableComponent::resume_training`] with strict error on unregistered
-/// `is_trainable() == true` components (`DQ-198`).
+/// `is_trainable() == true` components.
 pub fn resume_training_pipe_dispatched(
     pipe: &mut dyn Pipe,
     seed: u64,
@@ -220,7 +220,7 @@ pub fn resume_training_pipe_dispatched(
 }
 
 /// Dispatch [`TrainableComponent::update`] with strict error on unregistered
-/// `is_trainable() == true` components (`DQ-198`).
+/// `is_trainable() == true` components.
 pub fn update_pipe_dispatched(
     pipe: &mut dyn Pipe,
     examples: &[Example],
@@ -280,7 +280,7 @@ pub fn update_pipe_dispatched(
 }
 
 /// Dispatch [`TrainableComponent::rehearse`] with strict error on unregistered
-/// `is_trainable() == true` components (`DQ-198`).
+/// `is_trainable() == true` components.
 pub fn rehearse_pipe_dispatched(
     pipe: &mut dyn Pipe,
     examples: &[Example],
@@ -333,7 +333,7 @@ pub fn rehearse_pipe_dispatched(
 }
 
 /// Dispatch [`TrainableComponent::finish_update`] with strict error on unregistered
-/// `is_trainable() == true` components (`DQ-198`).
+/// `is_trainable() == true` components.
 pub fn finish_update_pipe_dispatched(
     pipe: &mut dyn Pipe,
     sgd: &mut Optimizer,

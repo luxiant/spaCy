@@ -1,6 +1,41 @@
-//! Tensor primitives, wire-compatible `msgpack_numpy` and `.npy` codecs,
-//! object-safe linear algebra operations (`Ops`), and numerical parity testing
-//! for the Rust port of spaCy.
+//! Deterministic dense, ragged, and padded tensor types, wire-compatible
+//! `msgpack_numpy` and `.npy` codecs, object-safe linear algebra operations
+//! ([`Ops`]), and numerical parity helpers for `spacy-resf`.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU backend ([`CpuOps`]) using `faer` with zero FFI |
+//! | `cuda` | No | Optional NVIDIA CUDA backend (`CudaOps`) via dynamic `cudarc` loading |
+//! | `apple-accelerate` | No | Optional macOS Apple Accelerate CBLAS/AMX backend (`AppleOps`) |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_tensor::{CpuOps, Floats2d, Ops};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let ops = CpuOps::new();
+//! let a = Floats2d::from_vec(2, 2, vec![1.0, 2.0, 3.0, 4.0])?;
+//! let b = Floats2d::from_vec(2, 2, vec![5.0, 6.0, 7.0, 8.0])?;
+//! let c = ops.gemm(&a, &b, false, false)?;
+//! assert_eq!(c.as_slice()?, &[19.0, 22.0, 43.0, 50.0]);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`mod@array`] | Dense 1D–4D arrays (`Floats1d`–`4d`, `Ints1d`–`4d`, `Uints2d`), [`Ragged`], and [`Padded`] |
+//! | [`ops`] | Object-safe [`Ops`] trait, [`CpuOps`], and [`prefer_gpu`]/[`require_gpu`]/[`require_cpu`] selectors |
+//! | [`msgpack_numpy`] | Wire-compatible `msgpack-numpy` binary serialization |
+//! | [`npy`] | NumPy `.npy` v1.0/v2.0 reader and writer |
+//! | [`parity`] | Numerical tolerance comparators (`allclose_f32`, `compare_f32_slices`) |
+//! | `cuda` *(feature `cuda`)* | Optional CUDA GPU [`Ops`] implementation |
+//! | `apple` *(feature `apple-accelerate`)* | Optional Apple Accelerate [`Ops`] implementation |
 
 #![deny(unsafe_code)]
 

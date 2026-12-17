@@ -1,6 +1,6 @@
 //! Owned, `Send + Sync` dynamic oracle gold states and [`crate::traits::TransitionOracle`]
 //! implementations for [`spacy_ml::parser_internals::ArcEager`] and
-//! [`spacy_ml::parser_internals::BiluoPushDown`] (`DQ-195`).
+//! [`spacy_ml::parser_internals::BiluoPushDown`].
 
 pub mod arc_eager;
 pub mod ner;
@@ -18,7 +18,7 @@ pub use ner::{
 /// Cost assigned to invalid or unexecutable actions in dynamic oracles (matching upstream `9000`).
 pub const INVALID_ACTION_COST: f32 = 9000.0;
 
-/// Unified owned, `Send + Sync` gold state enum covering both dependency parsing and NER oracles (`DQ-195`).
+/// Unified owned, `Send + Sync` gold state enum covering both dependency parsing and NER oracles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoldState {
     /// Compiled gold state for [`spacy_ml::parser_internals::ArcEager`] dependency parsing.

@@ -1,5 +1,5 @@
 //! Semgrex dependency tree pattern matcher (`DependencyMatcher`) supporting all 20
-//! upstream spaCy relation operators (`DQ-88`, `DQ-91`).
+//! upstream spaCy relation operators.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -178,7 +178,7 @@ impl FromStr for DepRelOp {
     }
 }
 
-/// Single node specification inside a dependency tree pattern (`DQ-91`).
+/// Single node specification inside a dependency tree pattern.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DepPatternNode {
     /// Unique identifier for this node within its pattern (`RIGHT_ID`).
@@ -527,7 +527,42 @@ impl fmt::Debug for DepRuleEntry {
     }
 }
 
-/// Dependency parse tree matcher supporting all 20 Semgrex operators (`DQ-91`).
+/// Dependency parse tree matcher supporting all 20 Semgrex operators.
+///
+/// Corresponds to Python `spacy.matcher.DependencyMatcher`.
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_core::Pos;
+/// use spacy_rules::{DependencyMatcher, blank, matcher::parse_dep_pattern_from_json};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let mut doc = nlp.call("Cats sleep")?;
+/// if let Some(mut t) = doc.token_mut(0) {
+///     t.set_pos(Pos::Noun);
+///     t.set_dep_str("nsubj")?;
+/// }
+/// if let Some(mut t) = doc.token_mut(1) {
+///     t.set_pos(Pos::Verb);
+///     t.set_dep_str("ROOT")?;
+/// }
+/// doc.set_head(0, 1)?;
+/// doc.set_head(1, 1)?;
+///
+/// let pat = parse_dep_pattern_from_json(r#"[
+///   {"RIGHT_ID": "verb", "RIGHT_ATTRS": {"POS": "VERB"}},
+///   {"LEFT_ID": "verb", "REL_OP": ">", "RIGHT_ID": "subj", "RIGHT_ATTRS": {"DEP": "nsubj"}}
+/// ]"#, true)?;
+/// let mut dm = DependencyMatcher::new(Arc::clone(nlp.vocab()));
+/// dm.add("SUBJ", vec![pat])?;
+/// let hits = dm.call(&doc)?;
+/// assert_eq!(hits.len(), 1);
+/// # Ok(())
+/// # }
+/// ```
 pub struct DependencyMatcher {
     vocab: Arc<Vocab>,
     rules: BTreeMap<HashId, DepRuleEntry>,
@@ -862,7 +897,7 @@ impl DependencyMatcher {
 
     /// Deterministically serialize this dependency matcher to MessagePack bytes.
     ///
-    /// Returns [`SpacyError::Serialization`] if any rule has an `on_match` callback (`DQ-91`).
+    /// Returns [`SpacyError::Serialization`] if any rule has an `on_match` callback.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         if self.rules.values().any(|r| r.on_match.is_some()) {
             return Err(SpacyError::Serialization {

@@ -1,6 +1,5 @@
 //! Document translation LLM task (`spacy.Translation.v1`, `spacy.TranslationShardReducer.v1`)
-//! requiring a non-empty `target_lang` and storing translated text in `doc._.translation`
-//! (`DQ-338`).
+//! requiring a non-empty `target_lang` and storing translated text in `doc._.translation`.
 
 use std::any::Any;
 use std::path::Path;
@@ -110,7 +109,7 @@ impl ShardReducer for TranslationShardReducer {
     }
 }
 
-/// Standard document translation LLM task (`spacy.Translation.v1`) (`DQ-338`).
+/// Standard document translation LLM task (`spacy.Translation.v1`).
 pub struct TranslationTask {
     core: BuiltinTaskCore,
     field: String,

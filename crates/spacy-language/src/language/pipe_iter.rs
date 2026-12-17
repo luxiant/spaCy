@@ -1,5 +1,5 @@
 //! Lazy batch-streaming `pipe` and `pipe_tuples` iterators with dependency-free
-//! `std::thread::scope` parallelism (`DQ-77`).
+//! `std::thread::scope` parallelism.
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;

@@ -1,5 +1,5 @@
 //! Bidirectional subword-to-spaCy-token alignment consuming [`spacy_alignments`], overlapping
-//! strided-window offset accumulation, and `split_by_doc` / `unsplit_by_doc` (`DQ-290`).
+//! strided-window offset accumulation, and `split_by_doc` / `unsplit_by_doc`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,7 +44,7 @@ impl AlignmentBackprop {
 }
 
 /// Align flattened subword representations `src` (`[total_subwords, width]`) onto spaCy tokens
-/// according to `align`, returning `(aligned_ragged, backprop)` (`DQ-290`).
+/// according to `align`, returning `(aligned_ragged, backprop)`.
 ///
 /// Immediately rejects any negative or out-of-bounds alignment index with [`SpacyError::Tensor`].
 /// Empty documents and zero-length alignment rows are preserved safely without panicking.
@@ -119,7 +119,7 @@ pub fn apply_alignment(
     ))
 }
 
-/// Compute global spaCy-token-to-subword alignment across all spans in a batch (`DQ-290`).
+/// Compute global spaCy-token-to-subword alignment across all spans in a batch.
 ///
 /// Automatically uses fast character-offset alignment when `wordpieces.offsets` contains
 /// non-trivial character spans, and falls back to [`spacy_alignments::get_alignments`] string
@@ -372,7 +372,7 @@ fn build_ragged_alignment(alignment: &[BTreeSet<usize>]) -> Result<Ragged<i32>> 
 }
 
 /// Split a [`FullTransformerBatch`] into one [`TransformerData`] per document, re-basing
-/// per-document alignment offsets by subtracting prior documents' subword counts (`DQ-290`).
+/// per-document alignment offsets by subtracting prior documents' subword counts.
 pub fn split_by_doc(batch: &FullTransformerBatch) -> Result<Vec<TransformerData>> {
     let align_data = batch.align.data.as_slice()?;
     let align_lengths = batch.align.lengths.as_slice()?;
@@ -462,7 +462,7 @@ pub fn split_by_doc(batch: &FullTransformerBatch) -> Result<Vec<TransformerData>
 }
 
 /// Inverse of [`split_by_doc`]: stack per-document gradient [`TransformerData`] tensors back into
-/// a [`FullTransformerBatch`] matching `batch`'s spans, wordpieces, and alignment (`DQ-290`).
+/// a [`FullTransformerBatch`] matching `batch`'s spans, wordpieces, and alignment.
 pub fn unsplit_by_doc(
     batch: &FullTransformerBatch,
     d_doc_datas: &[TransformerData],

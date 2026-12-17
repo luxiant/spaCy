@@ -1,4 +1,4 @@
-//! Explicit, global-singleton-free registration contracts for `spacy-experimental` (`DQ-262`).
+//! Explicit, global-singleton-free registration contracts for `spacy-experimental`.
 //!
 //! Provides:
 //! - [`register_experimental_factories`] / [`experimental_factory_registry`]
@@ -128,8 +128,7 @@ fn req_usize_list(sec: &ResolvedSection, key: &str) -> Result<Vec<usize>> {
     }
 }
 
-/// Register all eight `spacy-experimental` pipeline component factories into `registry`
-/// (`DQ-262`, `DQ-279`).
+/// Register all eight `spacy-experimental` pipeline component factories into `registry`.
 ///
 /// Duplicate factory names fail explicitly with [`SpacyError::Registry`].
 pub fn register_experimental_factories(registry: &mut FactoryRegistry) -> Result<()> {
@@ -145,7 +144,7 @@ pub fn register_experimental_factories(registry: &mut FactoryRegistry) -> Result
 }
 
 /// Build a [`FactoryRegistry`] containing all 21 built-in spaCy factories plus all 8
-/// `spacy-experimental` factories (`DQ-262`, `DQ-279`).
+/// `spacy-experimental` factories.
 pub fn experimental_factory_registry() -> Result<FactoryRegistry> {
     let mut registry = spacy_ml::builtin_factory_registry()?;
     register_experimental_factories(&mut registry)?;
@@ -153,7 +152,7 @@ pub fn experimental_factory_registry() -> Result<FactoryRegistry> {
 }
 
 /// Register all `spacy-experimental` entries into `hub` across `"tokenizers"`,
-/// `"architectures"`, `"layers"`, `"misc"`, and `"scorers"` (`DQ-262`, `DQ-279`).
+/// `"architectures"`, `"layers"`, `"misc"`, and `"scorers"`.
 ///
 /// Duplicate names fail explicitly with [`SpacyError::Registry`].
 pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
@@ -414,15 +413,14 @@ pub fn register_experimental_registries(hub: &mut RegistryHub) -> Result<()> {
 }
 
 /// Build a [`RegistryHub`] containing all built-in spaCy training/ML registries plus all
-/// `spacy-experimental` registries (`DQ-262`, `DQ-279`).
+/// `spacy-experimental` registries.
 pub fn experimental_registry_hub() -> Result<RegistryHub> {
     let mut hub = builtin_training_registry_hub()?;
     register_experimental_registries(&mut hub)?;
     Ok(hub)
 }
 
-/// Register all trainable and scorable `spacy-experimental` components into `dispatch`
-/// (`DQ-262`, `DQ-263`, `DQ-279`).
+/// Register all trainable and scorable `spacy-experimental` components into `dispatch`.
 pub fn register_experimental_dispatch(dispatch: &mut TrainingDispatchRegistry) {
     dispatch.register_trainable_pipe::<CharTaggerTokenizer>();
     dispatch.register_trainable_pipe::<CharNerTokenizer>();
@@ -435,7 +433,7 @@ pub fn register_experimental_dispatch(dispatch: &mut TrainingDispatchRegistry) {
 }
 
 /// Build a [`TrainingDispatchRegistry`] pre-populated with all `spacy-experimental`
-/// trainable and scorable components (`DQ-262`, `DQ-279`).
+/// trainable and scorable components.
 #[must_use]
 pub fn experimental_dispatch_registry() -> TrainingDispatchRegistry {
     let mut dispatch = TrainingDispatchRegistry::new();
@@ -443,14 +441,39 @@ pub fn experimental_dispatch_registry() -> TrainingDispatchRegistry {
     dispatch
 }
 
-/// Construct a blank [`Language`] pipeline with all built-in and `spacy-experimental` factories
-/// and registries pre-injected (`DQ-262`).
+/// Constructs a blank [`Language`] pipeline with all built-in and `spacy-experimental`
+/// component factories and registries pre-registered.
+///
+/// Corresponds to Python `spacy.blank(lang)` with `spacy-experimental` entry points loaded.
+///
+/// # Errors
+///
+/// Returns an error if `lang` is unknown or registry construction fails.
+///
+/// # Differences from Upstream
+///
+/// Injects registries explicitly without mutating global Python entry points.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_experimental::{blank, experimental_registry_hub};
+/// use spacy_language::AddPipeOptions;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let hub = experimental_registry_hub()?;
+/// let mut nlp = blank("en")?;
+/// nlp.add_pipe_with_hub("experimental_span_finder", AddPipeOptions::default(), Some(&hub))?;
+/// assert_eq!(nlp.pipe_names(), vec!["experimental_span_finder"]);
+/// # Ok(())
+/// # }
+/// ```
 pub fn blank(lang: &str) -> Result<Language> {
     blank_with_options(lang, BlankOptions::default())
 }
 
 /// Construct a blank [`Language`] pipeline with `spacy-experimental` defaults while giving
-/// caller-supplied custom registries precedence (`DQ-262`).
+/// caller-supplied custom registries precedence.
 pub fn blank_with_options(lang: &str, options: BlankOptions<'_>) -> Result<Language> {
     let owned_factories = match options.factory_registry {
         Some(_) => None,
@@ -491,14 +514,14 @@ pub fn blank_with_options(lang: &str, options: BlankOptions<'_>) -> Result<Langu
 }
 
 /// Assemble a [`Language`] pipeline from `config` with `spacy-experimental` factories,
-/// registries, and `Tok2VecListener` wiring (`DQ-262`, `DQ-263`).
+/// registries, and `Tok2VecListener` wiring.
 pub fn from_config(config: &Config) -> Result<Language> {
     from_config_with_options(config, FromConfigOptions::default())
 }
 
 /// Assemble a [`Language`] pipeline from `config` with explicit [`FromConfigOptions`], giving
 /// caller-supplied registries precedence and wiring `Tok2VecListener` channels for experimental
-/// components (`DQ-262`, `DQ-263`).
+/// components.
 pub fn from_config_with_options(
     config: &Config,
     options: FromConfigOptions<'_>,
@@ -545,13 +568,13 @@ pub fn from_config_with_options(
 }
 
 /// Load a [`Language`] pipeline from `path` with `spacy-experimental` factories, registries, and
-/// `Tok2VecListener` wiring (`DQ-262`, `DQ-263`).
+/// `Tok2VecListener` wiring.
 pub fn load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
     load_from_disk_with_options(path, FromConfigOptions::default())
 }
 
 /// Load a [`Language`] pipeline from `path` with explicit [`FromConfigOptions`], giving
-/// caller-supplied registries precedence (`DQ-262`, `DQ-263`).
+/// caller-supplied registries precedence.
 pub fn load_from_disk_with_options(
     path: impl AsRef<Path>,
     options: FromConfigOptions<'_>,

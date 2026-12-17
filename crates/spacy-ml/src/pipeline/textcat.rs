@@ -1,4 +1,4 @@
-//! `TextCategorizer` neural document classification component (`"textcat"`, `"textcat_multilabel"`) (`DQ-136`).
+//! `TextCategorizer` neural document classification component (`"textcat"`, `"textcat_multilabel"`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use crate::thinc::model::{Model, ModelContext, ThincValue};
 
 // DD:DQ-136 — Implement TextCategorizer supporting exclusive (textcat) and multi-label (textcat_multilabel) classification with E867 validation.
 
-/// Neural document-level text classifier (`"textcat"` and `"textcat_multilabel"`) (`DQ-136`).
+/// Neural document-level text classifier (`"textcat"` and `"textcat_multilabel"`).
 #[derive(Debug, Clone)]
 pub struct TextCategorizer {
     core: TrainablePipeCore,
@@ -78,26 +78,26 @@ impl TextCategorizer {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose TextCategorizer core and positive_label accessors for Layer 7 training and scoring.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
     }
 
-    /// Return the optional positive label used for binary exclusive textcat scoring (`DQ-190`).
+    /// Return the optional positive label used for binary exclusive textcat scoring.
     #[must_use]
     pub fn positive_label(&self) -> Option<&str> {
         self.positive_label.as_deref()
     }
 
-    /// Update `positive_label` and synchronize `cfg` (`DQ-190`).
+    /// Update `positive_label` and synchronize `cfg`.
     pub fn set_positive_label(&mut self, positive_label: Option<String>) -> Result<()> {
         if let Some(ref lbl) = positive_label {
             validate_non_empty_label(lbl)?;

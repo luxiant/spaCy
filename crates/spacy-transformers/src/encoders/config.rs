@@ -1,5 +1,5 @@
 //! Neutral configuration types and strict validation for the five supported transformer
-//! encoder architectures (`DQ-295`, `DQ-296`).
+//! encoder architectures.
 
 use serde::{Deserialize, Serialize};
 use spacy_infra::error::{Result, SpacyError};
@@ -8,7 +8,7 @@ use spacy_infra::serde::{json_dumps, json_loads};
 // DD:DQ-295 — Define neutral EncoderArchitecture and EncoderConfig without leaking candle types.
 // DD:DQ-296 — Enforce strict hyperparameter and activation validation across BERT, RoBERTa, and ALBERT families.
 
-/// Supported transformer encoder architectures implemented natively over `candle-core`/`candle-nn` (`DQ-295`).
+/// Supported transformer encoder architectures implemented natively over `candle-core`/`candle-nn`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EncoderArchitecture {
@@ -64,7 +64,7 @@ impl EncoderArchitecture {
     }
 }
 
-/// Supported point-wise feed-forward activation functions (`DQ-296`).
+/// Supported point-wise feed-forward activation functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EncoderActivation {
@@ -109,7 +109,7 @@ impl EncoderActivation {
     }
 }
 
-/// Neutral configuration describing any of the 5 supported encoder architectures (`DQ-295`, `DQ-296`).
+/// Neutral configuration describing any of the 5 supported encoder architectures.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EncoderConfig {
     /// Encoder architecture family.

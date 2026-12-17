@@ -1,5 +1,4 @@
-//! Built-in serializable string normalizers and non-serializable custom normalizer wrappers
-//! (`DQ-322`).
+//! Built-in serializable string normalizers and non-serializable custom normalizer wrappers.
 
 use std::fmt;
 use std::sync::Arc;

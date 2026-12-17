@@ -1,4 +1,4 @@
-//! `spacy info` subcommand (`DQ-221`, `DQ-226`).
+//! `spacy info` subcommand.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

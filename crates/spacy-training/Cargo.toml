@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Corpus readers, Example alignment, Scorer metrics, pretraining, and deterministic training loops for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-training"
 keywords = ["nlp", "spacy", "training", "evaluation", "scorer"]
 categories = ["text-processing", "science"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_training"

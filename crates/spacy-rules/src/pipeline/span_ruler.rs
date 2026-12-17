@@ -1,4 +1,4 @@
-//! Rule-based span and entity recognizer (`SpanRuler`) matching `spacy/pipeline/span_ruler.py` (`DQ-101`, `DQ-104`).
+//! Rule-based span and entity recognizer (`SpanRuler`) matching `spacy/pipeline/span_ruler.py`.
 
 use std::any::Any;
 use std::cmp::Reverse;

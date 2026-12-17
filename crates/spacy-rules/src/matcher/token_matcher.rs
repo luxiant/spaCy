@@ -1,4 +1,4 @@
-//! Pure safe Rust NFA token sequence matcher (`Matcher`) (`DQ-88`, `DQ-89`).
+//! Pure safe Rust NFA token sequence matcher (`Matcher`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -262,7 +262,33 @@ impl fmt::Debug for RuleEntry {
     }
 }
 
-/// Token sequence pattern matcher built on a deterministic pure-Rust NFA engine (`DQ-89`).
+/// Token sequence pattern matcher built on a deterministic pure-Rust NFA engine.
+///
+/// Corresponds to Python `spacy.matcher.Matcher`.
+///
+/// # Thread Safety & Determinism
+///
+/// Immutable `&self` matching via [`Matcher::call`] is `Send + Sync` and
+/// deterministic across threads. Rules with mutating `on_match` callbacks must
+/// run via [`Matcher::call_mut`].
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_rules::{Matcher, TokenPattern, blank};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let doc = nlp.call("Hello Rust world")?;
+/// let mut matcher = Matcher::new(Arc::clone(nlp.vocab()));
+/// matcher.add("RUST", vec![vec![TokenPattern::new().with_orth("Rust")]])?;
+/// let hits = matcher.call(&doc)?;
+/// assert_eq!(hits.len(), 1);
+/// assert_eq!(hits[0].start, 1);
+/// # Ok(())
+/// # }
+/// ```
 pub struct Matcher {
     vocab: Arc<Vocab>,
     rules: BTreeMap<HashId, RuleEntry>,
@@ -479,7 +505,7 @@ impl Matcher {
     /// Find all matches across `doc` with default [`MatchOptions`].
     ///
     /// Returns [`SpacyError::InvalidInput`] if any matched rule has an `on_match` callback registered
-    /// (`DQ-88`); use [`Self::call_mut`] to execute callbacks.
+    /// ; use [`Self::call_mut`] to execute callbacks.
     pub fn call(&self, doc: &Doc) -> Result<Vec<Match>> {
         self.call_with_options(doc, &MatchOptions::default())
     }
@@ -607,7 +633,7 @@ impl Matcher {
 
     /// Deterministically serialize this matcher's rules to MessagePack bytes.
     ///
-    /// Returns [`SpacyError::Serialization`] if any registered rule contains an `on_match` callback (`DQ-89`).
+    /// Returns [`SpacyError::Serialization`] if any registered rule contains an `on_match` callback.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         if self.rules.values().any(|r| r.on_match.is_some()) {
             return Err(SpacyError::Serialization {

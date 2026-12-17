@@ -1,6 +1,5 @@
 //! Document-level coreference resolution (`CoreferenceResolver`), mention span reconstruction
-//! (`SpanResolver`), intermediate span cleanup (`SpanCleaner`), and LEA/accuracy scorers
-//! (`DQ-274`~`DQ-278`).
+//! (`SpanResolver`), intermediate span cleanup (`SpanCleaner`), and LEA/accuracy scorers.
 
 pub mod coref_component;
 pub mod model;

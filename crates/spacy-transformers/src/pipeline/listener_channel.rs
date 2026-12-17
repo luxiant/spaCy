@@ -1,5 +1,5 @@
 //! Two-stage publish/collect listener channel (`TrfListenerChannel`) for lock-free inference
-//! and cycle-free multi-listener transformer fine-tuning (`DQ-302`).
+//! and cycle-free multi-listener transformer fine-tuning.
 
 use std::sync::{Arc, RwLock};
 
@@ -30,7 +30,7 @@ impl CollectedListenerGrads {
 }
 
 /// Internal transient training batch cache shared between an upstream transformer component and
-/// a connected downstream listener layer (`DQ-302`).
+/// a connected downstream listener layer.
 #[derive(Debug, Default)]
 pub struct TrfListenerCache {
     connected: bool,
@@ -42,7 +42,7 @@ pub struct TrfListenerCache {
 }
 
 /// Thread-safe handle connecting an upstream `Transformer` or `CuratedTransformer` to a
-/// downstream listener `Model` node (`DQ-302`).
+/// downstream listener `Model` node.
 ///
 /// Never consulted on the inference path (`ctx.is_train == false`), guaranteeing lock-free
 /// multi-threaded inference. Lock poisoning always propagates as [`SpacyError::Internal`].
@@ -228,7 +228,7 @@ impl TrfListenerChannel {
     }
 }
 
-/// Compute the deterministic spaCy transformer batch ID by wrapping-summing `token.orth` hashes (`DQ-302`).
+/// Compute the deterministic spaCy transformer batch ID by wrapping-summing `token.orth` hashes.
 #[must_use]
 pub fn compute_trf_batch_id(docs: &[Doc]) -> u64 {
     let mut acc = 0_u64;

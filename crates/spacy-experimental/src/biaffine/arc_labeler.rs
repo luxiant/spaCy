@@ -1,4 +1,4 @@
-//! Biaffine dependency arc relation labeler (`"experimental_arc_labeler"`) (`DQ-271`).
+//! Biaffine dependency arc relation labeler (`"experimental_arc_labeler"`).
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,7 +54,7 @@ fn argmax_f32_row(row: &[f32]) -> Result<usize> {
     Ok(best_idx)
 }
 
-/// Biaffine dependency relation labeler (`"experimental_arc_labeler"`) (`DQ-271`).
+/// Biaffine dependency relation labeler (`"experimental_arc_labeler"`).
 #[derive(Debug, Clone)]
 pub struct ArcLabeler {
     core: TrainablePipeCore,

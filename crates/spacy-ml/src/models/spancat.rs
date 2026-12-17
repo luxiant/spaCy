@@ -1,5 +1,5 @@
 //! `spacy.ml` span categorization architectures (`extract_spans`, `LinearLogistic.v1`,
-//! `mean_max_reducer.v1`, `SpanCategorizer.v1`) and built-in [`SpanSuggester`] implementations (`DQ-131`, `DQ-137`).
+//! `mean_max_reducer.v1`, `SpanCategorizer.v1`) and built-in [`SpanSuggester`] implementations.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -22,7 +22,7 @@ use crate::thinc::model::{Backprop, LayerOp, Model, ModelContext, ThincValue};
 /// Type alias for a custom thread-safe span suggestion callback returning `[start, end]` pairs per doc.
 pub type CustomSuggesterFn = Arc<dyn Fn(&[Doc]) -> Result<Ragged<i32>> + Send + Sync>;
 
-/// Candidate span suggester used by [`crate::pipeline::SpanCategorizer`] (`DQ-137`).
+/// Candidate span suggester used by [`crate::pipeline::SpanCategorizer`].
 ///
 /// The three built-in variants (`Ngram`, `NgramRange`, `PresetSpans`) serialize cleanly to
 /// configuration sections, whereas [`SpanSuggester::Custom`] is intentionally non-serializable
@@ -43,7 +43,7 @@ pub enum SpanSuggester {
     },
     /// Use pre-populated spans already stored under `doc.span_group(spans_key)` (`spacy.preset_spans_suggester.v1`).
     PresetSpans,
-    /// Serializable custom suggester backed by a registered `@misc` [`ConfigSection`] (`DQ-263`, `DQ-267`).
+    /// Serializable custom suggester backed by a registered `@misc` [`ConfigSection`].
     Registered {
         /// `@misc` configuration section used to serialize and identify this suggester.
         config: ConfigSection,
@@ -74,7 +74,7 @@ impl fmt::Debug for SpanSuggester {
 }
 
 impl SpanSuggester {
-    /// Construct a serializable [`SpanSuggester::Registered`] backed by a `@misc` config section (`DQ-263`, `DQ-267`).
+    /// Construct a serializable [`SpanSuggester::Registered`] backed by a `@misc` config section.
     #[must_use]
     pub fn registered(config: ConfigSection, func: CustomSuggesterFn) -> Self {
         // DD:DQ-263 — Support serializable external @misc suggesters via SpanSuggester::Registered without breaking SpanSuggester::Custom.
@@ -303,7 +303,7 @@ impl LayerOp for ExtractSpansOp {
     }
 }
 
-/// Construct `extract_spans` layer extracting token vector slices for candidate span ranges (`DQ-131`).
+/// Construct `extract_spans` layer extracting token vector slices for candidate span ranges.
 #[must_use]
 pub fn extract_spans() -> Model {
     Model {
@@ -318,7 +318,7 @@ pub fn extract_spans() -> Model {
     }
 }
 
-/// Construct `spacy.LinearLogistic.v1`: `chain(Linear(nO, nI), Logistic())` (`DQ-131`).
+/// Construct `spacy.LinearLogistic.v1`: `chain(Linear(nO, nI), Logistic())`.
 pub fn build_linear_logistic(n_o: Option<usize>, n_i: Option<usize>) -> Result<Model> {
     let mut model = chain(vec![linear(n_o, n_i), logistic()]);
     if let Some(o) = n_o {
@@ -330,7 +330,7 @@ pub fn build_linear_logistic(n_o: Option<usize>, n_i: Option<usize>) -> Result<M
     Ok(model)
 }
 
-/// Construct `spacy.mean_max_reducer.v1`: `concatenate(reduce_last, reduce_first, reduce_mean, reduce_max) >> Maxout(hidden_size, normalize=true)` (`DQ-131`).
+/// Construct `spacy.mean_max_reducer.v1`: `concatenate(reduce_last, reduce_first, reduce_mean, reduce_max) >> Maxout(hidden_size, normalize=true)`.
 pub fn build_mean_max_reducer(hidden_size: usize) -> Result<Model> {
     let mut model = chain(vec![
         concatenate(vec![
@@ -345,7 +345,7 @@ pub fn build_mean_max_reducer(hidden_size: usize) -> Result<Model> {
     Ok(model)
 }
 
-/// Construct `spacy.SpanCategorizer.v1` (`DQ-131`).
+/// Construct `spacy.SpanCategorizer.v1`.
 ///
 /// Layout: `chain(with_getitem(0, chain(tok2vec, list2ragged())), extract_spans(), reducer, scorer)`
 /// with refs `"tok2vec"`, `"reducer"`, `"scorer"`.

@@ -1,9 +1,9 @@
 //! Hugging Face classification heads ([`SequenceClassificationModel`] and
 //! [`TokenClassificationModel`]) and label metadata ([`LabelConfig`], [`ProblemType`])
-//! built over the five native encoder backbones (`DQ-308`).
+//! built over the five native encoder backbones.
 //!
 //! All inference methods execute lock-free (`&self`, `Send + Sync`) over [`TrfEvalParams`],
-//! strictly reject PyTorch pickle `.bin` files (`rej:pickle-serialization`), and refuse
+//! strictly reject PyTorch pickle `.bin` files, and refuse
 //! missing head weights, shape mismatches, or non-finite (`NaN`/`Inf`) tensors.
 
 use std::collections::BTreeMap;
@@ -67,7 +67,7 @@ impl ProblemType {
     }
 }
 
-/// Deterministic label configuration parsed from Hugging Face `config.json` (`DQ-308`).
+/// Deterministic label configuration parsed from Hugging Face `config.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelConfig {
     /// Contiguous `0..num_labels` index-to-label mapping.
@@ -599,7 +599,7 @@ fn download_hf_hub_config_and_tensors(
 // ---------------------------------------------------------------------------
 
 /// Lock-free (`&self`, `Send + Sync`) Hugging Face `AutoModelForSequenceClassification`
-/// inference model built over the five native encoder backbones (`DQ-308`).
+/// inference model built over the five native encoder backbones.
 ///
 /// - **BERT / ALBERT**: uses `pooled_output` when present, falling back to CLS
 ///   `last_hidden_state[:, 0, :]`, projected through `classifier.{weight,bias}`.
@@ -667,7 +667,7 @@ impl SequenceClassificationModel {
         Self::from_configs_and_tensors(encoder_cfg, label_cfg, raw_tensors, device)
     }
 
-    /// Construct a deterministic synthetic [`SequenceClassificationModel`] for offline CI testing (`DQ-308`).
+    /// Construct a deterministic synthetic [`SequenceClassificationModel`] for offline CI testing.
     pub fn from_config_random(
         encoder_cfg: EncoderConfig,
         label_cfg: LabelConfig,
@@ -886,7 +886,7 @@ impl SequenceClassificationModel {
 // ---------------------------------------------------------------------------
 
 /// Lock-free (`&self`, `Send + Sync`) Hugging Face `AutoModelForTokenClassification`
-/// inference model built over the five native encoder backbones (`DQ-308`).
+/// inference model built over the five native encoder backbones.
 ///
 /// Projects `last_hidden_state` (`[batch, seq_len, hidden_size]`) through
 /// `classifier.{weight,bias}` (`[num_labels, hidden_size]`, `[num_labels]`) for all five
@@ -953,7 +953,7 @@ impl TokenClassificationModel {
         Self::from_configs_and_tensors(encoder_cfg, label_cfg, raw_tensors, device)
     }
 
-    /// Construct a deterministic synthetic [`TokenClassificationModel`] for offline CI testing (`DQ-308`).
+    /// Construct a deterministic synthetic [`TokenClassificationModel`] for offline CI testing.
     pub fn from_config_random(
         encoder_cfg: EncoderConfig,
         label_cfg: LabelConfig,

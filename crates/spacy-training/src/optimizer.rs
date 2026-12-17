@@ -1,5 +1,5 @@
 //! Deterministic parameter optimizer (`Adam`, `SGD`, `RAdam`, L2/AdamW, gradient clipping,
-//! and panic/error-safe EMA averaging) matching `thinc/optimizers.py` (`DQ-185`).
+//! and panic/error-safe EMA averaging) matching `thinc/optimizers.py`.
 
 use std::collections::BTreeMap;
 
@@ -27,11 +27,11 @@ pub const DEFAULT_GRAD_CLIP: f64 = 1.0;
 /// Maximum EMA decay factor matching `thinc.backends.ops.Ops.update_averages`.
 pub const EMA_MAX_DECAY: f64 = 0.9999;
 
-/// Deterministic parameter key `(node_hash, param_name)` (`DQ-185`).
+/// Deterministic parameter key `(node_hash, param_name)`.
 pub type ParamKey = (u64, String);
 
 /// Compute a deterministic, collision-resistant 64-bit node identifier from `(namespace, bfs_path)`
-/// using `spacy_infra::hash::hash64` (`DQ-185`).
+/// using `spacy_infra::hash::hash64`.
 #[must_use]
 pub fn compute_node_key(namespace: &str, bfs_path: &[usize]) -> u64 {
     let mut buf = Vec::with_capacity(namespace.len() + 1 + bfs_path.len() * 8);
@@ -43,7 +43,7 @@ pub fn compute_node_key(namespace: &str, bfs_path: &[usize]) -> u64 {
     hash64(&buf, 0)
 }
 
-/// Concrete optimization algorithm variant (`DQ-185`).
+/// Concrete optimization algorithm variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptimizerKind {
     /// Adaptive Moment Estimation (`Adam.v1`).
@@ -129,7 +129,26 @@ struct ParamState {
 }
 
 /// Stateful, deterministic, `Send + Sync` optimizer supporting `Adam`, `SGD`, and `RAdam`
-/// with scheduled hyperparameters, L2/AdamW, gradient clipping, and EMA averaging (`DQ-185`).
+/// with scheduled hyperparameters, L2/AdamW regularization, gradient clipping, and EMA averaging.
+///
+/// Corresponds to Python `thinc.api.Optimizer` (`Adam`, `SGD`, `RAdam`).
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_training::{AdamConfig, Optimizer};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let mut opt = Optimizer::adam(AdamConfig::default())?;
+/// let mut weights = vec![1.0_f32, -1.0];
+/// let mut grads = vec![0.5_f32, -0.5];
+/// let key = (1_u64, String::from("W"));
+/// opt.step_param(&key, &mut weights, &mut grads)?;
+/// opt.step_schedules();
+/// assert!(weights[0] < 1.0);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 pub struct Optimizer {
     kind: OptimizerKind,
@@ -151,17 +170,17 @@ pub struct Optimizer {
 }
 
 impl Optimizer {
-    /// Construct a validated `Adam` optimizer (`Adam.v1`) (`DQ-185`).
+    /// Construct a validated `Adam` optimizer (`Adam.v1`).
     pub fn adam(cfg: AdamConfig) -> Result<Self> {
         Self::build_adaptive(OptimizerKind::Adam, cfg)
     }
 
-    /// Construct a validated `RAdam` optimizer (`RAdam.v1`) (`DQ-185`).
+    /// Construct a validated `RAdam` optimizer (`RAdam.v1`).
     pub fn radam(cfg: RAdamConfig) -> Result<Self> {
         Self::build_adaptive(OptimizerKind::RAdam, cfg)
     }
 
-    /// Construct a validated `SGD` optimizer (`SGD.v1`) (`DQ-185`).
+    /// Construct a validated `SGD` optimizer (`SGD.v1`).
     pub fn sgd(mut cfg: SgdConfig) -> Result<Self> {
         let learn_rate = cfg.learn_rate.step();
         let l2 = cfg.l2.step();
@@ -266,13 +285,13 @@ impl Optimizer {
         self.states.get(key).map_or(0, |s| s.nr_update)
     }
 
-    /// Return the maximum `nr_update` across all tracked parameter states (`DQ-189`).
+    /// Return the maximum `nr_update` across all tracked parameter states.
     #[must_use]
     pub fn max_nr_update(&self) -> usize {
         self.states.values().map(|s| s.nr_update).max().unwrap_or(0)
     }
 
-    /// Advance all attached hyperparameter schedules by one minibatch step (`DQ-185`).
+    /// Advance all attached hyperparameter schedules by one minibatch step.
     pub fn step_schedules(&mut self) {
         self.learn_rate = self.learn_rate_sched.step();
         self.l2 = self.l2_sched.step();
@@ -285,7 +304,7 @@ impl Optimizer {
     }
 
     /// Update a single host `f32` parameter slice in place with `lr_scale = 1.0`, zeroing `grad`
-    /// on success (`DQ-185`).
+    /// on success.
     pub fn step_param(
         &mut self,
         key: &ParamKey,
@@ -296,7 +315,7 @@ impl Optimizer {
     }
 
     /// Update a single host `f32` parameter slice in place with explicit `lr_scale`, matching
-    /// `thinc/optimizers.py::Optimizer.__call__` step-for-step (`DQ-185`).
+    /// `thinc/optimizers.py::Optimizer.__call__` step-for-step.
     pub fn step_param_scaled(
         &mut self,
         key: &ParamKey,
@@ -498,13 +517,13 @@ impl Optimizer {
     }
 
     /// Deterministically walk `model` in BFS order and update every parameter carrying an
-    /// accumulated gradient using the default namespace `""`, preserving device residency (`DQ-185`, `DQ-162`).
+    /// accumulated gradient using the default namespace `""`, preserving device residency.
     pub fn update_model(&mut self, model: &mut Model, ops: &dyn Ops) -> Result<()> {
         self.update_model_named("", model, ops)
     }
 
     /// Deterministically walk `model` in BFS order under `namespace` (e.g. pipeline component name)
-    /// to prevent key collisions across multiple components sharing one [`Optimizer`] (`DQ-185`, `DQ-162`).
+    /// to prevent key collisions across multiple components sharing one [`Optimizer`].
     pub fn update_model_named(
         &mut self,
         namespace: &str,
@@ -565,7 +584,7 @@ impl Optimizer {
     }
 
     /// Temporarily swap recorded EMA averages into `model` (default namespace `""`), execute `f`,
-    /// and unconditionally restore the original training weights even if `f` returns `Err` (`DQ-185`).
+    /// and unconditionally restore the original training weights even if `f` returns `Err`.
     pub fn with_averages<R>(
         &self,
         model: &mut Model,
@@ -576,7 +595,7 @@ impl Optimizer {
     }
 
     /// Temporarily swap recorded EMA averages under `namespace` into `model`, execute `f`,
-    /// and unconditionally restore the original training weights even on error (`DQ-185`).
+    /// and unconditionally restore the original training weights even on error.
     pub fn with_averages_named<R>(
         &self,
         namespace: &str,
@@ -625,12 +644,12 @@ impl Optimizer {
         result
     }
 
-    /// Permanently apply recorded EMA averages into `model` (default namespace `""`) (`DQ-185`).
+    /// Permanently apply recorded EMA averages into `model` (default namespace `""`).
     pub fn apply_averages(&self, model: &mut Model, ops: &dyn Ops) -> Result<()> {
         self.apply_averages_named("", model, ops)
     }
 
-    /// Permanently apply recorded EMA averages under `namespace` into `model` (`DQ-185`).
+    /// Permanently apply recorded EMA averages under `namespace` into `model`.
     pub fn apply_averages_named(
         &self,
         namespace: &str,

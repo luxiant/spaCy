@@ -1,4 +1,4 @@
-//! `spacy.Tagger.v2` (shared by `Tagger`, `Morphologizer`, and `Senter`) (`DQ-131`).
+//! `spacy.Tagger.v2` (shared by `Tagger`, `Morphologizer`, and `Senter`).
 
 use spacy_infra::error::Result;
 
@@ -10,7 +10,7 @@ use crate::thinc::model::Model;
 // DD:DQ-131 — Implement spacy.Tagger.v2 architecture with tok2vec, softmax, and output_layer refs.
 
 /// Construct `spacy.Tagger.v2`: `chain(tok2vec, with_array(softmax_head))` with refs
-/// `"tok2vec"`, `"softmax"`, and `"output_layer"` (`DQ-131`).
+/// `"tok2vec"`, `"softmax"`, and `"output_layer"`.
 pub fn build_tagger_model(tok2vec: Model, n_o: Option<usize>, normalize: bool) -> Result<Model> {
     let t2v_width = tok2vec.maybe_get_dim("nO");
     let (head, softmax_rel_path) = if normalize {

@@ -1,5 +1,5 @@
 //! Layer 4 [`Language`] pipeline orchestrator, execution engine, dynamic pipe control,
-//! `Config` assembly, and `exclude`-filtered serialization (`DQ-74`~`DQ-80`).
+//! `Config` assembly, and `exclude`-filtered serialization.
 
 pub mod config;
 pub mod meta;
@@ -163,7 +163,7 @@ type TokenizerFactoryFn =
     Arc<dyn Fn(&LanguageDefaults, Arc<Vocab>) -> Result<Tokenizer> + Send + Sync>;
 
 /// Public newtype wrapper registered in `RegistryHub` under `"tokenizers"` for custom
-/// `[nlp.tokenizer]` `@tokenizers` resolution (`DQ-78`).
+/// `[nlp.tokenizer]` `@tokenizers` resolution.
 #[derive(Clone)]
 pub struct TokenizerFactory(TokenizerFactoryFn);
 
@@ -190,7 +190,7 @@ impl TokenizerFactory {
 }
 
 /// Public newtype wrapper registered in `RegistryHub` under `"tokenizers"` for polymorphic
-/// `[nlp.tokenizer]` `@tokenizers` resolution (`DQ-232`).
+/// `[nlp.tokenizer]` `@tokenizers` resolution.
 // Preserves the exact public tuple signature required by DQ-232.
 #[allow(clippy::type_complexity)]
 #[derive(Clone)]
@@ -230,7 +230,7 @@ impl DocTokenizerFactory {
 type VectorsFactoryFn = Arc<dyn Fn(&Arc<Vocab>) -> Result<Vectors> + Send + Sync>;
 
 /// Public newtype wrapper registered in `RegistryHub` under `"vectors"` for custom
-/// `[nlp.vectors]` `@vectors` resolution (`DQ-122`).
+/// `[nlp.vectors]` `@vectors` resolution.
 #[derive(Clone)]
 pub struct VectorsFactory(VectorsFactoryFn);
 
@@ -258,7 +258,7 @@ impl VectorsFactory {
 
 type BeforeCreationFn = Arc<dyn Fn(LanguageDefaults) -> Result<LanguageDefaults> + Send + Sync>;
 
-/// Public newtype wrapper registered in `RegistryHub` under `"callbacks"` for `[nlp] before_creation` (`DQ-78`).
+/// Public newtype wrapper registered in `RegistryHub` under `"callbacks"` for `[nlp] before_creation`.
 #[derive(Clone)]
 pub struct BeforeCreationCallback(BeforeCreationFn);
 
@@ -287,7 +287,7 @@ impl BeforeCreationCallback {
 type LanguageCallbackFn = Arc<dyn Fn(Language) -> Result<Language> + Send + Sync>;
 
 /// Public newtype wrapper registered in `RegistryHub` under `"callbacks"` for
-/// `[nlp] after_creation` and `[nlp] after_pipeline_creation` (`DQ-78`).
+/// `[nlp] after_creation` and `[nlp] after_pipeline_creation`.
 #[derive(Clone)]
 pub struct LanguageCallback(LanguageCallbackFn);
 
@@ -337,11 +337,34 @@ impl Drop for SelectPipesGuard<'_> {
     }
 }
 
-/// Layer 4 spaCy text-processing pipeline orchestrator.
+/// Text-processing pipeline orchestrator holding a [`Vocab`], tokenizer, and ordered [`Pipe`] components.
 ///
-/// Inference and read queries borrow `&self` and satisfy `Send + Sync` so `Arc<Language>`
-/// can be shared across threads without a top-level lock, while pipeline mutation methods
-/// require `&mut self`.
+/// Corresponds to Python `spacy.language.Language`.
+///
+/// # Thread Safety & Determinism
+///
+/// Inference and read queries borrow `&self` and satisfy `Send + Sync`, allowing
+/// `Arc<Language>` sharing across threads without a top-level lock. Pipeline
+/// mutations (`add_pipe`, `remove_pipe`, `disable_pipes`) require `&mut self`.
+///
+/// # Differences from Upstream
+///
+/// - Uses explicit [`Language::call`] instead of Python `__call__`.
+/// - Multi-worker streaming via [`Language::pipe_with_options`] uses OS threads
+///   inside one process rather than Python `multiprocessing`.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_language::blank;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("xx")?;
+/// let doc = nlp.call("Hello world.")?;
+/// assert_eq!(doc.len(), 3);
+/// # Ok(())
+/// # }
+/// ```
 pub struct Language {
     pub(crate) lang: String,
     pub(crate) vocab: Arc<Vocab>,
@@ -477,19 +500,19 @@ impl Language {
         &self.vocab
     }
 
-    /// Return a shared reference to the active [`DocTokenizer`] (`DQ-231`).
+    /// Return a shared reference to the active [`DocTokenizer`].
     #[must_use]
     pub fn tokenizer(&self) -> &dyn DocTokenizer {
         self.tokenizer.as_ref()
     }
 
-    /// Return a shared reference to the built-in [`Tokenizer`] if currently installed (`DQ-231`).
+    /// Return a shared reference to the built-in [`Tokenizer`] if currently installed.
     #[must_use]
     pub fn default_tokenizer(&self) -> Option<&Tokenizer> {
         self.tokenizer.as_any().downcast_ref::<Tokenizer>()
     }
 
-    /// Downcast the active tokenizer to concrete type `&T` (`DQ-231`).
+    /// Downcast the active tokenizer to concrete type `&T`.
     #[must_use]
     pub fn tokenizer_as<T: 'static>(&self) -> Option<&T> {
         self.tokenizer.as_any().downcast_ref::<T>()
@@ -646,17 +669,17 @@ impl Language {
     // Mutable accessors (&mut self)
     // -------------------------------------------------------------------------
 
-    /// Return a mutable reference to the active [`DocTokenizer`] (`DQ-231`).
+    /// Return a mutable reference to the active [`DocTokenizer`].
     pub fn tokenizer_mut(&mut self) -> &mut dyn DocTokenizer {
         self.tokenizer.as_mut()
     }
 
-    /// Return a mutable reference to the built-in [`Tokenizer`] if currently installed (`DQ-231`).
+    /// Return a mutable reference to the built-in [`Tokenizer`] if currently installed.
     pub fn default_tokenizer_mut(&mut self) -> Option<&mut Tokenizer> {
         self.tokenizer.as_any_mut().downcast_mut::<Tokenizer>()
     }
 
-    /// Downcast the active tokenizer to concrete mutable type `&mut T` (`DQ-231`).
+    /// Downcast the active tokenizer to concrete mutable type `&mut T`.
     pub fn tokenizer_mut_as<T: 'static>(&mut self) -> Option<&mut T> {
         self.tokenizer.as_any_mut().downcast_mut::<T>()
     }
@@ -666,7 +689,7 @@ impl Language {
         self.tokenizer = Box::new(tokenizer);
     }
 
-    /// Replace the active tokenizer with any [`DocTokenizer`] implementation (`DQ-231`).
+    /// Replace the active tokenizer with any [`DocTokenizer`] implementation.
     pub fn set_doc_tokenizer(&mut self, tokenizer: Box<dyn DocTokenizer>) {
         self.tokenizer = tokenizer;
     }
@@ -750,7 +773,31 @@ impl Language {
         self.tokenizer.tokenize(text)
     }
 
-    /// Tokenize `text` and run all active pipeline components in order.
+    /// Tokenizes `text` and executes all active pipeline components in order.
+    ///
+    /// Corresponds to Python `nlp(text)`.
+    ///
+    /// # Arguments
+    ///
+    /// - `text`: Input UTF-8 string whose length must not exceed [`Language::max_length`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `E088` if `text.len()` exceeds `max_length`, or any error raised by
+    /// the tokenizer or an active pipeline component.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use spacy_language::blank;
+    ///
+    /// # fn main() -> spacy_infra::error::Result<()> {
+    /// let nlp = blank("xx")?;
+    /// let doc = nlp.call("Rust NLP.")?;
+    /// assert_eq!(doc.text(), "Rust NLP.");
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn call(&self, text: &str) -> Result<Doc> {
         let doc = self.make_doc(text)?;
         self.process_doc(doc)
@@ -986,11 +1033,19 @@ impl Language {
     // Dynamic pipeline CRUD (&mut self)
     // -------------------------------------------------------------------------
 
-    /// Instantiate a component from `factory_name` and insert it into the pipeline.
+    /// Instantiates a component from `factory_name` and inserts it into the pipeline.
     ///
-    /// Rejects duplicate names (`E007`), unknown factories (`E002`), missing `Before`/`After`
-    /// targets (`E001`), and out-of-range indices (`E959`). Emits `[W119]` and ignores any
-    /// `"name"` key placed inside `options.config`.
+    /// Corresponds to Python `nlp.add_pipe(factory_name, name=..., before=..., after=..., first=..., last=..., config=...)`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate names (`E007`), unknown factories (`E002`), missing
+    /// `Before`/`After` targets (`E001`), and out-of-range indices (`E959`). Emits
+    /// `[W119]` and ignores any `"name"` key placed inside `options.config`.
+    ///
+    /// # Differences from Upstream
+    ///
+    /// Accepts a typed [`AddPipeOptions`] builder rather than keyword arguments.
     pub fn add_pipe(&mut self, factory_name: &str, options: AddPipeOptions) -> Result<&dyn Pipe> {
         self.add_pipe_with_hub(factory_name, options, None)
     }

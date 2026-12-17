@@ -1,5 +1,5 @@
 //! Layer 7 extension traits resolving the Rust orphan rule for lower-layer types and
-//! explicit, global-singleton-free [`TrainingDispatchRegistry`] (`DQ-176`, `DQ-181`).
+//! explicit, global-singleton-free [`TrainingDispatchRegistry`].
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -27,13 +27,13 @@ use crate::scorer::{ScoreMap, score_tokenization};
 // DD:DQ-181 — Return neutral Result<ScoreMap> from ScorablePipe, TokenizerScoringExt, and LanguageTrainingExt::evaluate.
 // DD:DQ-231 — Generalize TokenizerScoringExt and score_tokenizer over all DocTokenizer implementations.
 
-/// Layer 7 scoring extension trait for pipeline components (`DQ-176`, `DQ-181`).
+/// Layer 7 scoring extension trait for pipeline components.
 pub trait ScorablePipe: Send + Sync {
     /// Score this component against a slice of [`Example`] pairs.
     fn score(&self, examples: &[Example]) -> Result<ScoreMap>;
 }
 
-/// Layer 7 training and evaluation extension trait for trainable pipeline components (`DQ-176`).
+/// Layer 7 training and evaluation extension trait for trainable pipeline components.
 pub trait TrainableComponent: ScorablePipe {
     /// Initialize labels, dimensions, and model weights from sample `examples`.
     fn initialize(&mut self, examples: &[Example], nlp: Option<&Language>, seed: u64)
@@ -70,7 +70,7 @@ pub trait TrainableComponent: ScorablePipe {
     fn finish_update(&mut self, sgd: &mut Optimizer) -> Result<()>;
 }
 
-/// Layer 7 dynamic oracle contract extending [`TransitionSystem`] for parser/NER training (`DQ-176`).
+/// Layer 7 dynamic oracle contract extending [`TransitionSystem`] for parser/NER training.
 pub trait TransitionOracle: TransitionSystem {
     /// Component-specific compiled gold state for one example.
     type GoldState: Send + Sync;
@@ -92,7 +92,7 @@ pub trait TransitionOracle: TransitionSystem {
     ) -> Result<f32>;
 }
 
-/// Layer 7 tokenization scoring extension trait for any [`DocTokenizer`] (`DQ-176`, `DQ-181`, `DQ-231`).
+/// Layer 7 tokenization scoring extension trait for any [`DocTokenizer`].
 pub trait TokenizerScoringExt {
     /// Compute tokenization accuracy and character-span PRF over `examples`.
     fn score(&self, examples: &[Example]) -> Result<ScoreMap>;
@@ -104,7 +104,7 @@ impl<T: DocTokenizer + ?Sized> TokenizerScoringExt for T {
     }
 }
 
-/// Free-function entry point mirroring [`TokenizerScoringExt::score`] (`DQ-231`).
+/// Free-function entry point mirroring [`TokenizerScoringExt::score`].
 pub fn score_tokenizer<T: DocTokenizer + ?Sized>(
     _tokenizer: &T,
     examples: &[Example],
@@ -112,7 +112,7 @@ pub fn score_tokenizer<T: DocTokenizer + ?Sized>(
     Ok(score_tokenization(examples))
 }
 
-/// Options controlling [`LanguageTrainingExt::initialize_with_options`] (`DQ-199`).
+/// Options controlling [`LanguageTrainingExt::initialize_with_options`].
 #[derive(Debug, Default)]
 pub struct InitializeOptions<'a> {
     /// Optional pre-constructed [`Optimizer`] (defaults to [`LanguageTrainingExt::create_optimizer`]).
@@ -125,7 +125,7 @@ pub struct InitializeOptions<'a> {
     pub lookups: Option<Lookups>,
 }
 
-/// Options controlling [`LanguageTrainingExt::update_with_options`] (`DQ-199`).
+/// Options controlling [`LanguageTrainingExt::update_with_options`].
 #[derive(Debug, Default)]
 pub struct UpdateOptions<'a> {
     /// Default dropout rate applied across updated components (`[0.0, 1.0)`).
@@ -142,7 +142,7 @@ pub struct UpdateOptions<'a> {
     pub dispatch: Option<&'a TrainingDispatchRegistry>,
 }
 
-/// Options controlling [`LanguageTrainingExt::rehearse_with_options`] (`DQ-199`).
+/// Options controlling [`LanguageTrainingExt::rehearse_with_options`].
 #[derive(Debug, Default)]
 pub struct RehearseOptions<'a> {
     /// Optional explicit per-batch PRNG seed override.
@@ -154,7 +154,7 @@ pub struct RehearseOptions<'a> {
 }
 
 /// Options controlling [`LanguageTrainingExt::evaluate_with_options`] and
-/// [`LanguageTrainingExt::evaluate_per_component_with_options`] (`DQ-199`).
+/// [`LanguageTrainingExt::evaluate_per_component_with_options`].
 #[derive(Debug, Default)]
 pub struct EvaluateOptions<'a> {
     /// Optional per-component custom `@scorers` overrides (keyed by component name).
@@ -163,9 +163,9 @@ pub struct EvaluateOptions<'a> {
     pub dispatch: Option<&'a TrainingDispatchRegistry>,
 }
 
-/// Layer 7 training and evaluation extension trait for [`Language`] (`DQ-176`, `DQ-181`, `DQ-199`).
+/// Layer 7 training and evaluation extension trait for [`Language`].
 pub trait LanguageTrainingExt {
-    /// Construct a default [`Optimizer`] for this pipeline (`DQ-199`).
+    /// Construct a default [`Optimizer`] for this pipeline.
     fn create_optimizer(&self) -> Result<Optimizer>;
 
     /// Initialize all active components in the pipeline and return a ready [`Optimizer`].
@@ -242,10 +242,10 @@ pub trait LanguageTrainingExt {
         options: &EvaluateOptions<'_>,
     ) -> Result<ScoreMap>;
 
-    /// Evaluate the pipeline returning individual per-component [`ScoreMap`]s keyed by name (`DQ-199`).
+    /// Evaluate the pipeline returning individual per-component [`ScoreMap`]s keyed by name.
     fn evaluate_per_component(&self, examples: &[Example]) -> Result<BTreeMap<String, ScoreMap>>;
 
-    /// Evaluate per-component scores using explicit [`EvaluateOptions`] (`DQ-199`).
+    /// Evaluate per-component scores using explicit [`EvaluateOptions`].
     fn evaluate_per_component_with_options(
         &self,
         examples: &[Example],
@@ -321,7 +321,7 @@ struct UpstreamBatchHooks {
 
 /// Explicit, `Send + Sync`, global-singleton-free dispatch registry connecting type-erased
 /// `Box<dyn Pipe>` components inside [`Language`] to Layer 7 [`ScorablePipe`] and
-/// [`TrainableComponent`] implementations via `Pipe::as_any` / `Pipe::as_any_mut` (`DQ-176`).
+/// [`TrainableComponent`] implementations via `Pipe::as_any` / `Pipe::as_any_mut`.
 #[derive(Default)]
 pub struct TrainingDispatchRegistry {
     scorers: BTreeMap<TypeId, ScoreDispatchFn>,
@@ -409,7 +409,7 @@ impl TrainingDispatchRegistry {
         );
     }
 
-    /// Register a [`TrainablePipe`] concrete type implementing [`TrainableComponent`] (`DQ-263`).
+    /// Register a [`TrainablePipe`] concrete type implementing [`TrainableComponent`].
     ///
     /// In addition to [`Self::register_trainable`], registers model inspection, `Ops` injection,
     /// EMA mutable model access, and label registration hooks so external satellite components
@@ -450,20 +450,20 @@ impl TrainingDispatchRegistry {
         );
     }
 
-    /// Return `true` if `pipe`'s runtime concrete type has registered [`TrainablePipe`] hooks (`DQ-263`).
+    /// Return `true` if `pipe`'s runtime concrete type has registered [`TrainablePipe`] hooks.
     #[must_use]
     pub fn has_pipe_hooks(&self, pipe: &dyn Pipe) -> bool {
         self.pipe_hooks.contains_key(&pipe.as_any().type_id())
     }
 
-    /// Borrow the underlying [`Model`] of a registered external [`TrainablePipe`] (`DQ-263`).
+    /// Borrow the underlying [`Model`] of a registered external [`TrainablePipe`].
     #[must_use]
     pub fn model_ref<'p>(&self, pipe: &'p dyn Pipe) -> Option<&'p Model> {
         let hooks = self.pipe_hooks.get(&pipe.as_any().type_id())?;
         (hooks.model_ref)(pipe)
     }
 
-    /// Mutably borrow both [`Model`] and [`Arc<dyn Ops>`] of a registered external [`TrainablePipe`] (`DQ-263`).
+    /// Mutably borrow both [`Model`] and [`Arc<dyn Ops>`] of a registered external [`TrainablePipe`].
     #[must_use]
     pub fn model_and_ops_mut<'p>(
         &self,
@@ -474,7 +474,7 @@ impl TrainingDispatchRegistry {
         (hooks.model_and_ops_mut)(pipe)
     }
 
-    /// Replace the [`Ops`] backend of a registered external [`TrainablePipe`], returning `true` if handled (`DQ-263`).
+    /// Replace the [`Ops`] backend of a registered external [`TrainablePipe`], returning `true` if handled.
     pub fn set_pipe_ops(&self, pipe: &mut dyn Pipe, ops: Arc<dyn Ops>) -> bool {
         let type_id = pipe.as_any().type_id();
         let Some(hooks) = self.pipe_hooks.get(&type_id) else {
@@ -483,7 +483,7 @@ impl TrainingDispatchRegistry {
         (hooks.set_ops)(pipe, ops)
     }
 
-    /// Dispatch [`TrainablePipe::add_label`] for a registered external [`TrainablePipe`], returning `Ok(None)` if unregistered (`DQ-263`).
+    /// Dispatch [`TrainablePipe::add_label`] for a registered external [`TrainablePipe`], returning `Ok(None)` if unregistered.
     pub fn add_label_pipe(&self, pipe: &mut dyn Pipe, label: &str) -> Result<Option<usize>> {
         let type_id = pipe.as_any().type_id();
         let Some(hooks) = self.pipe_hooks.get(&type_id) else {
@@ -582,7 +582,7 @@ impl TrainingDispatchRegistry {
     }
 
     /// Register two-stage upstream publish/collect/clear batch hooks for an external upstream
-    /// component type `T` (such as a satellite transformer encoder) (`DQ-304`).
+    /// component type `T` (such as a satellite transformer encoder).
     pub fn register_upstream_batch<T, FB, FF, FC, FR>(
         &mut self,
         begin_batch: FB,
@@ -630,13 +630,13 @@ impl TrainingDispatchRegistry {
         );
     }
 
-    /// Return `true` if `pipe`'s concrete type has registered two-stage upstream batch hooks (`DQ-304`).
+    /// Return `true` if `pipe`'s concrete type has registered two-stage upstream batch hooks.
     #[must_use]
     pub fn has_upstream_batch(&self, pipe: &dyn Pipe) -> bool {
         self.upstream_hooks.contains_key(&pipe.as_any().type_id())
     }
 
-    /// Return `true` if `pipe` is a registered upstream publisher whose model is initialized (`DQ-304`).
+    /// Return `true` if `pipe` is a registered upstream publisher whose model is initialized.
     #[must_use]
     pub fn is_upstream_initialized(&self, pipe: &dyn Pipe) -> bool {
         let Some(hooks) = self.upstream_hooks.get(&pipe.as_any().type_id()) else {
@@ -646,7 +646,7 @@ impl TrainingDispatchRegistry {
     }
 
     /// Execute Stage 1 (`begin_batch`) for a registered upstream publisher, returning `Ok(None)`
-    /// when `pipe` is not registered as an upstream publisher (`DQ-304`).
+    /// when `pipe` is not registered as an upstream publisher.
     pub fn begin_upstream_batch(
         &self,
         pipe: &mut dyn Pipe,
@@ -661,7 +661,7 @@ impl TrainingDispatchRegistry {
         Ok(Some((hooks.begin_batch)(pipe, examples, drop, seed)?))
     }
 
-    /// Execute Stage 2 (`finish_batch`) for a registered upstream publisher (`DQ-304`).
+    /// Execute Stage 2 (`finish_batch`) for a registered upstream publisher.
     pub fn finish_upstream_batch(
         &self,
         pipe: &mut dyn Pipe,
@@ -676,7 +676,7 @@ impl TrainingDispatchRegistry {
         Ok(true)
     }
 
-    /// Clear pending Stage 1/Stage 2 batch state on a registered upstream publisher (`DQ-304`).
+    /// Clear pending Stage 1/Stage 2 batch state on a registered upstream publisher.
     pub fn clear_upstream_batch(&self, pipe: &mut dyn Pipe) -> Result<bool> {
         let type_id = pipe.as_any().type_id();
         let Some(hooks) = self.upstream_hooks.get(&type_id) else {
@@ -687,7 +687,7 @@ impl TrainingDispatchRegistry {
     }
 
     /// Register an explicit listener-wiring callback invoked alongside `connect_tok2vec_listeners_with`
-    /// during `initialize_with_options`, `resume_training_with_options`, and `init_nlp_with_options` (`DQ-304`).
+    /// during `initialize_with_options`, `resume_training_with_options`, and `init_nlp_with_options`.
     pub fn register_listener_connector<F>(&mut self, connector: F)
     where
         F: Fn(&mut Language) -> Result<()> + Send + Sync + 'static,
@@ -695,7 +695,7 @@ impl TrainingDispatchRegistry {
         self.listener_connectors.push(Arc::new(connector));
     }
 
-    /// Invoke all registered listener connectors on `nlp` in deterministic registration order (`DQ-304`).
+    /// Invoke all registered listener connectors on `nlp` in deterministic registration order.
     pub fn connect_listeners(&self, nlp: &mut Language) -> Result<()> {
         for connector in &self.listener_connectors {
             connector(nlp)?;
@@ -703,7 +703,7 @@ impl TrainingDispatchRegistry {
         Ok(())
     }
 
-    /// Register a custom `[initialize.components.<name>]` section handler for concrete type `T` (`DQ-304`).
+    /// Register a custom `[initialize.components.<name>]` section handler for concrete type `T`.
     pub fn register_component_init_section<T, F>(&mut self, handler: F)
     where
         T: Pipe + 'static,
@@ -720,14 +720,14 @@ impl TrainingDispatchRegistry {
         );
     }
 
-    /// Return `true` if `pipe`'s concrete type has a registered custom `[initialize.components.<name>]` handler (`DQ-304`).
+    /// Return `true` if `pipe`'s concrete type has a registered custom `[initialize.components.<name>]` handler.
     #[must_use]
     pub fn has_component_init_section(&self, pipe: &dyn Pipe) -> bool {
         self.component_init_sections
             .contains_key(&pipe.as_any().type_id())
     }
 
-    /// Invoke the registered `[initialize.components.<name>]` handler for `pipe`, returning `Ok(true)` if handled (`DQ-304`).
+    /// Invoke the registered `[initialize.components.<name>]` handler for `pipe`, returning `Ok(true)` if handled.
     pub fn apply_component_init_section(
         &self,
         pipe: &mut dyn Pipe,

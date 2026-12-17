@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Pure safe Rust displaCy SVG and HTML visualizer with a bounded local preview server for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-displacy"
 keywords = ["nlp", "spacy", "displacy", "svg", "visualization"]
 categories = ["text-processing", "visualization", "web-programming::http-server"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_displacy"

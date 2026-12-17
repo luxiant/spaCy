@@ -1,6 +1,5 @@
 //! [`LLMWrapper`] (`"llm"`) pipeline component orchestrating cache lookup, prompt generation,
-//! backend querying, `doc._.llm_io` recording, response parsing, and 3-key `exclude` serialization
-//! (`DQ-326`).
+//! backend querying, `doc._.llm_io` recording, response parsing, and 3-key `exclude` serialization.
 
 use std::any::Any;
 use std::collections::BTreeMap;

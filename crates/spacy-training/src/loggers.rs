@@ -1,6 +1,6 @@
 //! Training step logging contract (`TrainingLogger`, `TrainingStepInfo`, `NoopLogger`),
 //! pure safe Rust [`ConsoleLogger`] with deterministic tabular and JSONL output, and
-//! [`LoggerFactory`] registry wrapper (`DQ-208`, `DQ-209`, `DQ-210`).
+//! [`LoggerFactory`] registry wrapper.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -27,7 +27,7 @@ const MAX_HEADER_WIDTH: usize = 13;
 const COLUMN_SPACING: &str = "  ";
 const MISSING_CELL: &str = "-";
 
-/// Neutral, `Send + Sync` structured report passed to [`TrainingLogger::log_step`] (`DQ-208`).
+/// Neutral, `Send + Sync` structured report passed to [`TrainingLogger::log_step`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrainingStepInfo {
     /// Zero-based training epoch index.
@@ -46,7 +46,7 @@ pub struct TrainingStepInfo {
     pub elapsed_secs: f64,
 }
 
-/// Object-safe, thread-safe training logger trait (`DQ-208`).
+/// Object-safe, thread-safe training logger trait.
 pub trait TrainingLogger: Send + Sync {
     /// Initialize logger columns, headers, and output streams from `nlp`.
     fn setup(&mut self, nlp: &Language) -> Result<()>;
@@ -58,7 +58,7 @@ pub trait TrainingLogger: Send + Sync {
     fn finalize(&mut self) -> Result<()>;
 }
 
-/// Silent no-op [`TrainingLogger`] suitable for tests and embedded runs (`DQ-208`).
+/// Silent no-op [`TrainingLogger`] suitable for tests and embedded runs.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoopLogger;
 
@@ -86,7 +86,7 @@ impl TrainingLogger for NoopLogger {
 
 type LoggerFactoryFn = Arc<dyn Fn() -> Result<Box<dyn TrainingLogger>> + Send + Sync>;
 
-/// Downcast wrapper registered in [`RegistryHub`] under `"loggers"` (`DQ-210`).
+/// Downcast wrapper registered in [`RegistryHub`] under `"loggers"`.
 #[derive(Clone)]
 pub struct LoggerFactory(LoggerFactoryFn);
 
@@ -112,7 +112,7 @@ impl LoggerFactory {
     }
 }
 
-/// Configuration options for [`ConsoleLogger`] matching upstream `ConsoleLogger.v1/.v2/.v3` (`DQ-209`).
+/// Configuration options for [`ConsoleLogger`] matching upstream `ConsoleLogger.v1/.v2/.v3`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsoleLoggerOptions {
     /// Progress bar mode: `None`, `Some("train")`, or `Some("eval")` (`E1048` for other values).
@@ -195,7 +195,7 @@ struct JsonlLogRecord {
     score: Option<f64>,
 }
 
-/// Pure safe Rust `std::io::Write`-backed training console logger (`DQ-209`).
+/// Pure safe Rust `std::io::Write`-backed training console logger.
 ///
 /// Supports deterministic tabular output to `stdout` or an injected in-memory writer,
 /// optional JSONL logging (`output_file`), and structured `tracing::debug!` events via
@@ -513,7 +513,7 @@ impl TrainingLogger for ConsoleLogger {
     }
 }
 
-/// Resolve a [`LoggerFactory`] from an `@loggers` [`ConfigSection`] using `hub` (`DQ-210`).
+/// Resolve a [`LoggerFactory`] from an `@loggers` [`ConfigSection`] using `hub`.
 pub fn resolve_logger_from_section(
     section: &ConfigSection,
     hub: &RegistryHub,

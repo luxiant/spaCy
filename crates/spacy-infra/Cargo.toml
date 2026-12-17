@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Foundational error types, MurmurHash, PreshMap, registries, config interpolation, and bounded serialization for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-infra"
 keywords = ["nlp", "spacy", "config", "serialization", "murmurhash"]
 categories = ["text-processing", "encoding", "data-structures"]
-include = ["/Cargo.toml", "/src/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**"]
 
 [lib]
 name = "spacy_infra"

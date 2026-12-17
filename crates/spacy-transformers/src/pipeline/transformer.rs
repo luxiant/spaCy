@@ -1,6 +1,6 @@
 //! Upstream contextual encoder pipeline component [`Transformer`] (`"transformer"`) matching
 //! `spacy-transformers` with lock-free `&self` inference, two-stage listener backpropagation,
-//! and deterministic 5-item `exclude` serialization (`DQ-298`, `DQ-301`, `DQ-302`, `DQ-303`).
+//! and deterministic 5-item `exclude` serialization.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,7 +50,7 @@ pub const NULL_ANNOTATION_SETTER_FACTORY: &str = "spacy-transformers.null_annota
 pub type AnnotationSetterFn =
     Arc<dyn Fn(&mut [Doc], &FullTransformerBatch) -> Result<()> + Send + Sync>;
 
-/// Optional post-annotation hook executed after `doc._.trf_data` is written (`DQ-298`, `DQ-301`).
+/// Optional post-annotation hook executed after `doc._.trf_data` is written.
 #[derive(Clone, Default)]
 pub enum AnnotationSetter {
     /// Default no-op setter (`spacy-transformers.null_annotation_setter.v1`).
@@ -86,7 +86,7 @@ impl AnnotationSetter {
 }
 
 /// Group sequence indices by length so `max_len * batch_len <= max_items` matching
-/// `spacy_transformers/util.py::batch_by_length` (`DQ-298`).
+/// `spacy_transformers/util.py::batch_by_length`.
 pub fn batch_by_length(lengths: &[usize], max_items: usize) -> Result<Vec<Vec<usize>>> {
     if max_items == 0 {
         return Err(SpacyError::InvalidInput(String::from(
@@ -148,8 +148,7 @@ struct TransformerBytesWire {
     model: Option<Vec<u8>>,
 }
 
-/// Upstream `spacy-transformers`-compatible contextual encoder pipeline component (`"transformer"`,
-/// `DQ-298`, `DQ-301`, `DQ-302`, `DQ-303`).
+/// Upstream `spacy-transformers`-compatible contextual encoder pipeline component (`"transformer"`).
 pub struct Transformer {
     name: String,
     vocab: Arc<Vocab>,
@@ -401,7 +400,7 @@ impl Transformer {
         }
     }
 
-    /// Run lock-free `&self` forward inference over `docs`, returning a [`FullTransformerBatch`] (`DQ-298`).
+    /// Run lock-free `&self` forward inference over `docs`, returning a [`FullTransformerBatch`].
     pub fn predict(&self, docs: &[Doc]) -> Result<FullTransformerBatch> {
         if docs.is_empty() || docs.iter().all(Doc::is_empty) {
             return Ok(FullTransformerBatch::empty(docs.len()));
@@ -509,7 +508,7 @@ impl Transformer {
     }
 
     /// Write per-document [`TransformerData`] onto `doc._.trf_data` and execute any extra
-    /// [`AnnotationSetter`] (`DQ-298`).
+    /// [`AnnotationSetter`].
     pub fn set_annotations(
         &self,
         docs: &mut [Doc],
@@ -538,7 +537,7 @@ impl Transformer {
 
     /// Stage 1 of the two-stage training protocol: run `forward_train`, publish per-document
     /// [`TransformerData`] to all connected [`TrfListenerChannel`]s, and hold the active VJP handle
-    /// exclusively inside `&mut self` (`DQ-302`).
+    /// exclusively inside `&mut self`.
     pub fn begin_batch(&mut self, examples: &[Example], drop: f32, seed: u64) -> Result<bool> {
         if !drop.is_finite() || !(0.0..1.0).contains(&drop) {
             return Err(SpacyError::InvalidInput(format!(
@@ -637,7 +636,7 @@ impl Transformer {
 
     /// Stage 2 of the two-stage training protocol: collect gradients from all listeners, run 3D VJP
     /// into [`GradAccumulator`], record squared gradient norm in `losses[name]`, optionally step
-    /// [`TrfAdamW`] when `sgd.is_some()`, and clear all channels (`DQ-302`, `DQ-303`).
+    /// [`TrfAdamW`] when `sgd.is_some()`, and clear all channels.
     pub fn finish_batch(
         &mut self,
         sgd: Option<&mut Optimizer>,
@@ -1093,7 +1092,7 @@ pub(crate) fn slice_ints2d_rows(mat: &Ints2d, start: usize, end: usize) -> Resul
 }
 
 /// Build an offline default tiny [`Transformer`] for blank/default config assembly when no
-/// pretrained directory is provided (`DQ-298`, `DQ-305`).
+/// pretrained directory is provided.
 pub fn build_default_offline_transformer(
     vocab: Arc<Vocab>,
     name: impl Into<String>,

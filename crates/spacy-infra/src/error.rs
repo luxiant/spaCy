@@ -42,10 +42,10 @@ pub enum SpacyError {
         value: String,
     },
 
-    /// Functionality intentionally deferred to a later arc or phase.
+    /// Functionality intentionally unimplemented in the current configuration.
     #[error("feature is not yet implemented (deferred item {deferred_id})")]
     Unimplemented {
-        /// Identifier of the corresponding deferred ledger entry (for example `"O-4"`).
+        /// Identifier of the deferred capability.
         deferred_id: &'static str,
     },
 

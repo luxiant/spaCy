@@ -1,5 +1,5 @@
 //! Native pure-Rust transformer encoder backbones (`Bert`, `Roberta`, `Albert`, `XlmRoberta`,
-//! `Camembert`) and canonical `config.json` / `safetensors` checkpoint loader (`DQ-295`–`DQ-297`).
+//! `Camembert`) and canonical `config.json` / `safetensors` checkpoint loader.
 
 pub mod config;
 pub mod loader;

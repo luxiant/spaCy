@@ -1,4 +1,4 @@
-//! `spacy find-threshold` subcommand (`DQ-221`).
+//! `spacy find-threshold` subcommand.
 
 use std::path::PathBuf;
 

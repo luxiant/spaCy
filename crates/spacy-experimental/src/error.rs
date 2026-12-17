@@ -1,4 +1,4 @@
-//! Neutral error construction helpers backed by [`spacy_infra::error::SpacyError`] (`DQ-261`).
+//! Neutral error construction helpers backed by [`spacy_infra::error::SpacyError`].
 
 use spacy_infra::error::{Result, SpacyError};
 

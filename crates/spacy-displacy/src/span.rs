@@ -1,4 +1,4 @@
-//! Overlapping token-span HTML renderer (`SpanRenderer`, `parse_spans`) (`DQ-217`).
+//! Overlapping token-span HTML renderer (`SpanRenderer`, `parse_spans`).
 
 use std::collections::BTreeMap;
 

@@ -1,4 +1,4 @@
-//! Deterministic pure safe Rust PRNG, weight initializers, and dropout mask generators (`DQ-125`).
+//! Deterministic pure safe Rust PRNG, weight initializers, and dropout mask generators.
 //!
 //! Uses SplitMix64 seeding into Xoshiro256** so initialization and dropout masks are
 //! reproducible across platforms without introducing external random-number crates.

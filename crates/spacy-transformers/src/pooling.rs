@@ -1,5 +1,5 @@
 //! Subword-to-token pooling operators ([`PoolingKind`]), learnable multi-layer [`ScalarWeight`]
-//! (matching `curated_transformers v0.1.1`), and [`trfs2arrays`] forward/backward bridge (`DQ-292`).
+//! (matching `curated_transformers v0.1.1`), and [`trfs2arrays`] forward/backward bridge.
 
 use std::sync::Arc;
 
@@ -23,7 +23,7 @@ const SCALAR_WEIGHT_DROP_PENALTY: f32 = -10_000.0;
 /// Default dropout probability for [`ScalarWeight`] (`0.1`).
 pub const DEFAULT_SCALAR_WEIGHT_DROPOUT: f32 = 0.1;
 
-/// Subword-to-token reduction mode (`DQ-292`).
+/// Subword-to-token reduction mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PoolingKind {
     /// Average all aligned subword vectors per token (`reduce_mean`).
@@ -189,7 +189,7 @@ pub fn build_pooling_model(kind: PoolingKind) -> Model {
 // ---------------------------------------------------------------------------
 
 /// Learnable softmax-normalized scalar layer weighting with global scale `gamma`
-/// (`curated_transformers v0.1.1: scalar_weight.py`, `DQ-292`).
+/// (`curated_transformers v0.1.1: scalar_weight.py`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScalarWeight {
     /// Unnormalized per-layer log-weights of length `num_layers` (initialized to zeros).
@@ -560,7 +560,7 @@ impl Trfs2ArraysBackprop {
 }
 
 /// Bridge per-document [`TransformerData`] into token-aligned `Vec<Floats2d>` matrices
-/// (`spacy_transformers/layers/trfs2arrays.py`, `DQ-292`).
+/// (`spacy_transformers/layers/trfs2arrays.py`).
 pub fn trfs2arrays(
     ops: &dyn Ops,
     trf_datas: &[TransformerData],

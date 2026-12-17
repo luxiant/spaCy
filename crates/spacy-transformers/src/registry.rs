@@ -1,6 +1,6 @@
 //! Explicit, global-singleton-free registration for all three spaCy registries
 //! (`FactoryRegistry`, `RegistryHub`, `TrainingDispatchRegistry`) plus convenience entry points
-//! (`blank`, `from_config`, `load_from_disk`) (`DQ-289`, `DQ-292`, `DQ-305`, STOP-0 decisions 1-A, 2-B, 3-A).
+//! (`blank`, `from_config`, `load_from_disk`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -62,7 +62,7 @@ pub const SCALAR_WEIGHT_FACTORY: &str = "spacy-curated-transformers.ScalarWeight
 pub const GRADUAL_UNFREEZING_CALLBACK: &str =
     "spacy-curated-transformers.gradual_transformer_unfreezing.v1";
 
-/// Model loader action resolved from `@model_loaders` in `[initialize.components.<name>]` (`DQ-305`).
+/// Model loader action resolved from `@model_loaders` in `[initialize.components.<name>]`.
 #[derive(Debug, Clone)]
 pub enum ModelLoaderSpec {
     /// Load encoder weights from a local Hugging Face directory (or optional `hub` repo).
@@ -98,7 +98,7 @@ pub enum ModelLoaderSpec {
         /// Optional Fairseq adapter.
         adapter: SentencePieceAdapter,
     },
-    /// Load a `.safetensors` checkpoint (strictly rejecting `.bin`/`.pt` pickle files per `rej:pickle-serialization`).
+    /// Load a `.safetensors` checkpoint (strictly rejecting `.bin`/`.pt` pickle files).
     SafeTensorsCheckpoint {
         /// Path to `.safetensors` weights file.
         path: PathBuf,
@@ -524,8 +524,7 @@ fn encoder_config_from_transformer_config(
     Ok(cfg)
 }
 
-/// Build the `spacy-curated-transformers.gradual_transformer_unfreezing.v1` [`BeforeUpdateCallback`]
-/// (`DQ-305`, STOP-0 decision 3-A).
+/// Build the `spacy-curated-transformers.gradual_transformer_unfreezing.v1` [`BeforeUpdateCallback`].
 pub fn create_gradual_transformer_unfreezing(
     target_pipes: BTreeMap<String, usize>,
 ) -> Result<BeforeUpdateCallback> {
@@ -696,7 +695,7 @@ fn resolve_loader_spec_from_value(
 // ---------------------------------------------------------------------------
 
 /// Register `"transformer"`, `"curated_transformer"`, `"hf_text_pipe"`, and `"hf_token_pipe"`
-/// pipeline factories into `registry` (`DQ-305`, `DQ-311`).
+/// pipeline factories into `registry`.
 ///
 /// Duplicate registrations fail immediately with [`SpacyError::Registry`].
 #[allow(clippy::too_many_lines)]
@@ -1155,7 +1154,7 @@ fn load_hf_token_pipe_from_source(
 }
 
 /// Build a [`FactoryRegistry`] combining all 21 built-in spaCy factories with `"transformer"`,
-/// `"curated_transformer"`, `"hf_text_pipe"`, and `"hf_token_pipe"` (`DQ-305`, `DQ-311`).
+/// `"curated_transformer"`, `"hf_text_pipe"`, and `"hf_token_pipe"`.
 pub fn transformers_factory_registry() -> Result<FactoryRegistry> {
     let mut reg = spacy_ml::builtin_factory_registry()?;
     register_transformers_factories(&mut reg)?;
@@ -1166,8 +1165,7 @@ pub fn transformers_factory_registry() -> Result<FactoryRegistry> {
 // 2. RegistryHub registration
 // ---------------------------------------------------------------------------
 
-/// Register all `spacy-transformers` and `spacy-curated-transformers` factories into `hub`
-/// (`DQ-289`, `DQ-292`, `DQ-305`, STOP-0 decisions 2-B, 3-A).
+/// Register all `spacy-transformers` and `spacy-curated-transformers` factories into `hub`.
 ///
 /// Registers:
 /// - `"misc"` & `"span_getters"`: `doc_spans.v1`, `sent_spans.v1`, `strided_spans.v1`
@@ -1176,7 +1174,7 @@ pub fn transformers_factory_registry() -> Result<FactoryRegistry> {
 ///   `WithStridedSpans.v1` + `ScalarWeight.v1` + 3 canonical listeners & 2 aliases + 6 piece encoders
 /// - `"annotation_setters"` & `"misc"`: `spacy-transformers.null_annotation_setter.v1`
 /// - `"callbacks"`: `spacy-curated-transformers.gradual_transformer_unfreezing.v1`
-/// - `"model_loaders"`: 6 curated loader factories (rejecting pickle `.bin` per `rej:pickle-serialization`)
+/// - `"model_loaders"`: 6 curated loader factories (rejecting pickle `.bin` files)
 #[allow(clippy::too_many_lines)]
 pub fn register_transformers_registries(hub: &mut RegistryHub) -> Result<()> {
     // 1. Span getters in both "misc" and "span_getters"
@@ -1554,7 +1552,7 @@ pub fn register_transformers_registries(hub: &mut RegistryHub) -> Result<()> {
 }
 
 /// Build a [`RegistryHub`] combining all built-in `spacy-training` registries with every
-/// `spacy-transformers` and `spacy-curated-transformers` registration (`DQ-305`).
+/// `spacy-transformers` and `spacy-curated-transformers` registration.
 pub fn transformers_registry_hub() -> Result<RegistryHub> {
     let mut hub = spacy_training::builtin_training_registry_hub()?;
     register_transformers_registries(&mut hub)?;
@@ -1568,7 +1566,7 @@ pub fn transformers_registry_hub() -> Result<RegistryHub> {
 /// Register [`Transformer`] and [`CuratedTransformer`] training, scoring, two-stage upstream
 /// batch hooks, automatic listener wiring, `[initialize.components.<name>]` loader hooks,
 /// and evaluation-only scoring for [`HFTextClassificationPipe`] and [`HFTokenClassificationPipe`]
-/// into `registry` (`DQ-304`, `DQ-305`, `DQ-311`, STOP-0 decision 1-A).
+/// into `registry`.
 pub fn register_transformers_dispatch(registry: &mut TrainingDispatchRegistry) {
     registry.register_trainable::<Transformer>();
     registry.register_trainable::<CuratedTransformer>();
@@ -1659,7 +1657,7 @@ pub fn register_transformers_dispatch(registry: &mut TrainingDispatchRegistry) {
     });
 }
 
-/// Build a pre-populated [`TrainingDispatchRegistry`] with all `spacy-transformers` hooks (`DQ-305`).
+/// Build a pre-populated [`TrainingDispatchRegistry`] with all `spacy-transformers` hooks.
 #[must_use]
 pub fn transformers_dispatch_registry() -> TrainingDispatchRegistry {
     let mut reg = TrainingDispatchRegistry::new();
@@ -1671,14 +1669,32 @@ pub fn transformers_dispatch_registry() -> TrainingDispatchRegistry {
 // 4. Convenience entry points (caller custom registries take precedence)
 // ---------------------------------------------------------------------------
 
-/// Create a blank [`Language`] pipeline for `lang` with `spacy-transformers` factories and
-/// registries pre-injected (`DQ-305`).
+/// Creates a blank [`Language`] pipeline for `lang` with all `spacy-transformers`
+/// and `spacy-curated-transformers` factories and registries pre-injected.
+///
+/// Corresponds to Python `spacy.blank(lang)` with `spacy-transformers` registered.
+///
+/// # Errors
+///
+/// Returns an error if `lang` is unregistered or registry construction fails.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_transformers::blank;
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// assert_eq!(nlp.lang(), "en");
+/// # Ok(())
+/// # }
+/// ```
 pub fn blank(lang: &str) -> Result<Language> {
     blank_with_options(lang, None, None, None)
 }
 
 /// Create a blank [`Language`] pipeline for `lang` with explicit optional custom registries
-/// taking precedence over the default `spacy-transformers` registries (`DQ-305`).
+/// taking precedence over the default `spacy-transformers` registries.
 pub fn blank_with_options(
     lang: &str,
     lang_registry: Option<&LanguageRegistry>,
@@ -1729,14 +1745,14 @@ pub fn blank_with_options(
 }
 
 /// Assemble a [`Language`] pipeline from `config` with `spacy-transformers` factories and
-/// registries pre-injected and listeners automatically connected (`DQ-305`).
+/// registries pre-injected and listeners automatically connected.
 pub fn from_config(config: &Config) -> Result<Language> {
     from_config_with_options(config, FromConfigOptions::default())
 }
 
 /// Assemble a [`Language`] pipeline from `config` with explicit [`FromConfigOptions`], giving
 /// caller-supplied registries precedence and automatically wiring both `TransformerListener`
-/// and `Tok2VecListener` channels (`DQ-305`).
+/// and `Tok2VecListener` channels.
 pub fn from_config_with_options(
     config: &Config,
     options: FromConfigOptions<'_>,
@@ -1782,14 +1798,14 @@ pub fn from_config_with_options(
 }
 
 /// Load a [`Language`] pipeline from `path` with `spacy-transformers` factories and registries
-/// pre-injected and listeners automatically wired (`DQ-305`).
+/// pre-injected and listeners automatically wired.
 pub fn load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
     load_from_disk_with_options(path, FromConfigOptions::default())
 }
 
 /// Load a [`Language`] pipeline from `path` with explicit [`FromConfigOptions`], giving
 /// caller-supplied registries precedence and wiring both `TransformerListener` and
-/// `Tok2VecListener` channels (`DQ-305`).
+/// `Tok2VecListener` channels.
 pub fn load_from_disk_with_options(
     path: impl AsRef<Path>,
     options: FromConfigOptions<'_>,

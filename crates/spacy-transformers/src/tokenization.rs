@@ -1,7 +1,7 @@
 //! Opaque `Send + Sync` subword tokenizer wrapper ([`SubwordTokenizer`]), `curated-tokenizers`
 //! compatible vocabulary loaders (including a pure safe Rust SentencePiece `.model` protobuf
 //! wire reader), [`WordpieceBatch`], [`SpecialTokenIds`], [`TruncationPolicy`], and
-//! `strip_bos_eos` / `with_non_ws_tokens` forward/backward transforms (`DQ-287`, `DQ-288`).
+//! `strip_bos_eos` / `with_non_ws_tokens` forward/backward transforms.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -61,7 +61,7 @@ impl SentencePieceAdapter {
     }
 }
 
-/// Architecture-neutral special token IDs (`DQ-288`).
+/// Architecture-neutral special token IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SpecialTokenIds {
     /// Beginning-of-sequence token ID (e.g., `<s>`).
@@ -127,7 +127,7 @@ impl SpecialTokenIds {
     }
 }
 
-/// Policy controlling behavior when an encoded subword sequence exceeds `max_length` (`DQ-288`).
+/// Policy controlling behavior when an encoded subword sequence exceeds `max_length`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum TruncationPolicy {
     /// Return [`SpacyError::InvalidInput`] if any sequence exceeds `max_length`.
@@ -137,7 +137,7 @@ pub enum TruncationPolicy {
     TruncateRight,
 }
 
-/// Neutral per-sequence subword encoding produced by [`SubwordTokenizer::encode`] (`DQ-287`).
+/// Neutral per-sequence subword encoding produced by [`SubwordTokenizer::encode`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubwordEncoding {
     /// Subword token IDs.
@@ -154,7 +154,7 @@ pub struct SubwordEncoding {
     pub special_tokens_mask: Vec<u32>,
 }
 
-/// Padded batch of subword tokenization outputs (`DQ-287`, mirrors `spacy_transformers.WordpieceBatch`).
+/// Padded batch of subword tokenization outputs (mirrors `spacy_transformers.WordpieceBatch`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WordpieceBatch {
     /// Padded token ID matrix of shape `[batch, max_seq_len]`.
@@ -346,7 +346,7 @@ impl WordpieceBatch {
     }
 }
 
-/// Right-truncate oversize subword sequences and remap alignment indices (`spacy_transformers/truncate.py`, `DQ-288`).
+/// Right-truncate oversize subword sequences and remap alignment indices (`spacy_transformers/truncate.py`).
 ///
 /// Rejects `max_length == 0` with [`SpacyError::InvalidInput`]. When `policy == TruncationPolicy::Error`
 /// and `wordpieces.seq_len() > max_length`, returns [`SpacyError::InvalidInput`]. When
@@ -495,7 +495,7 @@ struct SubwordTokenizerBundle {
 
 const TOKENIZER_BUNDLE_VERSION: u32 = 1;
 
-/// Opaque, lock-free `Send + Sync` subword tokenizer wrapping `tokenizers::Tokenizer` (`DQ-287`).
+/// Opaque, lock-free `Send + Sync` subword tokenizer wrapping `tokenizers::Tokenizer`.
 #[derive(Clone)]
 pub struct SubwordTokenizer {
     inner: tokenizers::Tokenizer,
@@ -580,7 +580,7 @@ impl SubwordTokenizer {
         Self::from_bytes(&bytes)
     }
 
-    /// Construct a `curated-tokenizers`-compatible WordPiece tokenizer from ordered vocabulary pieces (`DQ-287`).
+    /// Construct a `curated-tokenizers`-compatible WordPiece tokenizer from ordered vocabulary pieces.
     pub fn from_wordpiece_vocab(pieces: &[&str], unk_token: &str) -> Result<Self> {
         if pieces.is_empty() {
             return Err(SpacyError::InvalidInput(String::from(
@@ -638,7 +638,7 @@ impl SubwordTokenizer {
         Self::from_wordpiece_vocab(&refs, unk_token)
     }
 
-    /// Construct a `curated-tokenizers`-compatible Byte-BPE tokenizer from `vocab.json` and `merges.txt` strings (`DQ-287`).
+    /// Construct a `curated-tokenizers`-compatible Byte-BPE tokenizer from `vocab.json` and `merges.txt` strings.
     pub fn from_byte_bpe_vocab_and_merges(
         vocab_json: &str,
         merges_txt: &str,
@@ -709,7 +709,7 @@ impl SubwordTokenizer {
         Self::from_byte_bpe_vocab_and_merges(&vocab_json, &merges_txt, unk_token)
     }
 
-    /// Construct a SentencePiece/Unigram tokenizer from `(piece, log_prob)` pairs (`DQ-287`).
+    /// Construct a SentencePiece/Unigram tokenizer from `(piece, log_prob)` pairs.
     pub fn from_unigram_vocab(
         pieces: &[(String, f64)],
         unk_id: usize,
@@ -769,7 +769,7 @@ impl SubwordTokenizer {
     }
 
     /// Parse a real SentencePiece `.model` binary (`ModelProto` protobuf) using a pure safe Rust
-    /// wire reader with zero external protobuf or C++ dependencies (`DQ-287`).
+    /// wire reader with zero external protobuf or C++ dependencies.
     pub fn from_sentencepiece_model_bytes(
         bytes: &[u8],
         adapter: SentencePieceAdapter,
@@ -1308,7 +1308,7 @@ fn parse_sentencepiece_model_proto(bytes: &[u8]) -> Result<ParsedSentencePieceMo
 // ---------------------------------------------------------------------------
 
 /// Strip leading BOS and trailing EOS entries from a per-document ragged subword tensor
-/// (`spacy_curated_transformers/models/remove_eos_bos.py`, `DQ-288`).
+/// (`spacy_curated_transformers/models/remove_eos_bos.py`).
 ///
 /// Expects at least 2 ragged segments (leading BOS of length 1 and trailing EOS of length 1).
 pub fn strip_bos_eos_forward(ragged: &Ragged<f32>) -> Result<Ragged<f32>> {
@@ -1344,7 +1344,7 @@ pub fn strip_bos_eos_forward(ragged: &Ragged<f32>) -> Result<Ragged<f32>> {
 }
 
 /// Backward pass for [`strip_bos_eos_forward`]: restore zero-gradient leading BOS and trailing EOS
-/// rows with segment length `1` each (`DQ-288`).
+/// rows with segment length `1` each.
 pub fn strip_bos_eos_backward(d_stripped: &Ragged<f32>) -> Result<Ragged<f32>> {
     let width = d_stripped.data.ncols();
     let inner_rows = d_stripped.data.nrows();
@@ -1363,7 +1363,7 @@ pub fn strip_bos_eos_backward(d_stripped: &Ragged<f32>) -> Result<Ragged<f32>> {
 }
 
 /// Forward pass for `with_non_ws_tokens`: scatter non-whitespace token vectors back into the
-/// full document token sequence, inserting zero vectors at whitespace-only token slots (`DQ-288`).
+/// full document token sequence, inserting zero vectors at whitespace-only token slots.
 pub fn with_non_ws_tokens_forward(
     is_space: &[bool],
     non_ws_features: &Floats2d,
@@ -1391,7 +1391,7 @@ pub fn with_non_ws_tokens_forward(
 }
 
 /// Backward pass for [`with_non_ws_tokens_forward`]: extract gradients for non-whitespace tokens,
-/// discarding gradients at whitespace-only token slots (`DQ-288`).
+/// discarding gradients at whitespace-only token slots.
 pub fn with_non_ws_tokens_backward(is_space: &[bool], d_full: &Floats2d) -> Result<Floats2d> {
     if d_full.nrows() != is_space.len() {
         return Err(SpacyError::Tensor(format!(

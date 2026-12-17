@@ -1,5 +1,5 @@
 //! External VJP backpropagation bridge from downstream `spacy-ml` gradients into `candle`
-//! autograd graphs (`DQ-285`).
+//! autograd graphs.
 
 use std::collections::BTreeMap;
 
@@ -173,7 +173,7 @@ pub fn vjp_backward_tensor(
 }
 
 /// Multi-layer 3D VJP bridge summing `(outputs[k] * d_outputs[k]).sum_all()` before executing a
-/// single `candle` autograd backward pass across all active layer outputs (`DQ-295`).
+/// single `candle` autograd backward pass across all active layer outputs.
 pub fn vjp_backward_multi_3d(
     outputs: &[TrfTensor],
     d_outputs: &[Floats3d],
@@ -199,7 +199,7 @@ pub fn vjp_backward_multi_3d(
 }
 
 /// General multi-output VJP bridge summing inner products over `(outputs[k], d_outputs[k])`
-/// and extracting deterministic gradients for every variable in `store` (`DQ-295`).
+/// and extracting deterministic gradients for every variable in `store`.
 pub(crate) fn vjp_backward_multi_tensors(
     outputs: &[TrfTensor],
     d_outputs: &[TrfTensor],

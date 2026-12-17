@@ -1,5 +1,5 @@
 //! Pretrained Hugging Face inference pipelines (`"hf_text_pipe"`, `"hf_token_pipe"`) and
-//! pure-Rust classification heads (`DQ-308`–`DQ-311`).
+//! pure-Rust classification heads.
 //!
 //! Adapts `explosion/spacy-huggingface-pipelines` (MIT) onto the five native encoder backbones
 //! (`Bert`, `Roberta`, `Albert`, `XlmRoberta`, `Camembert`) with lock-free `&self` `Send + Sync`

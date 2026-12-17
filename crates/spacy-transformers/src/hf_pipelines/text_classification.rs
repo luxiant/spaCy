@@ -1,5 +1,5 @@
 //! Pretrained Hugging Face text classification pipeline component
-//! ([`HFTextClassificationPipe`], factory `"hf_text_pipe"`) (`DQ-309`, `DQ-311`).
+//! ([`HFTextClassificationPipe`], factory `"hf_text_pipe"`).
 //!
 //! Runs lock-free `&self` `Send + Sync` inference over [`SequenceClassificationModel`] and
 //! writes predicted `(label, f64)` scores into `Doc::cats` or a named `Doc` extension attribute.
@@ -35,7 +35,7 @@ use crate::tokenization::{SubwordEncoding, SubwordTokenizer, TruncationPolicy};
 /// Default Hugging Face Hub revision matching upstream `spacy-huggingface-pipelines`.
 pub const DEFAULT_HF_REVISION: &str = "main";
 
-/// Target location where [`HFTextClassificationPipe`] writes predicted document scores (`DQ-309`).
+/// Target location where [`HFTextClassificationPipe`] writes predicted document scores.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TextCatAnnotate {
     /// Write `(label, score)` pairs into `Doc::cats_mut()` (upstream default).
@@ -72,7 +72,7 @@ impl TextCatAnnotate {
     }
 }
 
-/// Score activation mode for [`HFTextClassificationPipe`] (`DQ-309`).
+/// Score activation mode for [`HFTextClassificationPipe`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScoreMode {
@@ -168,7 +168,7 @@ struct HfTextPipeBytesWire {
     model: Option<Vec<u8>>,
 }
 
-/// Inference-only Hugging Face text classification pipe (`"hf_text_pipe"`) (`DQ-309`, `DQ-311`).
+/// Inference-only Hugging Face text classification pipe (`"hf_text_pipe"`).
 ///
 /// Executes lock-free `&self` `Send + Sync` inference without mutating weights.
 #[derive(Debug, Clone)]

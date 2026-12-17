@@ -1,6 +1,6 @@
 //! Internal structured diagnostic helpers (`[W###]` warnings) for `spacy-displacy`.
 //!
-//! Uses only the `tracing` facade without exposing external types (`DQ-3`, `DQ-59`, `DQ-216`).
+//! Uses only the `tracing` facade without exposing external types.
 
 // DD:DQ-59 — Emit structured [W###] warnings through the tracing facade without adding subscribers.
 // DD:DQ-216 — Keep spacy-displacy diagnostics wasm32-compatible and free of OS/IO dependencies.

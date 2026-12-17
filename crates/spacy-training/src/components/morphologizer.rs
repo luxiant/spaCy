@@ -1,5 +1,4 @@
-//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Morphologizer`]
-//! (`DQ-192`).
+//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Morphologizer`].
 
 use std::collections::BTreeMap;
 

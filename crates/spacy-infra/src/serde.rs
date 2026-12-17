@@ -270,8 +270,7 @@ pub fn zlib_decompress(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Decompress zlib-compressed bytes while enforcing an upper bound of `max_bytes` output bytes
-/// (`DQ-350`).
+/// Decompress zlib-compressed bytes while enforcing an upper bound of `max_bytes` output bytes.
 ///
 /// Uses `Read::take(max_bytes + 1)` so decompression bombs are stopped immediately without
 /// allocating unbounded memory, returning [`SpacyError::Serialization`] on limit exceedance.

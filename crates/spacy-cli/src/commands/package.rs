@@ -1,5 +1,5 @@
 //! `spacy package` subcommand validating model metadata, assembling the standard nested
-//! package directory, and creating deterministic `.tar.gz` sdists (`DQ-225`).
+//! package directory, and creating deterministic `.tar.gz` sdists.
 
 use std::fs;
 use std::path::{Path, PathBuf};

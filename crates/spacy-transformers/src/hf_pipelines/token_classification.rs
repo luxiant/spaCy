@@ -1,5 +1,5 @@
 //! Pretrained Hugging Face token classification pipeline component
-//! ([`HFTokenClassificationPipe`], factory `"hf_token_pipe"`) (`DQ-310`, `DQ-311`).
+//! ([`HFTokenClassificationPipe`], factory `"hf_token_pipe"`).
 //!
 //! Supports all five Hugging Face aggregation strategies (`None`, `Simple`, `First`, `Average`,
 //! `Max`), four annotation targets (`Ents`, `Spans(key)`, `Tag`, `Pos`), `Doc::char_span`
@@ -45,7 +45,7 @@ use crate::tokenization::{SubwordEncoding, SubwordTokenizer};
 /// Default token-overlap stride matching upstream `spacy-huggingface-pipelines`.
 pub const DEFAULT_TOKEN_STRIDE: usize = 16;
 
-/// Hugging Face `TokenClassificationPipeline` subword/entity aggregation strategy (`DQ-310`).
+/// Hugging Face `TokenClassificationPipeline` subword/entity aggregation strategy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AggregationStrategy {
@@ -99,7 +99,7 @@ impl FromStr for AggregationStrategy {
     }
 }
 
-/// Target annotation destination for [`HFTokenClassificationPipe`] (`DQ-310`).
+/// Target annotation destination for [`HFTokenClassificationPipe`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TokenCatAnnotate {
     /// Write non-overlapping entity spans into `Doc::ents` via `Doc::set_ents` (upstream default).
@@ -133,7 +133,7 @@ impl TokenCatAnnotate {
     }
 }
 
-/// Character-level predicted span emitted by token classification aggregation (`DQ-310`).
+/// Character-level predicted span emitted by token classification aggregation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PredictedTokenSpan {
     /// Inclusive Unicode character start offset in `doc.text()`.
@@ -214,7 +214,7 @@ struct HfTokenPipeBytesWire {
     model: Option<Vec<u8>>,
 }
 
-/// Inference-only Hugging Face token classification pipe (`"hf_token_pipe"`) (`DQ-310`, `DQ-311`).
+/// Inference-only Hugging Face token classification pipe (`"hf_token_pipe"`).
 ///
 /// Executes lock-free `&self` `Send + Sync` inference without mutating weights.
 #[derive(Debug, Clone)]
@@ -812,7 +812,7 @@ struct AlignedCandidate {
 
 /// Pure safe Rust `filter_spans` overlap resolver matching `spacy.util.filter_spans` and
 /// `spacy_rules::matcher::filter_spans`: prioritizes `(length desc, start asc, input order)`
-/// and returns non-overlapping spans sorted by `(start asc, end asc)` (`DQ-310`).
+/// and returns non-overlapping spans sorted by `(start asc, end asc)`.
 fn filter_aligned_candidates(candidates: &[AlignedCandidate]) -> Vec<AlignedCandidate> {
     let mut indexed: Vec<(usize, &AlignedCandidate)> = candidates
         .iter()
@@ -935,7 +935,7 @@ fn clean_subword_piece(token: &str) -> String {
 }
 
 /// Group subword indices by spaCy `Doc` token using character offsets when available and
-/// `crates/spacy-alignments` (`get_alignments`) for exact word-level fallback (`DQ-310`).
+/// `crates/spacy-alignments` (`get_alignments`) for exact word-level fallback.
 fn group_subwords_by_word(
     doc_tokens: &[(&str, usize, usize)],
     subwords: &[SubwordPrediction],
@@ -1121,7 +1121,7 @@ fn merge_bio_units(units: &[TaggedUnit<'_>]) -> Vec<PredictedTokenSpan> {
 }
 
 /// Aggregate subword probability predictions into character-level [`PredictedTokenSpan`]s under
-/// any of the 5 [`AggregationStrategy`] modes (`DQ-310`).
+/// any of the 5 [`AggregationStrategy`] modes.
 pub fn aggregate_subword_predictions(
     doc_tokens: &[(&str, usize, usize)],
     subwords: &[SubwordPrediction],

@@ -1,11 +1,45 @@
-//! Core natural language processing domain layer for the Rust port of spaCy.
+//! Core linguistic data structures for `spacy-resf`.
 //!
-//! This crate implements Layer 1 foundational domain symbols, attributes,
-//! universal part-of-speech tags, lexeme/token records, and low-level serialization
-//! helpers; Layer 2 string interning, lexical attribute getters, morphology, lookup
-//! tables, word vectors, and the shared `Vocab`; and Layer 3 document
-//! and token containers (`Doc`, `Token`, `Span`, `MorphAnalysis`, `SpanGroup`,
-//! `Retokenizer`, `Underscore`, `AttrArray`, `DocBin`).
+//! Provides domain symbols and attributes, universal part-of-speech tags
+//! ([`Pos`]), thread-safe string interning ([`StringStore`]), lexical attribute
+//! getters, morphology tables, lookup tables ([`Lookups`]), word vectors
+//! ([`Vectors`]), shared [`Vocab`], and document/token containers ([`Doc`],
+//! [`Token`], [`Span`], [`SpanGroup`], [`Retokenizer`], [`Underscore`],
+//! [`AttrArray`], and [`DocBin`]).
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use std::sync::Arc;
+//! use spacy_core::{Doc, DocBin, Pos, Vocab};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let vocab = Arc::new(Vocab::new());
+//! let mut doc = Doc::from_words(Arc::clone(&vocab), &["Cats", "sleep", "."], Some(&[true, false, false]))?;
+//! if let Some(mut tok) = doc.token_mut(0) {
+//!     tok.set_pos(Pos::Noun);
+//! }
+//! assert_eq!(doc.text(), "Cats sleep.");
+//! assert_eq!(doc.get(0).map(|t| t.pos()), Some(Pos::Noun));
+//!
+//! let mut bin = DocBin::new();
+//! bin.add(&doc)?;
+//! let bytes = bin.to_bytes()?;
+//! let restored = DocBin::from_bytes(&bytes)?.get_docs(vocab)?;
+//! assert_eq!(restored[0].text(), "Cats sleep.");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`attrs`], [`symbols`], [`parts_of_speech`], [`typedefs`] | Integer attribute IDs, symbol constants, [`Pos`] enum, and hash/flag aliases |
+//! | [`strings`], [`lex_attrs`], [`lexeme`], [`structs`] | [`StringStore`], lexical predicates, [`Lexeme`], and compact token/lexeme records |
+//! | [`morphology`], [`lookups`], [`vectors`], [`vocab`] | [`Morphology`], [`Lookups`]/[`Table`], dense and Floret [`Vectors`], and shared [`Vocab`] |
+//! | [`tokens`] | [`Doc`], [`Token`], [`Span`], [`SpanGroup`], [`Retokenizer`], [`Underscore`], [`AttrArray`], and [`DocBin`] |
+//! | [`util`] | Low-level serialization and file-path helpers |
 
 #![deny(unsafe_code)]
 

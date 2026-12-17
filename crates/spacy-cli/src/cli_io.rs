@@ -1,4 +1,4 @@
-//! Injectable stdout/stderr I/O abstraction for in-process CLI testing (`DQ-219`, `DQ-222`).
+//! Injectable stdout/stderr I/O abstraction for in-process CLI testing.
 
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};

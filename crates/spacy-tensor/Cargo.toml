@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Deterministic dense, ragged, and padded tensor types, Ops trait, and CPU/CUDA/Accelerate linear algebra backends for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-tensor"
 keywords = ["nlp", "spacy", "tensor", "ndarray", "linear-algebra"]
 categories = ["science", "algorithms", "data-structures"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_tensor"

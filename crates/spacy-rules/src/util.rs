@@ -1,7 +1,6 @@
 //! Layer 5–6 unified utility surface uniting `spacy_core::util` serialization helpers,
 //! `spacy_language::util` config loaders, Layer 5 `filter_spans`/`filter_match_spans`,
-//! `LANG_ALIASES`/`resolve_lang_alias`, and built-in language/factory integrated loaders
-//! (`DQ-96`, `DQ-107`, `DQ-109`).
+//! `LANG_ALIASES`/`resolve_lang_alias`, and built-in language/factory integrated loaders.
 
 use std::path::Path;
 use std::sync::Arc;

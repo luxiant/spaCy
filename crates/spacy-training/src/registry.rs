@@ -1,7 +1,7 @@
 //! Explicit Layer 7 [`RegistryHub`] integration across 8 training namespaces
 //! (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`,
 //! `"callbacks"`, `"loggers"`) plus `"architectures"` pretraining objectives
-//! with strongly typed `Send + Sync` downcast wrappers (`DQ-180`, `DQ-183`~`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
+//! with strongly typed `Send + Sync` downcast wrappers.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -55,7 +55,7 @@ type ReaderClosure = dyn Fn(&Language) -> Result<Vec<Example>> + Send + Sync;
 type BatcherClosure = dyn Fn(Vec<Example>) -> Result<Vec<Vec<Example>>> + Send + Sync;
 type ScorerClosure = dyn Fn(&[Example]) -> Result<ScoreMap> + Send + Sync;
 
-/// Downcast wrapper for resolved `@readers` corpus factories (`DQ-180`).
+/// Downcast wrapper for resolved `@readers` corpus factories.
 #[derive(Clone)]
 pub struct CorpusReaderFactory(Arc<ReaderClosure>);
 
@@ -81,11 +81,11 @@ impl CorpusReaderFactory {
     }
 }
 
-/// Downcast wrapper for `spacy.read_labels.v1` resolved label tables (`DQ-180`).
+/// Downcast wrapper for `spacy.read_labels.v1` resolved label tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadLabelsResult(pub Option<BTreeMap<String, Vec<String>>>);
 
-/// Downcast wrapper for resolved `@batchers` factories (`DQ-180`).
+/// Downcast wrapper for resolved `@batchers` factories.
 #[derive(Clone)]
 pub struct BatcherFactory(Arc<BatcherClosure>);
 
@@ -111,7 +111,7 @@ impl BatcherFactory {
     }
 }
 
-/// Downcast wrapper for resolved `@augmenters` factories (`DQ-180`).
+/// Downcast wrapper for resolved `@augmenters` factories.
 #[derive(Debug, Clone)]
 pub struct AugmenterFactory(pub Augmenter);
 
@@ -129,7 +129,7 @@ impl AugmenterFactory {
     }
 }
 
-/// Downcast wrapper for resolved `@scorers` functions (`DQ-183`).
+/// Downcast wrapper for resolved `@scorers` functions.
 #[derive(Clone)]
 pub struct ScorerFn(Arc<ScorerClosure>);
 
@@ -155,7 +155,7 @@ impl ScorerFn {
     }
 }
 
-/// Downcast wrapper for resolved `@schedules` factories (`DQ-184`).
+/// Downcast wrapper for resolved `@schedules` factories.
 #[derive(Debug, Clone)]
 pub struct ScheduleFactory(pub FloatSchedule);
 
@@ -175,7 +175,7 @@ impl ScheduleFactory {
     }
 }
 
-/// Downcast wrapper for resolved `@optimizers` factories (`DQ-185`).
+/// Downcast wrapper for resolved `@optimizers` factories.
 #[derive(Clone)]
 pub struct OptimizerFactory(Arc<dyn Fn() -> Result<Optimizer> + Send + Sync>);
 
@@ -424,7 +424,7 @@ fn config_str_vec(val: Option<&ConfigValue>) -> Result<Vec<String>> {
 /// Register all built-in Layer 7 training factories into `hub` across 8 namespaces
 /// (`"readers"`, `"batchers"`, `"augmenters"`, `"scorers"`, `"schedules"`, `"optimizers"`,
 /// `"callbacks"`, `"loggers"`) plus `"architectures"` pretraining objectives without touching
-/// any global state (`DQ-180`, `DQ-183`~`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
+/// any global state.
 #[allow(clippy::too_many_lines)]
 pub fn register_builtin_training_registries(hub: &mut RegistryHub) -> Result<()> {
     // -------------------------------------------------------------------------
@@ -917,7 +917,7 @@ fn parse_adam_config(sec: &ResolvedSection) -> Result<AdamConfig> {
 /// Construct a unified [`RegistryHub`] pre-populated with all `spacy-ml` namespaces
 /// (`architectures`, `layers`, `misc`) plus all 8 Layer 7 training namespaces
 /// (`readers`, `batchers`, `augmenters`, `scorers`, `schedules`, `optimizers`,
-/// `callbacks`, `loggers`) and pretraining objectives (`DQ-185`, `DQ-204`, `DQ-210`, `DQ-211`).
+/// `callbacks`, `loggers`) and pretraining objectives.
 pub fn builtin_training_registry_hub() -> Result<RegistryHub> {
     let mut hub = builtin_registry_hub()?;
     register_builtin_training_registries(&mut hub)?;

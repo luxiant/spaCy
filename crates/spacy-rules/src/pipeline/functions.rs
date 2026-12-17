@@ -1,5 +1,5 @@
 //! Retokenizing rule pipeline functions (`merge_entities`, `merge_subtokens`) and their
-//! typed non-serializable [`Pipe`] wrappers (`MergeEntities`, `MergeSubtokens`) (`DQ-100`).
+//! typed non-serializable [`Pipe`] wrappers (`MergeEntities`, `MergeSubtokens`).
 
 use std::any::Any;
 use std::collections::BTreeMap;

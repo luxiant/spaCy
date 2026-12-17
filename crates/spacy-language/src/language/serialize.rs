@@ -1,5 +1,5 @@
 //! Exclude-filtered binary and directory serialization (`to_bytes`/`from_bytes`/`to_disk`/`from_disk`)
-//! and single-path [`Language::load_from_disk`] (`DQ-80`, `DQ-82`).
+//! and single-path [`Language::load_from_disk`].
 
 use std::collections::BTreeMap;
 use std::fs;

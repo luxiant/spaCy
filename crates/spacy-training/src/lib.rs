@@ -1,11 +1,42 @@
-//! Layer 7 training and evaluation foundation for the Rust port of spaCy (`DQ-175`~`DQ-214`).
+//! Training loops, corpus readers, [`Example`] alignment, [`Scorer`] metrics,
+//! schedules, optimizers, and pretraining engines for `spacy-resf`.
 //!
-//! Provides pure safe Rust token alignment, `Example` and `iob_utils`, streaming `Corpus`
-//! loaders, data augmenters, minibatchers, the `Scorer` evaluation engine, `Schedule` and
-//! `Optimizer` (`Adam`, `SGD`, `RAdam`, EMA averages), Layer 7 extension traits with
-//! `TrainingDispatchRegistry`, full pipeline component training and dynamic oracles,
-//! config-driven `init_nlp`, end-to-end supervised `train`, `ConsoleLogger`, Tok2Vec
-//! `pretrain`, and built-in 8-namespace training registry integration.
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU training and evaluation |
+//! | `cuda` | No | Forwards NVIDIA CUDA acceleration to `spacy-resf-ml/cuda` |
+//! | `apple-accelerate` | No | Forwards macOS Apple Accelerate acceleration to `spacy-resf-ml/apple-accelerate` |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_ml::blank;
+//! use spacy_training::{Example, Scorer};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let nlp = blank("en")?;
+//! let pred = nlp.make_doc("Cats sleep.")?;
+//! let gold = nlp.make_doc("Cats sleep.")?;
+//! let example = Example::new(pred, gold)?;
+//!
+//! let scores = Scorer::new().score(&[example])?;
+//! assert_eq!(scores.get("token_acc").and_then(|v| v.as_f64()), Some(1.0));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`alignment`], [`example`], [`iob_utils`] | Token alignment, [`Example`]/[`ExampleDict`], and BIO/BILUO tag conversions |
+//! | [`corpus`], [`augment`], [`batchers`] | Streaming [`Corpus`] readers, data augmenters, and minibatchers |
+//! | [`scorer`] | [`Scorer`], [`PRFScore`], [`ROCAUCScore`], and per-task scoring functions |
+//! | [`optimizer`], [`schedule`], [`oracle`] | [`Optimizer`] (`Adam`, `RAdam`, `SGD`), [`Schedule`] curves, and dynamic transition oracles |
+//! | [`initialize`], [`train_loop`], [`pretrain`](mod@pretrain), [`pretrain_objectives`] | [`init_nlp`], supervised [`train`], and Tok2Vec [`pretrain()`] |
+//! | [`dispatch`], [`language_ext`], [`traits`], [`registry`], [`loggers`], [`callbacks`] | [`TrainingDispatchRegistry`], [`LanguageTrainingExt`], logging, and training callbacks |
 
 #![deny(unsafe_code)]
 

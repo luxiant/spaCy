@@ -36,7 +36,7 @@ use crate::vocab::Vocab;
 pub const DOCBIN_VERSION: &str = "0.1";
 
 /// Maximum decompressed MessagePack payload size accepted by [`DocBin::from_bytes`] and
-/// [`DocBin::from_disk`] (512 MiB, `DQ-350`).
+/// [`DocBin::from_disk`] (512 MiB).
 pub const MAX_DOCBIN_DECOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
 
 /// Default 13 token attributes serialized by [`DocBin`] (matching `spacy/tokens/_serialize.py`).
@@ -540,7 +540,7 @@ fn normalize_docbin_attrs(attrs: &[AttrId]) -> Result<Vec<AttrId>> {
     Ok(out)
 }
 
-/// Serialize a single [`Doc`] into an `exclude`-filtered MessagePack bundle (`DQ-54`).
+/// Serialize a single [`Doc`] into an `exclude`-filtered MessagePack bundle.
 pub(crate) fn doc_to_bytes(doc: &Doc, exclude: &[&str]) -> Result<Vec<u8>> {
     let attrs = normalize_docbin_attrs(&DEFAULT_DOCBIN_ATTRS)?;
     let attr_ids: Vec<u64> = attrs.iter().map(|a| a.as_u64()).collect();
@@ -584,7 +584,7 @@ pub(crate) fn doc_to_bytes(doc: &Doc, exclude: &[&str]) -> Result<Vec<u8>> {
     to_bytes_map(&getters, exclude)
 }
 
-/// Deserialize an `exclude`-filtered MessagePack bundle into an empty [`Doc`] (`DQ-54`, `DQ-121`).
+/// Deserialize an `exclude`-filtered MessagePack bundle into an empty [`Doc`].
 ///
 /// Returns `E033` if `doc` is not empty and rejects non-2D or row-mismatched tensor payloads.
 pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> Result<()> {
@@ -745,7 +745,7 @@ pub(crate) fn doc_from_bytes(doc: &mut Doc, bytes: &[u8], exclude: &[&str]) -> R
     Ok(())
 }
 
-/// Persist a single [`Doc`] directly to a file path (`DQ-54`).
+/// Persist a single [`Doc`] directly to a file path.
 pub(crate) fn doc_to_disk(doc: &Doc, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {
     let target = ensure_path(path);
     let bytes = doc_to_bytes(doc, exclude)?;
@@ -753,7 +753,7 @@ pub(crate) fn doc_to_disk(doc: &Doc, path: impl AsRef<Path>, exclude: &[&str]) -
     Ok(())
 }
 
-/// Load a single [`Doc`] directly from a file path into an empty [`Doc`] (`DQ-54`).
+/// Load a single [`Doc`] directly from a file path into an empty [`Doc`].
 pub(crate) fn doc_from_disk(doc: &mut Doc, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {
     if !doc.is_empty() {
         return Err(SpacyError::domain(
@@ -783,11 +783,37 @@ struct DocBinWire {
     tensor: Option<Vec<MsgpackBytes>>,
 }
 
-/// Compressed binary container for efficiently storing and transferring collections of [`Doc`]s.
+/// Compressed binary container for storing and transferring collections of [`Doc`]s.
 ///
-/// Mirrors Python spaCy's `.spacy` (`DocBin`) format: MessagePack envelope compressed with
-/// zlib (`flate2::Compression::default()`), pure little-endian `u64`/`i32` binary arrays,
-/// deterministic sorted string table, and strict merge compatibility checks (`E166`).
+/// Corresponds to Python `spacy.tokens.DocBin`.
+///
+/// Produces `.spacy` wire-compatible MessagePack envelopes compressed with zlib,
+/// pure little-endian `u64`/`i32` binary arrays, a deterministic sorted string
+/// table, and strict merge compatibility checks (`E166`).
+///
+/// # Differences from Upstream
+///
+/// Enforces an explicit decompressed size cap ([`MAX_DOCBIN_DECOMPRESSED_BYTES`],
+/// 512 MiB by default) and integer overflow checks when loading untrusted bytes.
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_core::{Doc, DocBin, Vocab};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Arc::new(Vocab::new());
+/// let doc = Doc::from_words(Arc::clone(&vocab), &["Hello", "world"], Some(&[true, false]))?;
+/// let mut bin = DocBin::new();
+/// bin.add(&doc)?;
+/// let bytes = bin.to_bytes()?;
+/// let restored = DocBin::from_bytes(&bytes)?.get_docs(vocab)?;
+/// assert_eq!(restored.len(), 1);
+/// assert_eq!(restored[0].text(), "Hello world");
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocBin {
     attrs: Vec<AttrId>,
@@ -1078,7 +1104,7 @@ impl DocBin {
     }
 
     /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes using the default
-    /// [`MAX_DOCBIN_DECOMPRESSED_BYTES`] (512 MiB) decompression cap (`DQ-350`).
+    /// [`MAX_DOCBIN_DECOMPRESSED_BYTES`] (512 MiB) decompression cap.
     ///
     /// Returns [`SpacyError::Domain`] (`E1014`) on corrupt or oversized zlib input and rejects
     /// malformed, non-2D, array-mismatched, or row-mismatched payloads explicitly.
@@ -1087,7 +1113,7 @@ impl DocBin {
     }
 
     /// Deserialize a `DocBin` from zlib-compressed MessagePack bytes with an explicit
-    /// `max_decompressed_bytes` cap (`DQ-350`).
+    /// `max_decompressed_bytes` cap.
     pub fn from_bytes_with_limit(bytes: &[u8], max_decompressed_bytes: usize) -> Result<Self> {
         let raw_msgpack =
             zlib_decompress_with_limit(bytes, max_decompressed_bytes).map_err(|err| {

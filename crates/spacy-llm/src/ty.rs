@@ -1,5 +1,4 @@
-//! Core protocols, neutral prompt/example models, and concurrency contracts for `spacy-llm`
-//! (`DQ-320`).
+//! Core protocols, neutral prompt/example models, and concurrency contracts for `spacy-llm`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -375,7 +374,7 @@ pub type CustomResponseParserFn =
     dyn Fn(&[Vec<ShardSpan>], &[Vec<String>]) -> Result<Vec<Vec<String>>> + Send + Sync;
 
 /// Swappable task response parser supporting serializable built-in/registered variants and
-/// non-serializable custom closures (`DQ-320`).
+/// non-serializable custom closures.
 #[derive(Clone)]
 pub enum TaskResponseParser {
     /// Built-in named parser (for example `"spacy.RawParser.v1"`).

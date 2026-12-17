@@ -1,4 +1,4 @@
-//! `SpanCategorizer` neural span classification component (`"spancat"`, `"spancat_singlelabel"`) (`DQ-137`).
+//! `SpanCategorizer` neural span classification component (`"spancat"`, `"spancat_singlelabel"`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use crate::thinc::model::{Model, ModelContext, ThincValue};
 /// Default key under `doc.spans()` written by [`SpanCategorizer`].
 pub const DEFAULT_SPANCAT_KEY: &str = "sc";
 
-/// Neural candidate-span categorizer (`"spancat"` and `"spancat_singlelabel"`) (`DQ-137`).
+/// Neural candidate-span categorizer (`"spancat"` and `"spancat_singlelabel"`).
 #[derive(Debug, Clone)]
 pub struct SpanCategorizer {
     core: TrainablePipeCore,
@@ -109,20 +109,20 @@ impl SpanCategorizer {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose SpanCategorizer core, expected_n_o, and negative_weight accessors for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
     }
 
-    /// Return the configured negative-class weight for single-label loss (default `1.0`) (`DQ-190`).
+    /// Return the configured negative-class weight for single-label loss (default `1.0`).
     #[must_use]
     pub const fn negative_weight(&self) -> f32 {
         self.negative_weight
@@ -178,7 +178,7 @@ impl SpanCategorizer {
         &self.suggester
     }
 
-    /// Re-resolve `cfg["suggester"]` using an explicit [`RegistryHub`] (`DQ-263`, `DQ-267`).
+    /// Re-resolve `cfg["suggester"]` using an explicit [`RegistryHub`].
     pub fn sync_suggester_with_hub(&mut self, hub: &RegistryHub) -> Result<()> {
         // DD:DQ-263 — Allow SpanCategorizer to resolve external @misc suggesters using a caller-supplied RegistryHub.
         if let Some(ConfigValue::Section(sug_sec)) = self.core.cfg().get("suggester") {
@@ -187,7 +187,7 @@ impl SpanCategorizer {
         Ok(())
     }
 
-    /// Return the expected output class count (`labels.len() + 1` in single-label mode, else `labels.len()`) (`DQ-190`).
+    /// Return the expected output class count (`labels.len() + 1` in single-label mode, else `labels.len()`).
     #[must_use]
     pub fn expected_n_o(&self) -> usize {
         if self.singlelabel {

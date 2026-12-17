@@ -1,5 +1,5 @@
 //! Baseline raw-response LLM task (`spacy.Raw.v1`, `spacy.RawParser.v1`, `spacy.RawShardReducer.v1`)
-//! storing LLM replies into an explicit `Vocab`-registered `Doc` extension attribute (`DQ-327`).
+//! storing LLM replies into an explicit `Vocab`-registered `Doc` extension attribute.
 
 use std::any::Any;
 use std::path::Path;

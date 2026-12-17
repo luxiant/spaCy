@@ -1,5 +1,5 @@
 //! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`SpanCategorizer`]
-//! (`"spancat"` and `"spancat_singlelabel"`) (`DQ-193`).
+//! (`"spancat"` and `"spancat_singlelabel"`).
 
 use std::collections::BTreeMap;
 

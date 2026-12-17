@@ -1,5 +1,4 @@
-//! Pure safe Rust coreference neural layers and `@architectures = "spacy-experimental.Coref.v1"`
-//! (`DQ-274`).
+//! Pure safe Rust coreference neural layers and `@architectures = "spacy-experimental.Coref.v1"`.
 //!
 //! Mirrors upstream `coref_model.py` and `pytorch_coref_model.py` without external deep-learning
 //! runtimes:
@@ -1184,7 +1183,7 @@ pub fn coref_clusterer_layer(
 }
 
 /// Build `@architectures = "spacy-experimental.Coref.v1"` chaining `tok2vec >> coref_clusterer`
-/// with named refs `"tok2vec"` and `"coref_clusterer"` (`DQ-274`).
+/// with named refs `"tok2vec"` and `"coref_clusterer"`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_coref_model(
     tok2vec: Model,

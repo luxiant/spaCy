@@ -1,5 +1,5 @@
 //! Non-trainable utility pipe removing intermediate `doc.spans` groups by prefix
-//! (`"experimental_span_cleaner"`) (`DQ-278`).
+//! (`"experimental_span_cleaner"`).
 
 use std::any::Any;
 
@@ -17,7 +17,7 @@ use crate::error::invalid_param;
 // DD:DQ-278 — Implement non-trainable non-serializable SpanCleaner (experimental_span_cleaner) with empty-prefix rejection, deterministic starts_with removal, and config.cfg prefix roundtrip.
 
 /// Non-trainable utility pipe that deletes every `doc.spans` group whose key starts with `prefix`
-/// (`"experimental_span_cleaner"`) (`DQ-278`).
+/// (`"experimental_span_cleaner"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpanCleaner {
     name: String,
@@ -107,7 +107,7 @@ impl ScorablePipe for SpanCleaner {
     }
 }
 
-/// Default [`FactoryMeta`] for `"experimental_span_cleaner"` (`DQ-278`).
+/// Default [`FactoryMeta`] for `"experimental_span_cleaner"`.
 #[must_use]
 pub fn span_cleaner_factory_meta() -> FactoryMeta {
     let mut default_cfg = ConfigSection::new();

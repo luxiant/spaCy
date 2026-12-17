@@ -1,5 +1,4 @@
-//! Additional `@misc` candidate span suggesters for [`spacy_ml::pipeline::SpanCategorizer`]
-//! (`DQ-267`, `DQ-263`).
+//! Additional `@misc` candidate span suggesters for [`spacy_ml::pipeline::SpanCategorizer`].
 //!
 //! Implements all seven upstream suggesters:
 //! - `spacy-experimental.span_finder_suggester.v1`

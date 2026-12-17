@@ -1,5 +1,4 @@
-//! Optional NVIDIA CUDA [`Ops`] backend isolating `cudarc` and cuBLAS behind crate-owned types
-//! (`DQ-161`, `DQ-162`, `DQ-163`, `DQ-164`, `DQ-165`).
+//! Optional NVIDIA CUDA [`Ops`] backend isolating `cudarc` and cuBLAS behind crate-owned types.
 //!
 //! All `cudarc` types and errors remain strictly private to this module. Dynamic library presence
 //! (`libcuda` and `libcublas`) is checked before invoking `cudarc` driver APIs so CPU-only systems
@@ -27,7 +26,7 @@ use crate::ops::{
 // DD:DQ-164 — Protect CudaBlas with std::sync::Mutex for Send+Sync CudaOps and guard against missing dynamic libraries without panicking.
 // DD:DQ-165 — Accelerate linear algebra with cuBLAS and delegate remaining Ops kernels to CpuOps preserving device residency.
 
-/// Opaque, `Send + Sync`, infallible-`Clone` device memory buffer wrapping raw CUDA bytes (`DQ-162`).
+/// Opaque, `Send + Sync`, infallible-`Clone` device memory buffer wrapping raw CUDA bytes.
 pub(crate) struct CudaBuffer<T> {
     bytes: Arc<CudaSlice<u8>>,
     device_ptr: u64,
@@ -469,7 +468,7 @@ fn cublas_snrm2_raw(
     Ok(result)
 }
 
-/// Optional NVIDIA CUDA [`Ops`] implementation backed by `cudarc` and cuBLAS (`DQ-164`, `DQ-165`).
+/// Optional NVIDIA CUDA [`Ops`] implementation backed by `cudarc` and cuBLAS.
 ///
 /// Satisfies `Send + Sync` via internal `Mutex<CudaBlas>` serialization so `Arc<CudaOps>` can be
 /// safely shared across multi-threaded `Language::pipe` inference workers.
@@ -490,7 +489,7 @@ impl fmt::Debug for CudaOps {
 }
 
 impl CudaOps {
-    /// Initialize a CUDA context, default stream, and cuBLAS handle on `device_id` (`DQ-164`).
+    /// Initialize a CUDA context, default stream, and cuBLAS handle on `device_id`.
     ///
     /// Returns [`SpacyError::Tensor`] without panicking if CUDA/cuBLAS dynamic libraries are
     /// absent, no devices are present, `device_id` is out of range, or handle creation fails.
@@ -527,7 +526,7 @@ impl CudaOps {
         })
     }
 
-    /// Return the zero-based CUDA device ordinal owned by this backend (`DQ-164`).
+    /// Return the zero-based CUDA device ordinal owned by this backend.
     #[must_use]
     pub const fn device_id(&self) -> usize {
         self.device_id
@@ -678,7 +677,7 @@ impl CudaOps {
     }
 
     /// Execute row-major `C = op(A) @ op(B)` directly on CUDA device slices using the
-    /// column-major transpose identity `C^T = op(B)^T @ op(A)^T` (`DQ-165`).
+    /// column-major transpose identity `C^T = op(B)^T @ op(A)^T`.
     #[allow(clippy::too_many_arguments)]
     fn cublas_row_major_gemm(
         &self,

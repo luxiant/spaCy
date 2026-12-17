@@ -67,14 +67,41 @@ impl SpacyLayout {
         register_layout_extensions(vocab, &self.options.attrs, &self.options.headings, force)
     }
 
-    /// Convert `input` with `docling` and build a layout-annotated [`Doc`] via `nlp.make_doc`.
+    /// Converts `input` with `docling` and builds a layout-annotated [`Doc`] via `nlp.make_doc`.
+    ///
+    /// Corresponds to Python `spaCyLayout.__call__(source)`.
     ///
     /// Non-empty block ranges align via `AlignmentMode::Strict`, falling back to
     /// `AlignmentMode::Expand`. If a custom `display_table` callback returns `""`, an empty
     /// span `(tok, tok)` is registered at the corresponding token boundary so
-    /// `doc.text() == full_text` stays lossless; note that when `separator` is `None`,
+    /// `doc.text() == full_text` stays lossless; when `separator` is `None`,
     /// consecutive empty-string tables share the same `(start_char, end_char)` extension key
     /// inside `Doc::user_data`.
+    ///
+    /// # Errors
+    ///
+    /// Returns document conversion, extension registration, or `E088` length errors.
+    ///
+    /// # Differences from Upstream
+    ///
+    /// Accepts `&Language` per call instead of owning a `Language` reference, keeping
+    /// `SpacyLayout` `'static + Send + Sync`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use spacy_language::blank;
+    /// use spacy_layout::{LayoutDocExt, LayoutInput, SpacyLayout};
+    ///
+    /// # fn main() -> spacy_infra::error::Result<()> {
+    /// let nlp = blank("xx")?;
+    /// let layout = SpacyLayout::new()?;
+    /// let doc = layout.call(&nlp, LayoutInput::Markdown("# Title\n\nParagraph text.\n"))?;
+    /// assert!(doc.text().contains("Paragraph text."));
+    /// assert!(!doc.layout_spans()?.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn call(&self, nlp: &Language, input: LayoutInput<'_>) -> Result<Doc> {
         let parsed = self.adapter.convert(input)?;
         ensure_layout_extensions(nlp.vocab(), &self.options.attrs, &self.options.headings)?;

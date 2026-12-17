@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Core linguistic data structures (Vocab, StringStore, Vectors, Doc, Token, Span, Retokenizer, DocBin) for spacy-resf"
 documentation = "https://docs.rs/spacy-resf-core"
 keywords = ["nlp", "spacy", "doc", "vocab", "docbin"]
 categories = ["text-processing", "data-structures"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_core"

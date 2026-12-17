@@ -1,4 +1,4 @@
-//! Biaffine dependency arc head predictor (`"experimental_arc_predicter"`) (`DQ-270`).
+//! Biaffine dependency arc head predictor (`"experimental_arc_predicter"`).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ use crate::scorers::biaffine_parser_score;
 
 // DD:DQ-270 — Implement ArcPredicter (experimental_arc_predicter) using PairwiseBilinear + MST decoding, Doc::set_head, and masked loss backprop.
 
-/// Biaffine arc head predictor (`"experimental_arc_predicter"`) (`DQ-270`).
+/// Biaffine arc head predictor (`"experimental_arc_predicter"`).
 #[derive(Debug, Clone)]
 pub struct ArcPredicter {
     core: TrainablePipeCore,

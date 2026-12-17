@@ -1,4 +1,4 @@
-//! NER-based trainable character retokenizer (`"experimental_char_ner_tokenizer"`) (`DQ-265`).
+//! NER-based trainable character retokenizer (`"experimental_char_ner_tokenizer"`).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -33,7 +33,7 @@ use crate::scorers::tokenizer_score;
 /// Single entity label assigned to every gold token span during `CharNerTokenizer` training.
 pub const CHAR_NER_TOKEN_LABEL: &str = "TOKEN";
 
-/// Trainable character-level NER retokenizer (`"experimental_char_ner_tokenizer"`) (`DQ-265`).
+/// Trainable character-level NER retokenizer (`"experimental_char_ner_tokenizer"`).
 #[derive(Debug, Clone)]
 pub struct CharNerTokenizer {
     inner: EntityRecognizer,

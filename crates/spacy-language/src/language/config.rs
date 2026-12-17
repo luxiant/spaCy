@@ -1,4 +1,4 @@
-//! `Language::from_config` and `Language::from_config_with_options` assembly (`DQ-78`, `DQ-79`).
+//! `Language::from_config` and `Language::from_config_with_options` assembly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

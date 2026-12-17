@@ -2897,6 +2897,54 @@
       "basis": "pkg-docs-1 STOP-0 단계에서 현행 18개 매니페스트, crates/spacy-cli 테스트, 및 형제 저장소(../udpipe, ../stanza)를 읽기 전용으로 실측 대조하고 결정 세션에서 사후 확정한 5건의 세부 분기를 원장에 영구 보존하여, v1.0.0 패키징·린트·CLI 테스트 정합성과 차기 pkg-docs-2 문서화 기준을 명확히 유지하기 위함이다.",
       "source": "pkg-docs-1 (2026-12-17)",
       "status": "active"
+    },
+    {
+      "id": "DQ-363",
+      "title": "17개 배포 크레이트 영문 Rustdoc 표준화 및 Python spaCy 사용자 적응용 엔드포인트 계약 주석 계약",
+      "statement": "17개 배포 크레이트 전체의 //! 및 /// 문서 주석을 영문 공식 기술 문체로 표준화한다. 최상위 파사드 spacy-resf(src/lib.rs)의 //! 루트 문서는 5블록 고정 순서(Crate Summary & Design Guarantees -> Feature Flags & Dependency Impact -> Quick Start Doc-test -> Module & Re-export Navigation -> Migration Notes from Python spaCy)로, 하위 16개 배포 크레이트는 1·2(선택 피처 보유 8종)·3(오프라인 Quick Start Doc-test)·4(공개 모듈 3개 이상) 블록으로 통일한다. 최상위 파사드와 17개 크레이트의 핵심 엔드포인트(blank, load*, Language, Doc·Token·Span·Retokenizer·Underscore, Vocab·StringStore·Vectors, Tokenizer, 매처·KB·파이프라인 컴포넌트, init_nlp·train·pretrain·evaluate·Scorer·Example·Optimizer, displacy::render_doc·serve, prefer_gpu·require_gpu·set_pipeline_ops, CLI 진입점, 위성 6종 진입점)에는 Python spaCy 사용자가 무리 없이 Rust에 적응할 수 있도록 4단 계약 주석(3인칭 단문 요약 및 Corresponds to 대응 기호, # Arguments/# Returns/# Errors/# Thread Safety/# Determinism 계약 절, Differences from Upstream, # Examples)을 완비하고, 단순 접근자와 표준 트레이트 구현 등 자명한 항목에는 1문장 요약 예외를 적용한다. 모든 //! 및 /// 문서 주석에서 내부 원장 표지(DD:, DQ-xx, O-x), 페이즈명, 로컬 형제 경로, 미측정 수식어, 상대 시점 표현을 전면 배제하고 // DD:<ID>, // SAFETY:, // INVARIANT:는 일반 비문서 주석(//)에만 유지한다.",
+      "basis": "Python spaCy 사용자의 Rust 전환 학습 비용을 최소화하는 동등 경험 불변식(F-1)과 docs.rs 공개 문서 품질 및 내부 거버넌스 표지 격리 원칙을 17개 배포 크레이트 전역에서 일관되게 충족하기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-364",
+      "title": "루트 [workspace.lints.rust] missing_docs = \"deny\" 승격 및 중복 크레이트 루트 속성 정리 계약",
+      "statement": "DQ-359와 DQ-362에서 pkg-docs-2로 이관한 missing_docs 린트를 루트 Cargo.toml의 [workspace.lints.rust]에 missing_docs = \"deny\"로 승격 적용한다. 17개 배포 크레이트는 기존 [lints] workspace = true 상속으로 모든 공개 기호의 문서 누락을 컴파일·클리피·문서 빌드 전 경로에서 기계적으로 차단하며, 기존 crates/spacy-transformers/src/lib.rs와 crates/spacy-llm/src/lib.rs의 중복 #![warn(missing_docs)] 속성은 정리한다(비배포 crates/xtask 제외).",
+      "basis": "v1.0.0 정식 출고 기준선에서 17개 배포 크레이트의 공개 API 문서 누락을 컴파일러 수준에서 영구 방지하고 형제 저장소(stanza-resf) v1.0.0 린트 기준과 정합성을 맞추기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-365",
+      "title": "17개 배포 크레이트 순수 메모리 오프라인 실행 가능 Doc-test 완비 및 문서·Doc-test 품질 게이트 계약",
+      "statement": "17개 배포 크레이트 전부(각 크레이트 루트 최소 1건 이상 및 핵심 엔드포인트 포함)에 순수 메모리 입력으로 오프라인 자립 실행되고 assert! 또는 assert_eq!로 결과를 단언하는 실행 가능 Doc-test(```rust, 보일러플레이트는 # 접두사 은닉)를 완비한다. 외부 모델 파일·네트워크·로컬 서버 포트 점유·GPU 하드웨어가 필수인 예제에만 ```rust,no_run 컴파일 검증을 허용하고 ```rust,ignore는 원칙적으로 금지하며, 피처 의존 예제는 #[cfg(feature = \"...\")] 또는 해당 피처 프로파일로 검증한다. RUSTDOCFLAGS=\"-D warnings\" cargo doc --workspace --no-deps, docs.rs 이식 피처 2종 문서 빌드(spacy-resf-transformers --features hub --offline, spacy-resf-llm --features \"rest,hf\"), cargo test --doc --workspace, 및 이식 피처 2종 cargo test --doc의 경고·오류 0건 통과를 필수 문서 게이트로 고정한다.",
+      "basis": "문서 예제가 실제 공개 API 시그니처와 어긋나는 현상을 컴파일·실행 단계에서 차단하고 오프라인 환경에서 재현 가능한 검증 체계(DQ-6)를 코드 문서까지 확장하기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-366",
+      "title": "루트 README.md 9단 구성(커뮤니티 검증 매트릭스 포함), 하위 16개 README.md 4단 통일, 및 11개 Cargo.toml readme·include 동기화 계약",
+      "statement": "루트 README.md를 형제 저장소 udpipe-resf v1.0.0 선례에 맞춘 9단 고정 순서(Title/Badge/Thesis -> Design Guarantees -> Installation/Feature Flags -> Quick Start -> CLI Usage -> Migration from Python spaCy -> Architecture & Workspace Layout -> Scope, Limitations & Local Verification -> License & Attribution)의 공식 영문으로 작성한다. 배지는 실제 동작하는 항목만 단일 flat 스타일로 최대 5개 배치하며, 8절 하위에 로컬 호스트 제약(Linux x86_64, 7.4 GiB RAM, NVIDIA GPU·Apple Silicon·Python spaCy 모델 부재)과 로컬 크로스 체크 실측(x86_64-pc-windows-gnu, wasm32-unknown-unknown)을 사실대로 반영한 Verification Matrix and Community Contributions 표 및 기여자 실행 명령 블록을 명시한다. 하위 16개 배포 크레이트 crates/spacy-*/README.md(신규 10종 작성 및 기존 위성 6종 최종 명칭·문체 정비)는 4단 경량 템플릿으로 통일하되 위성 6종의 제3자 라이선스 및 출처 고지를 누락 없이 보존하고, 비배포 crates/xtask에는 README.md를 생성하지 않으며, 모든 저장소 링크를 [https://github.com/luxiant/spacy로](https://github.com/luxiant/spacy로) 통일한다. 아울러 pkg-docs-1에서 보류한 11개 크레이트(루트 spacy-resf, 본체 하위 9종, spacy-resf-cli)의 Cargo.toml에 readme = \"README.md\"와 include 화이트리스트 내 \"/README.md\"를 일괄 연결한다.",
+      "basis": "crates.io와 GitHub 방문자가 60초 안에 설치·사용법·지원 경계·커뮤니티 검증 과제를 파악할 수 있게 하고, 형제 프로젝트(udpipe-resf)와 일관된 공개 문서 양식 및 제3자 라이선스 고지를 완결하기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-367",
+      "title": "Keep a Changelog 1.1.0 CHANGELOG.md 및 루트 examples/ 오프라인 자립 실행 예제 3종·include 확장 계약",
+      "statement": "루트 CHANGELOG.md를 Keep a Changelog 1.1.0 및 SemVer 2.0.0 규약으로 작성하여 최상단에 ## [Unreleased]와 ## [1.0.0] - 2026-12-17 절(Added, Security, Scope Notes)을 배치하고 내부 아크·페이즈명과 원장 ID를 전면 배제한다. 아울러 루트 examples/에 위성 dev-dependency 유입 없이 순수 본체 의존성만으로 오프라인 즉시 실행(cargo run --example <name>)되는 자립형 예제 3종(basic_pipeline.rs, train_and_evaluate.rs, displacy_render.rs)을 구축하고, 루트 Cargo.toml의 include 화이트리스트에 \"/examples/**\"를 추가하여 루트 README.md 로컬 검증 명령과 1:1로 일치시킨다.",
+      "basis": "외부 사용자가 별도 모델 다운로드나 네트워크 없이 핵심 파이프라인·학습·시각화 흐름을 즉시 컴파일·실행해 볼 수 있게 하고, v1.0.0 변경 이력을 표준 형식으로 제공하기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-368",
+      "title": "docs/architecture.md 18개 멤버 최종 명칭·검증 체계 일괄 갱신, 출고 전 6대 문서 감사, 및 pkg-docs 아크 공식 종결 관문 계약",
+      "statement": "docs/architecture.md의 현행 한국어 내부 정본 및 14개 대절 구조를 유지한 채 18개 워크스페이스 멤버 기준으로 일괄 갱신한다: 서문·14-1절 원장 범위 최신화 및 pkg-docs 아크 행 추가, 1·2·11·12절의 17개 배포 크레이트 최종 패키지명(spacy-resf*, v1.0.0, [lib] name 보존)·spacy-resf CLI 바이너리명·[workspace.lints](missing_docs = \"deny\", broken_intra_doc_links = \"deny\")·[package.metadata.docs.rs] 이식 피처 표·xtask check-isolation 화이트리스트 반영, 13절의 크로스 타깃 2종·docs.rs 이식 피처 2종·cargo test --doc·오프라인 examples/ 3종·#[ignore] 26건 명령 -p spacy-resf-* 동기화, 공개 문서 세트 및 커뮤니티 검증 매트릭스 정합화, 그리고 14-3절의 pkg-docs 완결 및 차기 release-1 진입 기준선 명시를 통합 반영한다. 아울러 모든 공개 문서와 17개 배포 크레이트 //!·/// 주석에 대해 출고 전 6대 문서 감사(문체·경계·SSOT·실존/실행성·시각/링크·솔직성) 0건 위반을 강제하고, 신규 외부 크레이트 0건(Cargo.lock 외부 485종 불변)·.agents/rules/* 무변경·전역 프로덕션 안전성·위생 11개 항목 0건·cargo xtask ci 6단계·cargo test --doc --workspace·docs.rs 이식 피처 2종 cargo doc/cargo test --doc·examples/ 3종 실행·크로스 타깃 2종·선택 피처 8종 경고·오류 0건 통과를 pkg-docs 아크 공식 종결 관문으로 확정한다.",
+      "basis": "pkg-docs 아크의 패키지 개명·메타데이터·Rustdoc·Doc-test·공개 문서 세트 전체를 상주 아키텍처 정본에 단일 기준으로 정합화하고, 출고 전 6대 문서 감사와 전체 품질 게이트 통과로 차기 release-1 아카이브 검증 및 crates.io 배포의 완전한 기준선을 확립하기 위함이다.",
+      "source": "pkg-docs-2 (2026-12-17)",
+      "status": "active"
     }
   ]
 }

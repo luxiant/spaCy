@@ -1,7 +1,128 @@
-//! Top-level facade crate for the Rust port of spaCy.
+//! Pure safe Rust implementation of spaCy for tokenization, rule matching,
+//! neural NLP pipelines, training, evaluation, and displaCy visualization.
 //!
-//! This crate re-exports the public API surfaces of internal workspace crates
-//! so downstream users can depend on a single `spacy` package.
+//! `spacy-resf` (library crate [`spacy`](crate)) is the top-level facade crate
+//! unifying the nine core workspace crates into a single public API without a
+//! separate `prelude` module. Default builds run deterministically on CPU with
+//! pure safe Rust and require no Python runtime, C++ FFI, or external machine
+//! learning frameworks. Requires Rust `1.95` or later (`edition = "2024"`).
+//!
+//! # Design Guarantees
+//!
+//! - **Memory safety:** Every core crate enforces `#![deny(unsafe_code)]`, with
+//!   optional hardware FFI isolated strictly behind opt-in accelerator features.
+//! - **Deterministic execution:** Fixed-seed MurmurHash2/3, ordered maps
+//!   (`BTreeMap`), and explicit PRNG seeds produce reproducible outputs across
+//!   runs and threads.
+//! - **Thread-safe concurrent inference:** [`Language`], [`Vocab`],
+//!   [`StringStore`], and pipeline components implement `Send + Sync` without
+//!   global mutable registries.
+//! - **Bounded untrusted I/O:** [`DocBin`], zlib streams, and local
+//!   [`displacy::serve()`] HTTP/1.1 connections enforce explicit byte, entry,
+//!   concurrency, and timeout limits.
+//! - **Pure-MIT core isolation:** Satellite crates (`spacy-resf-udpipe`,
+//!   `spacy-resf-stanza`, `spacy-resf-layout`, `spacy-resf-experimental`,
+//!   `spacy-resf-transformers`, `spacy-resf-llm`) and the `spacy-resf-cli`
+//!   binary remain decoupled from the root crate.
+//!
+//! # Feature Flags & Dependency Impact
+//!
+//! | Feature | Default | Enabled Capabilities | Dependency Impact |
+//! | --- | --- | --- | --- |
+//! | `default` | Yes | Complete pure-Rust CPU library API across layers 1–7 and `displacy` | Pure-MIT core workspace crates only (zero GPU/FFI crates) |
+//! | `cuda` | No | NVIDIA CUDA GPU linear algebra forwarding (`spacy-resf-tensor/cuda`, `spacy-resf-ml/cuda`, `spacy-resf-training/cuda`) | Adds `cudarc` (dynamic CUDA driver/cuBLAS loading) |
+//! | `apple-accelerate` | No | Apple Silicon macOS Accelerate CBLAS/AMX backend forwarding | Links Apple `Accelerate` framework on macOS |
+//!
+//! # Quick Start
+//!
+//! ## Offline Blank Pipeline, Rule Matching, and `DocBin` Round-Trip
+//!
+//! ```rust
+//! use std::sync::Arc;
+//! use spacy::{
+//!     AddPipeOptions, DocBin, Matcher, Pos, TokenPattern, blank,
+//! };
+//!
+//! # fn main() -> spacy::Result<()> {
+//! let mut nlp = blank("en")?;
+//! nlp.add_pipe("sentencizer", AddPipeOptions::default())?;
+//!
+//! let mut doc = nlp.call("Apple builds software. Rust runs safely.")?;
+//! assert_eq!(doc.sents()?.len(), 2);
+//!
+//! if let Some(mut tok) = doc.token_mut(0) {
+//!     tok.set_pos(Pos::Propn);
+//! }
+//! let mut matcher = Matcher::new(Arc::clone(nlp.vocab()));
+//! matcher.add("ORG", vec![vec![TokenPattern::new().with_orth("Apple")]])?;
+//! let hits = matcher.call(&doc)?;
+//! assert_eq!(hits.len(), 1);
+//!
+//! let mut bin = DocBin::new();
+//! bin.add(&doc)?;
+//! let bytes = bin.to_bytes()?;
+//! let restored = DocBin::from_bytes(&bytes)?.get_docs(Arc::clone(nlp.vocab()))?;
+//! assert_eq!(restored[0].text(), doc.text());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! ## Loading a Local Model Directory
+//!
+//! ```rust,no_run
+//! use spacy::load;
+//!
+//! # fn main() -> spacy::Result<()> {
+//! let nlp = load("/path/to/en_core_web_sm")?;
+//! let doc = nlp.call("Apple is looking at buying U.K. startup for $1 billion.")?;
+//! assert!(!doc.is_empty());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module & Re-export Navigation
+//!
+//! Frequently used entry points ([`blank`], [`load`], [`Language`], [`Doc`],
+//! [`Token`], [`Span`], [`Vocab`], [`Tokenizer`], [`Matcher`], [`PhraseMatcher`],
+//! [`DependencyMatcher`], [`init_nlp`], [`train`], [`pretrain()`],
+//! [`evaluate_language`], [`Scorer`], [`Example`], [`Optimizer`], [`render_doc`])
+//! are re-exported directly at the crate root. Full subsystem modules are exposed
+//! under the following namespaces:
+//!
+//! | Module | Crate / Responsibility |
+//! | --- | --- |
+//! | [`config`], [`error`], [`hash`], [`map`], [`registry`], [`serde`] | `spacy-resf-infra`: [`SpacyError`]/[`Result`], MurmurHash, `PreshMap`, [`RegistryHub`], [`Config`], bounded JSON/MessagePack/YAML/zlib codecs |
+//! | [`tensor`] | `spacy-resf-tensor`: dense/ragged/padded arrays, [`Ops`], [`CpuOps`], [`prefer_gpu`]/[`require_gpu`]/[`require_cpu`], `msgpack_numpy` and `.npy` I/O |
+//! | [`alignments`] | `spacy-resf-alignments`: bidirectional token alignment (`get_alignments`, `get_alignments_strict`, [`Alignment`]) |
+//! | [`attrs`], [`lex_attrs`], [`lexeme`], [`lookups`], [`morphology`], [`parts_of_speech`], [`strings`], [`structs`], [`symbols`], [`tokens`], [`typedefs`], [`vectors`], [`vocab`] | `spacy-resf-core`: [`Vocab`], [`StringStore`], [`Vectors`], [`Doc`], [`Token`], [`Span`], [`SpanGroup`], [`Retokenizer`], [`Underscore`], [`DocBin`] |
+//! | [`defaults`], [`language`], [`pipe_analysis`], [`tokenizer`] | `spacy-resf-language`: [`Language`], [`Tokenizer`], [`DocTokenizer`], [`Pipe`], [`FactoryRegistry`], parallel streaming |
+//! | [`kb`], [`lang`], [`matcher`], [`pipeline`] | `spacy-resf-rules` + `spacy-resf-ml`: matchers, [`InMemoryLookupKB`], rule components (`Sentencizer`, `EntityRuler`, `AttributeRuler`, `SpanRuler`, `Lemmatizer`), and neural components (`Tok2Vec`, `Tagger`, `Morphologizer`, `Senter`, `TextCategorizer`, `SpanCategorizer`, `EditTreeLemmatizer`, `DependencyParser`, `EntityRecognizer`, `EntityLinker`) |
+//! | [`thinc`], [`ml`], [`parser_internals`], [`util`] | `spacy-resf-ml`: Thinc-compatible [`Model`]/[`LayerOp`], architectures, transition systems (`ArcEager`, `BiluoPushDown`), [`load`], [`set_pipeline_ops`] |
+//! | [`training`], [`scorer`] | `spacy-resf-training`: [`Corpus`], [`Example`], [`Scorer`], [`Optimizer`], [`Schedule`], [`init_nlp`], [`train`], [`pretrain()`], [`evaluate_language`] |
+//! | [`displacy`] | `spacy-resf-displacy`: XSS-safe SVG/HTML renderers (`dep`, `ent`, `span`) and bounded loopback preview server |
+//!
+//! # Migration Notes from Python spaCy
+//!
+//! Core domain names (`Language`, `Vocab`, `StringStore`, `Lexeme`, `Doc`,
+//! `Token`, `Span`, `DocBin`, `Matcher`, `Example`, `Scorer`) and `_`-suffixed
+//! string getters (`orth()` -> `u64` / `orth_()` -> string, `pos()` / `pos_()`)
+//! mirror Python spaCy `v3.8.x` with five structural adaptations for Rust:
+//!
+//! - **Typed errors:** Python exceptions become [`Result<T>`] (`Result<T, SpacyError>`)
+//!   carrying upstream error codes (such as `E018`, `E050`, `E949`) where defined.
+//! - **Ownership and views:** [`Doc`] owns its token buffer and `Arc<Vocab>`;
+//!   [`Token`] and [`Span`] are lightweight borrowed views, and mutations use
+//!   `&mut Doc` or [`Doc::token_mut`].
+//! - **No global registries:** Custom factories, registries, and dispatch hooks
+//!   are passed explicitly through option structs ([`BlankOptions`],
+//!   [`FromConfigOptions`], [`LoadOptions`], [`InitNlpOptions`], [`TrainOptions`])
+//!   so multiple pipelines execute concurrently without lock contention.
+//! - **Explicit pipeline invocation:** Call [`Language::call`] in place of
+//!   `nlp("text")`, and [`Language::pipe_with_options`] with [`PipeOptions`] for
+//!   multi-threaded streaming (`n_process > 1` runs OS threads inside one process).
+//! - **No runtime pickle or dynamic Python code:** Arbitrary Python modules
+//!   (`--code`), `pickle` blobs, and `spacy project` workflows are rejected
+//!   explicitly rather than emulated unsafely.
 
 #![deny(unsafe_code)]
 
@@ -32,13 +153,19 @@
 // DD:DQ-359 — Declare workspace metadata, include whitelists, and workspace lints with broken_intra_doc_links denied across publishable crates.
 // DD:DQ-360 — Configure portable-only [package.metadata.docs.rs] features across feature-bearing publishable crates.
 // DD:DQ-361 — Gate pkg-docs-1 on Windows/wasm32 cross-target checks, portable docs.rs builds, 8 optional features, and 6-stage CI.
+// DD:DQ-363 — Standardize English crate-root and endpoint Rustdoc contracts across all 17 publishable crates without internal markers.
+// DD:DQ-364 — Enforce missing_docs = "deny" at workspace lint root across all 17 publishable crates.
+// DD:DQ-365 — Provide offline runnable Doc-tests across all 17 publishable crates and portable docs.rs doc-test gates.
+// DD:DQ-366 — Unify root and 16 subcrate README.md files with verification matrix and Cargo.toml readme/include links.
+// DD:DQ-367 — Ship Keep a Changelog 1.1.0 CHANGELOG.md and three offline examples included in root package manifest.
+// DD:DQ-368 — Enforce 6-part pre-release public documentation audit and full quality gate suite.
 // DD:F-2 — Keep public exports free of external crate types and unstable features.
 pub mod alignments {
-    //! Pure safe Rust bidirectional token alignment surface re-exported from `spacy_alignments` (`DQ-235`, `DQ-238`).
+    //! Pure safe Rust bidirectional token alignment surface re-exported from `spacy_alignments`.
     pub use spacy_alignments::*;
 }
 pub mod displacy {
-    //! Pure safe Rust displaCy visualization surface re-exported from `spacy_displacy` (`DQ-227`).
+    //! Pure safe Rust displaCy visualization surface re-exported from `spacy_displacy`.
     pub use spacy_displacy::*;
 }
 pub use spacy_core::{

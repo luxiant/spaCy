@@ -1,4 +1,4 @@
-//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Tagger`] (`DQ-192`).
+//! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Tagger`].
 
 use std::collections::BTreeMap;
 

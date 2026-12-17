@@ -1,5 +1,5 @@
 //! Owned `Send + Sync` dynamic oracle ([`ArcEagerGoldState`]) and [`TransitionOracle`]
-//! implementation for [`ArcEager`] (`DQ-195`).
+//! implementation for [`ArcEager`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +15,7 @@ use crate::traits::TransitionOracle;
 
 // DD:DQ-195 — Implement ArcEager dynamic oracle with projectivize_parse("||"), missing head/label zero-cost masking, and exact upstream SHIFT/REDUCE/LEFT/RIGHT/BREAK costs.
 
-/// Fully owned, `Send + Sync` compiled gold dependency state for one document (`DQ-195`).
+/// Fully owned, `Send + Sync` compiled gold dependency state for one document.
 ///
 /// Stores aligned projectivized heads (`None` = missing/unknown), interned dependency labels
 /// (`0` = missing), aligned sentence-start flags (`None` = unknown), and precomputed gold
@@ -33,7 +33,7 @@ pub struct ArcEagerGoldState {
 }
 
 impl ArcEagerGoldState {
-    /// Compile an [`ArcEagerGoldState`] from an [`Example`] using `moves.strings()` (`DQ-195`).
+    /// Compile an [`ArcEagerGoldState`] from an [`Example`] using `moves.strings()`.
     pub fn from_example(moves: &ArcEager, example: &Example) -> Result<Self> {
         let (heads, raw_labels) = example.get_aligned_parse(true)?;
         let n = heads.len();
@@ -129,7 +129,7 @@ pub fn arc_eager_has_gold(example: &Example) -> bool {
 }
 
 /// Collect `ArcEager` action frequency table from `examples` applying `min_action_freq` and
-/// `learn_tokens`, matching upstream `ArcEager.get_actions` (`DQ-195`, `DQ-196`).
+/// `learn_tokens`, matching upstream `ArcEager.get_actions`.
 pub fn arc_eager_get_actions(
     examples: &[Example],
     min_freq: usize,
@@ -427,7 +427,7 @@ impl ArcEagerStepView {
     }
 }
 
-/// Fill `is_valid` and `costs` for all transitions of `moves` in one pass (`O(n_moves)`) (`DQ-195`).
+/// Fill `is_valid` and `costs` for all transitions of `moves` in one pass (`O(n_moves)`).
 pub fn set_arc_eager_costs(
     moves: &ArcEager,
     state: &StateClass,

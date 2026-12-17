@@ -1,5 +1,5 @@
 //! Generic transition-based parser core ([`TransitionParserCore<T>`]) shared by
-//! [`crate::pipeline::DependencyParser`] and [`crate::pipeline::EntityRecognizer`] (`DQ-150`).
+//! [`crate::pipeline::DependencyParser`] and [`crate::pipeline::EntityRecognizer`].
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -28,7 +28,7 @@ use crate::thinc::model::Model;
 
 // DD:DQ-150 — Provide generic TransitionParserCore<T: TransitionSystem> with lock-free &self inference, &mut self mutation, and 4-entry (cfg/vocab/model/moves) exclude serialization.
 
-/// Configuration options for constructing a [`TransitionParserCore<T>`] (`DQ-150`).
+/// Configuration options for constructing a [`TransitionParserCore<T>`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransitionParserOptions {
     /// Maximum segment length for oracle cutting during training (default `100`).
@@ -62,7 +62,7 @@ impl Default for TransitionParserOptions {
 }
 
 /// Generic composition base shared by [`crate::pipeline::DependencyParser`] (`ArcEager`)
-/// and [`crate::pipeline::EntityRecognizer`] (`BiluoPushDown`) (`DQ-150`).
+/// and [`crate::pipeline::EntityRecognizer`] (`BiluoPushDown`).
 #[derive(Debug, Clone)]
 pub struct TransitionParserCore<T: TransitionSystem> {
     core: TrainablePipeCore,
@@ -122,14 +122,14 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         self.core.set_ops(ops);
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose TransitionParserCore::core/core_mut and validate_ready_for_inference for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
@@ -301,7 +301,7 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         self.core.initialize_model(seed)
     }
 
-    /// Validate that the component has registered moves, initialized weights, and matching `nO` (`DQ-190`).
+    /// Validate that the component has registered moves, initialized weights, and matching `nO`.
     pub fn validate_ready_for_inference(&self) -> Result<usize> {
         let n_moves = self.moves.n_moves();
         if n_moves == 0 {
@@ -437,7 +437,7 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
     }
 
     /// Serialize `"cfg"`, `"vocab"`, `"model"`, and `"moves"` (excluding `"strings"` inside `moves`)
-    /// into deterministic MessagePack bytes (`DQ-150`).
+    /// into deterministic MessagePack bytes.
     pub fn to_bytes(&self, exclude: &[&str]) -> Result<Vec<u8>> {
         let mut getters: BTreeMap<&str, BytesGetter<'_>> = BTreeMap::new();
         getters.insert(
@@ -450,7 +450,7 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         to_bytes_map(&getters, exclude)
     }
 
-    /// Restore `"vocab"`, `"moves"`, `"cfg"`, and `"model"` from MessagePack bytes (`DQ-150`).
+    /// Restore `"vocab"`, `"moves"`, `"cfg"`, and `"model"` from MessagePack bytes.
     ///
     /// Restores `vocab`, `moves`, and `cfg` before resizing and loading `model` so fresh
     /// components constructed from `config.cfg` match the saved output dimension (`nO`).
@@ -508,7 +508,7 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         Ok(())
     }
 
-    /// Persist `"cfg"`, `"vocab"`, `"model"`, and `"moves"` to directory `path` (`DQ-150`).
+    /// Persist `"cfg"`, `"vocab"`, `"model"`, and `"moves"` to directory `path`.
     pub fn to_disk(&self, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {
         let dir = ensure_path(path);
         let mut writers: BTreeMap<&str, DiskWriter<'_>> = BTreeMap::new();
@@ -536,7 +536,7 @@ impl<T: TransitionSystem> TransitionParserCore<T> {
         to_disk_dir(&dir, &writers, exclude)
     }
 
-    /// Restore `"vocab"`, `"moves"`, `"cfg"`, and `"model"` from directory `path` (`DQ-150`).
+    /// Restore `"vocab"`, `"moves"`, `"cfg"`, and `"model"` from directory `path`.
     // Preserves spaCy's in-place deserialization convention (`F-1`, `DQ-150`).
     #[allow(clippy::wrong_self_convention)]
     pub fn from_disk(&mut self, path: impl AsRef<Path>, exclude: &[&str]) -> Result<()> {

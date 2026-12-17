@@ -1,4 +1,4 @@
-//! Comprehensive 3-tier verification suite for `spacy-ml` (`DQ-128`, `DQ-129`~`DQ-139`):
+//! Three-tier verification suite for `spacy-ml`:
 //! - Tier 1: Multi-case kernel/layer forward & backward golden parity.
 //! - Tier 2: Central finite-difference `gradcheck` across all layers, combinators, and architectures.
 //! - Tier 3: Upstream Thinc wire `Model::from_bytes`, `load_from_disk`, all 6 neural pipes +
@@ -1188,7 +1188,7 @@ fn tier3_all_six_neural_pipes_and_multithreaded_arc_language_determinism() {
 /// `entity_linker`, then verifies `load` / `load_with_options`, `blank:<lang>`, nested
 /// `<pkg>-<ver>` and `search_paths` resolution, `ops` injection, `call`/`pipe`,
 /// multithreaded `Arc<Language>` determinism, `to_disk`/`from_disk`/`to_bytes`/`from_bytes`
-/// roundtrips, and `E050`/`E053` errors (`DQ-156`, `DQ-157`, `DQ-158`).
+/// roundtrips, and `E050`/`E053` errors.
 #[test]
 fn tier1_en_core_web_sm_six_stage_plus_entity_linker_spacy_load_e2e() {
     use std::collections::BTreeMap;
@@ -1554,7 +1554,7 @@ upstream = "tok2vec"
 /// Tier-2 real-model CPU E2E oracle parity test loading an external spaCy model directory
 /// (`en_core_web_sm`/`md`/`lg`) supplied via `SPACY_MODEL_DIR`.
 ///
-/// Ignored in offline CI; compiled and type-checked on every run (`DQ-158`).
+/// Ignored in offline CI; compiled and type-checked on every run.
 /// Optionally compares against a JSON oracle file (`SPACY_ORACLE_JSON`) and prints per-attribute
 /// match rates (`TOK`, `POS`, `TAG`, `MORPH`, `LEMMA`, `DEP`, `HEAD`, `SENTS`, `ENT`) plus
 /// top-2 action score margins for any mismatched transition step.

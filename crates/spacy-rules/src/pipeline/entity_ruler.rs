@@ -1,4 +1,4 @@
-//! Rule-based named entity recognizer (`EntityRuler`) matching `spacy/pipeline/entityruler.py` (`DQ-101`, `DQ-102`).
+//! Rule-based named entity recognizer (`EntityRuler`) matching `spacy/pipeline/entityruler.py`.
 
 use std::any::Any;
 use std::cmp::Reverse;

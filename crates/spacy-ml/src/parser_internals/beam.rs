@@ -1,5 +1,5 @@
 //! In-place greedy decoding ([`greedy_decode_batch`]) and deterministic beam search
-//! ([`beam_decode_batch`]) with `min_density` softmax pruning and deadlock escape (`DQ-144`).
+//! ([`beam_decode_batch`]) with `min_density` softmax pruning and deadlock escape.
 
 use std::cmp::Ordering;
 
@@ -11,7 +11,7 @@ use crate::parser_internals::transition_system::TransitionSystem;
 
 // DD:DQ-144 — Separate in-place greedy decoding from deterministic BeamSearch with density pruning and deadlock escape.
 
-/// Configuration controlling beam-search transition decoding (`DQ-144`).
+/// Configuration controlling beam-search transition decoding.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BeamConfig {
     /// Maximum number of candidate states retained per document (`>= 1`).
@@ -130,7 +130,7 @@ impl BeamState {
     }
 }
 
-/// Run in-place greedy decoding (`beam_width == 1`) over `states` without cloning states (`DQ-144`).
+/// Run in-place greedy decoding (`beam_width == 1`) over `states` without cloning states.
 ///
 /// `score_fn` receives references to the currently active (non-final) states and returns a
 /// `(active.len(), moves.n_moves())` score matrix. If a state has zero valid actions, it is
@@ -215,7 +215,7 @@ struct ExpansionEntry {
     action_idx: Option<usize>,
 }
 
-/// Run deterministic beam-search decoding (`beam_width >= 1`) over `init_states` (`DQ-144`).
+/// Run deterministic beam-search decoding (`beam_width >= 1`) over `init_states`.
 ///
 /// Implements upstream `thinc.extra.search.Beam` path-average completion score adjustment,
 /// `min_density` softmax pruning, deterministic `(score desc, parent_idx asc, action_idx asc)`

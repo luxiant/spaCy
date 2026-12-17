@@ -1,6 +1,6 @@
 //! End-to-end supervised training loop (`train`, `train_with_options`, `train_from_config`),
 //! [`TrainOptions`], [`TrainSummary`], and error-safe multi-component EMA scope
-//! [`with_pipeline_averages`] (`DQ-205`, `DQ-206`, `DQ-207`).
+//! [`with_pipeline_averages`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -50,7 +50,7 @@ pub const DIR_MODEL_BEST: &str = "model-best";
 /// Output subdirectory name for the most recent checkpoint (`spacy/training/loop.py`).
 pub const DIR_MODEL_LAST: &str = "model-last";
 
-/// Explicit dependency injection options for [`train_with_options`] (`DQ-205`).
+/// Explicit dependency injection options for [`train_with_options`].
 #[derive(Default)]
 pub struct TrainOptions<'a> {
     /// Optional [`Ops`] backend injected into every built-in neural component before training.
@@ -88,7 +88,7 @@ impl<'a> TrainOptions<'a> {
     }
 }
 
-/// Structured summary returned by [`train`], [`train_with_options`], and [`train_from_config`] (`DQ-205`).
+/// Structured summary returned by [`train`], [`train_with_options`], and [`train_from_config`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrainSummary {
     /// Number of full or partial epochs iterated before termination.
@@ -113,7 +113,7 @@ pub struct TrainSummary {
 
 /// Temporarily swap recorded EMA averages from `optimizer` into all built-in neural components
 /// listed in `component_names`, execute `f(nlp)`, and unconditionally restore every original
-/// training weight even if `f` or an intermediate conversion returns `Err` (`DQ-207`, `DQ-162`).
+/// training weight even if `f` or an intermediate conversion returns `Err`.
 pub fn with_pipeline_averages<R>(
     nlp: &mut Language,
     optimizer: &Optimizer,
@@ -125,7 +125,7 @@ pub fn with_pipeline_averages<R>(
 
 /// Temporarily swap recorded EMA averages from `optimizer` into all built-in and
 /// `dispatch`-registered neural components listed in `component_names`, execute `f(nlp)`, and
-/// unconditionally restore every original training weight (`DQ-207`, `DQ-263`).
+/// unconditionally restore every original training weight.
 pub fn with_pipeline_averages_with_dispatch<R>(
     nlp: &mut Language,
     optimizer: &Optimizer,
@@ -230,7 +230,7 @@ fn host_vec_to_ndarray(
 }
 
 /// Sort `batch` by ascending predicted doc length and partition into `accumulate_gradient`
-/// subbatches (plus any remainder chunk) matching `spacy/training/loop.py::subdivide_batch` (`DQ-206`).
+/// subbatches (plus any remainder chunk) matching `spacy/training/loop.py::subdivide_batch`.
 pub(crate) fn subdivide_batch(
     mut batch: Vec<Example>,
     accumulate_gradient: usize,
@@ -730,12 +730,44 @@ fn derive_train_step_seed(base_seed: u64, epoch: usize, step: usize, sub_idx: us
     hash64(&buf, 0x9e37_79b9_7f4a_7c15)
 }
 
-/// Run the end-to-end supervised training loop over an initialized [`Language`] pipeline (`DQ-205`).
+/// Runs the end-to-end supervised training loop over an initialized [`Language`] pipeline.
+///
+/// Corresponds to Python `spacy.training.loop.train(nlp, output_path=...)`.
+///
+/// # Arguments
+///
+/// - `nlp`: Mutable initialized [`Language`] pipeline carrying a `[training]` config.
+/// - `output_path`: Optional directory where `model-best` and `model-last` are saved.
+///
+/// # Errors
+///
+/// Returns configuration, corpus, optimizer, component update, or I/O errors.
+///
+/// # Determinism
+///
+/// Seeds shuffling and dropout from `[system] seed` so repeated runs produce
+/// identical checkpoints and score histories on CPU.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use std::path::Path;
+/// use spacy_infra::config::Config;
+/// use spacy_training::{init_nlp, train};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let cfg = Config::from_file("config.cfg")?;
+/// let mut nlp = init_nlp(&cfg)?;
+/// let summary = train(&mut nlp, Some(Path::new("output")))?;
+/// assert!(summary.steps_completed > 0);
+/// # Ok(())
+/// # }
+/// ```
 pub fn train(nlp: &mut Language, output_path: Option<&Path>) -> Result<TrainSummary> {
     train_with_options(nlp, output_path, TrainOptions::default())
 }
 
-/// Run the end-to-end supervised training loop with explicit [`TrainOptions`] (`DQ-205`~`DQ-207`).
+/// Run the end-to-end supervised training loop with explicit [`TrainOptions`].
 pub fn train_with_options(
     nlp: &mut Language,
     output_path: Option<&Path>,
@@ -1063,7 +1095,7 @@ fn train_inner(
 }
 
 /// Convenience entry point combining [`init_nlp_with_options`] and [`train_with_options`] from a
-/// single [`Config`] (`DQ-205`).
+/// single [`Config`].
 pub fn train_from_config(
     config: &Config,
     output_path: Option<&Path>,

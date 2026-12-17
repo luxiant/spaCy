@@ -1,4 +1,4 @@
-//! Non-monotonic Arc-Eager transition system for dependency parsing (`DQ-143`, `DQ-151`).
+//! Non-monotonic Arc-Eager transition system for dependency parsing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -38,7 +38,7 @@ pub const ARC_EAGER_ACTION_TYPES: &[u8] = &[SHIFT, REDUCE, LEFT, RIGHT, BREAK];
 /// Default number of context feature tokens for `ArcEager` (`extra_state_tokens = false`).
 pub const ARC_EAGER_DEFAULT_FEATURES: usize = 8;
 
-/// Non-monotonic Arc-Eager dependency transition system (`DQ-143`).
+/// Non-monotonic Arc-Eager dependency transition system.
 #[derive(Debug, Clone)]
 pub struct ArcEager {
     strings: Arc<StringStore>,
@@ -94,20 +94,20 @@ impl ArcEager {
         &self.labels_by_action
     }
 
-    /// Return the interned `"ROOT"` label hash ID (`DQ-190`).
+    /// Return the interned `"ROOT"` label hash ID.
     #[must_use]
     pub const fn root_label(&self) -> HashId {
         // DD:DQ-190 — Expose ArcEager root_label, subtok_label, and strings for Layer 7 dynamic oracle.
         self.root_label
     }
 
-    /// Return the interned `"subtok"` label hash ID (`DQ-190`).
+    /// Return the interned `"subtok"` label hash ID.
     #[must_use]
     pub const fn subtok_label(&self) -> HashId {
         self.subtok_label
     }
 
-    /// Borrow the backing [`StringStore`] (`DQ-190`).
+    /// Borrow the backing [`StringStore`].
     #[must_use]
     pub fn strings(&self) -> &Arc<StringStore> {
         &self.strings

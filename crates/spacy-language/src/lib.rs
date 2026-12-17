@@ -1,8 +1,40 @@
-//! Layer 4 language defaults, registry, non-destructive tokenizer, pipeline analysis,
-//! `Pipe` trait, `Language` orchestrator, and `blank` loaders for the Rust port of spaCy.
+//! Language orchestrator, rule-based [`Tokenizer`], polymorphic [`DocTokenizer`]
+//! boundary, [`Pipe`] trait, [`FactoryRegistry`], pipeline analysis, and
+//! parallel streaming execution for `spacy-resf`.
 //!
-//! Enforces unidirectional dependency boundaries (`spacy-language -> spacy-core -> spacy-infra`)
-//! and isolates external dependencies (`tracing`, `fancy-regex`) behind opaque wrappers.
+//! Enforces a unidirectional dependency boundary (`spacy-language -> spacy-core -> spacy-infra`)
+//! and isolates `tracing` and `fancy-regex` behind opaque wrappers.
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_language::{PipeOptions, blank};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let nlp = blank("xx")?;
+//! let doc = nlp.call("Hello, Rust!")?;
+//! assert_eq!(doc.text(), "Hello, Rust!");
+//! assert_eq!(doc.len(), 4);
+//!
+//! let docs = nlp
+//!     .pipe_with_options(["First text.", "Second text."], PipeOptions::new().with_n_process(2))
+//!     .collect::<spacy_infra::error::Result<Vec<_>>>()?;
+//! assert_eq!(docs.len(), 2);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`defaults`] | Language-neutral defaults, regex builders, and base normalization tables |
+//! | [`lang`] | [`LanguageRegistry`] and built-in multilingual [`XxLanguage`] |
+//! | [`tokenizer`] | Non-destructive [`Tokenizer`], [`DocTokenizer`] trait, and opaque regex matchers |
+//! | [`pipeline`] | [`Pipe`] trait, [`FactoryMeta`], [`FactoryRegistry`], and [`FunctionPipe`] |
+//! | [`language`] | [`Language`] orchestrator, scoped pipe selection, streaming, and disk serialization |
+//! | [`pipe_analysis`] | Static attribute requirement/assignment validation ([`analyze_pipes`]) |
+//! | [`util`] | Config/path helpers and model assembly utilities |
 
 #![deny(unsafe_code)]
 

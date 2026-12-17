@@ -1,6 +1,5 @@
 //! Lightweight pure safe Rust `thinc` core: deterministic PRNG, `Model`/`LayerOp`/`Backprop`,
-//! wire-compatible MessagePack serialization, `gradcheck`, core neural layers, and combinators
-//! (`DQ-125`, `DQ-127`~`DQ-130`).
+//! wire-compatible MessagePack serialization, `gradcheck`, core neural layers, and combinators.
 
 pub mod combinators;
 pub mod gradcheck;

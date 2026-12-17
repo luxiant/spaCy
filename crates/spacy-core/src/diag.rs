@@ -1,6 +1,6 @@
 //! Internal structured diagnostic helpers wrapping the `tracing` facade for `spacy-core`.
 //!
-//! No `tracing` types or traits are exposed in the public API surface (`DQ-3`, `DQ-59`, `DQ-120`).
+//! No `tracing` types or traits are exposed in the public API surface.
 
 // DD:DQ-59 — Reuse approved tracing facade without introducing a subscriber crate.
 // DD:DQ-120 — Emit spaCy [W007], [W008], and [W115] warnings behind internal spacy_core::diag.

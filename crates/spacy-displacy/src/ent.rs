@@ -1,4 +1,4 @@
-//! Named entity HTML renderer (`EntRenderer`, `parse_ents`) (`DQ-217`).
+//! Named entity HTML renderer (`EntRenderer`, `parse_ents`).
 
 use std::collections::BTreeMap;
 

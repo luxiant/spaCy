@@ -1,5 +1,5 @@
 //! Built-in language registry integration, static ISO language alias mapping (`LANG_ALIASES`),
-//! and English language rules (`EnLanguage`) without global mutable singletons (`DQ-107`, `DQ-108`, `DQ-109`).
+//! and English language rules (`EnLanguage`) without global mutable singletons.
 
 pub mod en;
 

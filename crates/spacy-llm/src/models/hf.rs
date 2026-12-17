@@ -1,6 +1,5 @@
 //! Local Hugging Face LLM abstraction, 6 upstream causal LM family specifications, and
-//! optional `#[cfg(feature = "hf")]` `tokenizers`/`safetensors` directory validation
-//! (`DQ-325`, `rej:pickle-serialization`).
+//! optional `#[cfg(feature = "hf")]` `tokenizers`/`safetensors` directory validation.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -23,7 +22,7 @@ use crate::ty::{LlmBackend, PromptInput};
 // DD:DQ-3 — Hide tokenizers and safetensors types completely behind crate-owned structs.
 
 /// Maximum `safetensors` JSON metadata header size accepted during local HF bundle validation
-/// (100 MiB, `DQ-350`).
+/// (100 MiB).
 pub const MAX_SAFETENSORS_HEADER_BYTES: usize = 100 * 1024 * 1024;
 
 const PICKLE_EXTENSIONS: &[&str] = &["bin", "pt", "pth", "pkl", "pickle"];
@@ -366,8 +365,17 @@ impl HfTokenizerAdapter {
     }
 }
 
-/// Loaded local Hugging Face directory bundle pairing validated metadata and opaque tokenizer
-/// (`#[cfg(feature = "hf")]`).
+/// Validated local Hugging Face model directory bundle pairing metadata and opaque tokenizer
+/// (`config.json`, `tokenizer.json`, and `*.safetensors`; rejects pickle `.bin`/`.pt`/`.pth`).
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_llm::HfLocalModelBundle;
+///
+/// let err = HfLocalModelBundle::load_from_dir("/nonexistent/spacy_llm_hf_dir");
+/// assert!(err.is_err());
+/// ```
 #[cfg(feature = "hf")]
 #[derive(Debug)]
 pub struct HfLocalModelBundle {

@@ -1,7 +1,7 @@
 //! Language-neutral Unicode character classes and symbol lists matching `spacy/lang/char_classes.py`.
 //!
 //! Regex escape sequences (`\uXXXX`, `\UXXXXXXXX`) and upstream token strings (including `_units`)
-//! are preserved verbatim so compiled patterns match Python spaCy identically (`DQ-61`, `DQ-63`).
+//! are preserved verbatim so compiled patterns match Python spaCy identically.
 
 // DD:DQ-61 — Port language-neutral character classes verbatim from spaCy's char_classes.py.
 

@@ -1,5 +1,5 @@
 //! `spacy download` subcommand with `compatibility.json` lookup, `--direct` modes, Zip Slip
-//! protection, staged atomic installation, and `default_models_dir()` integration (`DQ-224`, `DQ-226`).
+//! protection, staged atomic installation, and `default_models_dir()` integration.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -89,7 +89,7 @@ struct CompatibilityTable {
     spacy: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
-/// Resolve the installation root directory according to `DQ-226`:
+/// Resolve the model installation root directory in priority order:
 /// `--install-dir` -> `SPACY_MODEL_DIR` -> `spacy::util::default_models_dir()`.
 pub fn resolve_install_root(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = explicit {

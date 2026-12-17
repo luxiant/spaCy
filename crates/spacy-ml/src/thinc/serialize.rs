@@ -1,5 +1,5 @@
 //! Wire-compatible Thinc `Model` MessagePack serialization (`to_bytes`, `from_bytes`,
-//! `to_disk`, `from_disk`) built over `spacy_tensor::msgpack_numpy` (`DQ-128`, `F-1`).
+//! `to_disk`, `from_disk`) built over `spacy_tensor::msgpack_numpy`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -86,7 +86,7 @@ struct ModelWire {
 }
 
 impl Model {
-    /// Serialize this model tree into Python Thinc-compatible MessagePack bytes (`DQ-128`).
+    /// Serialize this model tree into Python Thinc-compatible MessagePack bytes.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let bfs = self.walk_bfs_paths();
         let path_to_index: BTreeMap<Vec<usize>, usize> = bfs
@@ -153,7 +153,7 @@ impl Model {
         msgpack_dumps(&wire)
     }
 
-    /// Deserialize Python Thinc-compatible MessagePack bytes into this model tree in place (`DQ-128`).
+    /// Deserialize Python Thinc-compatible MessagePack bytes into this model tree in place.
     ///
     /// Strictly validates node count, registered dimensions, reference indices, parameter names,
     /// and existing parameter shapes, returning `E149` or [`SpacyError::Tensor`] on any mismatch.

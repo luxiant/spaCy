@@ -1,4 +1,4 @@
-//! Deterministic hash-sequence trie phrase matcher (`PhraseMatcher`) (`DQ-88`, `DQ-90`).
+//! Deterministic hash-sequence trie phrase matcher (`PhraseMatcher`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -80,7 +80,27 @@ impl fmt::Debug for PhraseRuleEntry {
     }
 }
 
-/// High-speed terminology matcher backed by a deterministic `BTreeMap` hash-sequence trie (`DQ-90`).
+/// Terminology matcher backed by a deterministic `BTreeMap` hash-sequence trie.
+///
+/// Corresponds to Python `spacy.matcher.PhraseMatcher`.
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_rules::{PhraseMatcher, blank};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let nlp = blank("en")?;
+/// let pattern = nlp.make_doc("New York")?;
+/// let mut matcher = PhraseMatcher::new(Arc::clone(nlp.vocab()));
+/// matcher.add("CITY", &[&pattern])?;
+/// let doc = nlp.call("Flights to New York depart daily.")?;
+/// let hits = matcher.call(&doc)?;
+/// assert_eq!(hits.len(), 1);
+/// # Ok(())
+/// # }
+/// ```
 pub struct PhraseMatcher {
     vocab: Arc<Vocab>,
     attr: AttrId,
@@ -428,7 +448,7 @@ impl PhraseMatcher {
 
     /// Deterministically serialize this phrase matcher to MessagePack bytes.
     ///
-    /// Returns [`SpacyError::Serialization`] if any rule has an `on_match` callback (`DQ-90`).
+    /// Returns [`SpacyError::Serialization`] if any rule has an `on_match` callback.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         if self.rules.values().any(|r| r.on_match.is_some()) {
             return Err(SpacyError::Serialization {

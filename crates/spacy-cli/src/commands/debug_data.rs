@@ -1,4 +1,4 @@
-//! `spacy debug data` subcommand (`DQ-221`).
+//! `spacy debug data` subcommand.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

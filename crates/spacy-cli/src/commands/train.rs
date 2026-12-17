@@ -1,5 +1,4 @@
-//! `spacy train` subcommand delegating 1:1 to `init_nlp_with_options` and `train_with_options`
-//! (`DQ-222`, `DQ-223`).
+//! `spacy train` subcommand delegating 1:1 to `init_nlp_with_options` and `train_with_options`.
 
 use std::collections::BTreeMap;
 use std::fs;

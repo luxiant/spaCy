@@ -1,5 +1,5 @@
 //! `EntityRecognizer` neural named-entity recognition pipeline component (`"ner"`, `"beam_ner"`)
-//! built by composing [`TransitionParserCore<BiluoPushDown>`] (`DQ-152`).
+//! built by composing [`TransitionParserCore<BiluoPushDown>`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,7 +22,7 @@ use crate::thinc::model::Model;
 
 // DD:DQ-152 — Implement EntityRecognizer ("ner", "beam_ner") composing TransitionParserCore<BiluoPushDown> with preset ents preservation and incorrect_spans_key blocking.
 
-/// Neural named-entity recognizer pipeline component (`"ner"` and `"beam_ner"`) (`DQ-152`).
+/// Neural named-entity recognizer pipeline component (`"ner"` and `"beam_ner"`).
 #[derive(Debug, Clone)]
 pub struct EntityRecognizer {
     inner: TransitionParserCore<BiluoPushDown>,
@@ -292,7 +292,7 @@ fn ner_score_weights() -> BTreeMap<String, Option<f64>> {
     ])
 }
 
-/// Default [`FactoryMeta`] for `"ner"` (`DQ-152`).
+/// Default [`FactoryMeta`] for `"ner"`.
 #[must_use]
 pub fn ner_factory_meta() -> FactoryMeta {
     let mut default_cfg = ConfigSection::new();
@@ -307,7 +307,7 @@ pub fn ner_factory_meta() -> FactoryMeta {
         .with_default_score_weights(ner_score_weights())
 }
 
-/// Default [`FactoryMeta`] for `"beam_ner"` (`DQ-152`).
+/// Default [`FactoryMeta`] for `"beam_ner"`.
 #[must_use]
 pub fn beam_ner_factory_meta() -> FactoryMeta {
     let mut default_cfg = ConfigSection::new();
@@ -369,7 +369,7 @@ fn build_ner_from_ctx(
     )?))
 }
 
-/// Register `"ner"` and `"beam_ner"` factories into `registry` (`DQ-152`).
+/// Register `"ner"` and `"beam_ner"` factories into `registry`.
 pub fn register_ner_factories(registry: &mut FactoryRegistry) -> Result<()> {
     if !registry.has_factory("ner") {
         registry.register_factory("ner", ner_factory_meta(), |ctx| {

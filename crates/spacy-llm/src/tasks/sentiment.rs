@@ -1,6 +1,6 @@
 //! Sentiment analysis LLM task (`spacy.Sentiment.v1`, `spacy.SentimentShardReducer.v1`)
 //! storing finite `f64` sentiment scores into `doc._.sentiment` with safe `ExtValue::Null`
-//! fallback on non-finite/unparseable responses (`DQ-338`, `DQ-340`).
+//! fallback on non-finite/unparseable responses.
 
 use std::any::Any;
 use std::path::Path;
@@ -165,7 +165,7 @@ impl ShardReducer for SentimentShardReducer {
     }
 }
 
-/// Standard document sentiment analysis LLM task (`spacy.Sentiment.v1`) (`DQ-338`).
+/// Standard document sentiment analysis LLM task (`spacy.Sentiment.v1`).
 pub struct SentimentTask {
     core: BuiltinTaskCore,
     field: String,

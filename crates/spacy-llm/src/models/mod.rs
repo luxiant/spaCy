@@ -1,4 +1,4 @@
-//! LLM backend implementations aligned with upstream `spacy_llm/models/` boundaries (`DQ-325`).
+//! LLM backend implementations aligned with upstream `spacy_llm/models/` boundaries.
 //!
 //! - [`mock`]: deterministic offline [`mock::MockBackend`] included in the default build.
 //! - [`rest`]: feature-independent HTTP transport and all 46 upstream REST `@llm_models` adapters

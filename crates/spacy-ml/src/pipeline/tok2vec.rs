@@ -1,5 +1,5 @@
 //! `Tok2Vec` neural pipeline component (`"tok2vec"`) and [`connect_tok2vec_listeners`]
-//! wiring helper (`DQ-133`, `DQ-134`).
+//! wiring helper.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use crate::thinc::model::{Backprop, Model, ModelContext, ThincValue};
 // DD:DQ-134 — Wire downstream Tok2VecListener channels to upstream Tok2Vec components via connect_tok2vec_listeners.
 // DD:DQ-171 — Provide set_pipeline_ops to replace Ops across all 10 built-in TrainablePipe components.
 
-/// Neural token-to-vector encoder component populating `doc.tensor` (`DQ-133`).
+/// Neural token-to-vector encoder component populating `doc.tensor`.
 #[derive(Debug, Clone)]
 pub struct Tok2Vec {
     core: TrainablePipeCore,
@@ -88,14 +88,14 @@ impl Tok2Vec {
         self.listeners.len()
     }
 
-    /// Borrow all connected downstream [`ListenerChannel`] handles (`DQ-190`).
+    /// Borrow all connected downstream [`ListenerChannel`] handles.
     #[must_use]
     pub fn listeners(&self) -> &[ListenerChannel] {
         // DD:DQ-190 — Expose Tok2Vec listeners and two-stage publish/collect helpers for Layer 7 training.
         &self.listeners
     }
 
-    /// Clear cached batch IDs, outputs, and gradients on every connected [`ListenerChannel`] (`DQ-190`).
+    /// Clear cached batch IDs, outputs, and gradients on every connected [`ListenerChannel`].
     pub fn clear_listener_caches(&self) -> Result<()> {
         for listener in &self.listeners {
             listener.clear()?;
@@ -104,7 +104,7 @@ impl Tok2Vec {
     }
 
     /// Stage 1 of the two-stage training protocol: run `begin_update`, publish `(batch_id, outputs)`
-    /// to every connected [`ListenerChannel`], and return `(outputs, inner_backprop)` (`DQ-190`).
+    /// to every connected [`ListenerChannel`], and return `(outputs, inner_backprop)`.
     pub fn begin_publish_batch(
         &self,
         docs: &[Doc],
@@ -126,7 +126,7 @@ impl Tok2Vec {
 
     /// Stage 2 of the two-stage training protocol: collect accumulated downstream listener
     /// gradients, compute upstream loss `sum_l sum_i (d_tokvec_{l,i}^2)`, backpropagate through
-    /// `inner_bp`, and clear all listener caches (`DQ-190`).
+    /// `inner_bp`, and clear all listener caches.
     ///
     /// Returns `Ok(None)` without mutating gradients when no listener contributed gradients.
     pub fn finish_collect_batch(
@@ -204,7 +204,7 @@ impl Tok2Vec {
         out.into_floats2d_list()
     }
 
-    /// Write predicted contextual token tensors onto each `Doc::tensor` (`DQ-133`).
+    /// Write predicted contextual token tensors onto each `Doc::tensor`.
     ///
     /// Empty documents receive a `(0, width)` tensor; row count mismatches fail with [`SpacyError::Tensor`].
     pub fn set_annotations(&self, docs: &mut [Doc], tokvecs: &[Floats2d]) -> Result<()> {
@@ -239,7 +239,7 @@ impl Tok2Vec {
     }
 
     /// Run a training forward pass (`begin_update`), broadcasting outputs to all connected
-    /// [`ListenerChannel`]s and returning a [`Backprop`] that aggregates listener gradients (`DQ-133`).
+    /// [`ListenerChannel`]s and returning a [`Backprop`] that aggregates listener gradients.
     pub fn begin_update_batch(&self, docs: &[Doc], seed: u64) -> Result<(Vec<Floats2d>, Backprop)> {
         self.core.require_initialized()?;
         let ctx = ModelContext::new(self.core.ops(), docs, true).with_seed(seed);
@@ -462,7 +462,7 @@ fn pipe_model_ref(pipe: &dyn Pipe) -> Option<&Model> {
 }
 
 /// Replace the [`Ops`] backend on every built-in [`TrainablePipe`] inside `nlp`, returning the
-/// number of updated components (`DQ-171`).
+/// number of updated components.
 ///
 /// Updates all 10 built-in neural component types (`Tok2Vec`, `Tagger`, `Morphologizer`, `Senter`,
 /// `TextCategorizer`, `SpanCategorizer`, `EditTreeLemmatizer`, `DependencyParser`,
@@ -473,8 +473,7 @@ pub fn set_pipeline_ops(nlp: &mut Language, ops: Arc<dyn Ops>) -> usize {
 }
 
 /// Replace the [`Ops`] backend on every built-in [`TrainablePipe`] inside `nlp` as well as any
-/// external component handled by `extra_set_ops`, returning the number of updated components
-/// (`DQ-171`, `DQ-263`).
+/// external component handled by `extra_set_ops`, returning the number of updated components.
 pub fn set_pipeline_ops_with<F>(
     nlp: &mut Language,
     ops: Arc<dyn Ops>,
@@ -533,7 +532,7 @@ where
 }
 
 /// Connect all downstream `Tok2VecListener` channels inside `nlp` to their matching upstream
-/// `Tok2Vec` component(s) (`DQ-134`).
+/// `Tok2Vec` component(s).
 ///
 /// - Clears stale listener registrations on every `Tok2Vec` component first.
 /// - Matches `upstream_name == "*"` to the nearest preceding `Tok2Vec` component in pipeline order.
@@ -545,7 +544,7 @@ pub fn connect_tok2vec_listeners(nlp: &mut Language) -> Result<()> {
 
 /// Connect all downstream `Tok2VecListener` channels inside `nlp` — including listeners owned by
 /// external components resolved via `extra_model_ref` — to their matching upstream `Tok2Vec`
-/// component(s) (`DQ-134`, `DQ-263`).
+/// component(s).
 pub fn connect_tok2vec_listeners_with<F>(nlp: &mut Language, mut extra_model_ref: F) -> Result<()>
 where
     F: for<'p> FnMut(&'p dyn Pipe) -> Option<&'p Model>,

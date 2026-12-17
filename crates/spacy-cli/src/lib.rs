@@ -1,7 +1,35 @@
-//! Pure safe Rust `spacy` CLI library (`DQ-219`~`DQ-226`).
+//! Command-line interface library backing the `spacy-resf` binary.
 //!
-//! Exposes a clean, testable entry point ([`run_cli_from_args`]) with injectable [`CliIo`] while
-//! keeping `clap`, `ureq`, `tar`, and `zip` completely isolated inside this crate (`DQ-3`).
+//! Exposes a testable entry point ([`run_cli_from_args`]) with injectable
+//! [`CliIo`] across 16 subcommands while isolating `clap`, `ureq`, `tar`, and
+//! `zip` internally.
+//!
+//! # Feature Flags
+//!
+//! | Feature | Default | Description |
+//! | --- | --- | --- |
+//! | `default` | Yes | Pure safe Rust CPU CLI across all 16 subcommands |
+//! | `cuda` | No | Forwards NVIDIA CUDA GPU acceleration to `spacy-resf/cuda` |
+//! | `apple-accelerate` | No | Forwards macOS Apple Accelerate acceleration to `spacy-resf/apple-accelerate` |
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_cli::{CliIo, EXIT_SUCCESS, run_cli_from_args};
+//!
+//! let (io, captured) = CliIo::captured();
+//! let code = run_cli_from_args(["spacy-resf", "info", "--silent"], &io);
+//! assert_eq!(code, EXIT_SUCCESS);
+//! assert!(captured.stderr().is_empty());
+//! ```
+//!
+//! # Module Navigation
+//!
+//! | Module | Responsibility |
+//! | --- | --- |
+//! | [`cli_io`] | Injectable stdout/stderr capture (`CliIo`, `CapturedOutput`, `SharedWriter`) |
+//! | [`common`] | Exit-code constants, config override parsing, and deterministic directory walking |
+//! | [`commands`] | Implementations of all 16 CLI subcommands, bounded archive extraction, and HTTP helpers |
 
 #![deny(unsafe_code)]
 
@@ -534,10 +562,37 @@ enum BenchmarkSubcommand {
     },
 }
 
-/// Parse arguments and execute the `spacy` CLI using the provided [`CliIo`] streams.
+/// Parses CLI arguments and executes the `spacy-resf` command-line interface
+/// using the supplied [`CliIo`] streams.
 ///
-/// Returns exit code `0` on success (including `--help`/`--version`), `1` on runtime or validation
-/// error ([`spacy::SpacyError`]), and `2` on CLI argument syntax error (`DQ-219`, `DQ-220`).
+/// Corresponds to invoking `python -m spacy <subcommand>` in Python spaCy.
+///
+/// # Arguments
+///
+/// - `args`: Argument iterator starting with the program name (`argv[0]`).
+/// - `io`: Injectable stdout/stderr handles ([`CliIo::stdio`] or [`CliIo::captured`]).
+///
+/// # Returns
+///
+/// Process exit code: `0` ([`EXIT_SUCCESS`]) on success including `--help` /
+/// `--version`, `1` ([`EXIT_ERROR`]) on runtime or validation failure, and `2`
+/// ([`EXIT_USAGE`]) on CLI syntax error.
+///
+/// # Differences from Upstream
+///
+/// - Rejects `--code` Python module imports explicitly with exit code `1`.
+/// - Exposes an in-process testable entry point without spawning subprocesses.
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_cli::{CliIo, EXIT_SUCCESS, run_cli_from_args};
+///
+/// let (io, captured) = CliIo::captured();
+/// let code = run_cli_from_args(["spacy-resf", "--version"], &io);
+/// assert_eq!(code, EXIT_SUCCESS);
+/// assert!(captured.stdout().contains("spacy-resf"));
+/// ```
 pub fn run_cli_from_args<I, T>(args: I, io: &CliIo) -> u8
 where
     I: IntoIterator<Item = T>,

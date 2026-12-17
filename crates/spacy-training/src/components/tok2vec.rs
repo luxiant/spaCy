@@ -1,5 +1,5 @@
 //! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`Tok2Vec`]
-//! using the two-stage `ListenerChannel` publish/collect protocol (`DQ-191`).
+//! using the two-stage `ListenerChannel` publish/collect protocol.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ use crate::traits::{ScorablePipe, TrainableComponent};
 // DD:DQ-191 — Implement Tok2Vec two-stage ListenerChannel publish/collect training protocol without Arc<RwLock<Model>>.
 
 /// Handle carrying the live `Tok2Vec` forward-pass backpropagation closure between Stage 1
-/// ([`begin_tok2vec_batch`]) and Stage 2 ([`finish_tok2vec_batch`]) (`DQ-191`).
+/// ([`begin_tok2vec_batch`]) and Stage 2 ([`finish_tok2vec_batch`]).
 pub struct Tok2VecBatchHandle {
     inner_bp: Backprop,
     shapes: Vec<[usize; 2]>,
@@ -40,7 +40,7 @@ impl std::fmt::Debug for Tok2VecBatchHandle {
 }
 
 /// Stage 1 of the [`Tok2Vec`] training protocol: run `begin_update`, broadcast outputs to all
-/// connected `ListenerChannel`s, and return a handle for Stage 2 gradient collection (`DQ-191`).
+/// connected `ListenerChannel`s, and return a handle for Stage 2 gradient collection.
 pub fn begin_tok2vec_batch(
     tok2vec: &mut Tok2Vec,
     examples: &[Example],
@@ -68,7 +68,7 @@ pub fn begin_tok2vec_batch(
 
 /// Stage 2 of the [`Tok2Vec`] training protocol: collect downstream listener gradients,
 /// backpropagate through the upstream `Tok2Vec` model, record `losses[name]`, optionally step
-/// `sgd`, and clear all listener caches (`DQ-191`).
+/// `sgd`, and clear all listener caches.
 pub fn finish_tok2vec_batch(
     tok2vec: &mut Tok2Vec,
     handle: Tok2VecBatchHandle,

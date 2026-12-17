@@ -1,7 +1,7 @@
 //! Explicit `Vocab`-scoped extension registration for all 6 standard `spacy-llm` `Doc`
 //! attributes (`llm_io`, `llm_reply`, `rel`, `sentiment`, `summary`, `translation`) and the
 //! strongly-typed [`LlmDocExt`] accessor reading the same single `doc.user_data` storage as
-//! dynamic `doc.ext()` (`DQ-339`).
+//! dynamic `doc.ext()`.
 
 use std::collections::BTreeMap;
 
@@ -57,7 +57,7 @@ fn default_value_for_extension(name: &str) -> ExtValue {
     }
 }
 
-/// Explicitly register a single LLM `Doc` extension attribute `name` on `vocab` (`DQ-339`).
+/// Explicitly register a single LLM `Doc` extension attribute `name` on `vocab`.
 ///
 /// Rejects empty or whitespace-only names with [`spacy_infra::error::SpacyError::InvalidInput`].
 /// When `force` is `false` and `name` is already registered on `vocab`, returns `E090`.
@@ -87,7 +87,7 @@ pub fn ensure_llm_extension(vocab: &Vocab, name: &str) -> Result<()> {
 }
 
 /// Explicitly register all 6 standard `spacy-llm` `Doc` extensions (`llm_io`, `llm_reply`, `rel`,
-/// `sentiment`, `summary`, `translation`) on `vocab` (`DQ-339`).
+/// `sentiment`, `summary`, `translation`) on `vocab`.
 ///
 /// When `force` is `false`, performs an atomic pre-check so no partial registration occurs on
 /// `E090` conflict.
@@ -197,7 +197,7 @@ fn parse_string_array(val: Option<&ExtValue>, field: &str) -> Result<Vec<String>
 }
 
 /// Strongly-typed `Doc` accessor reading `spacy-llm` extension attributes directly from the same
-/// single `doc.user_data` storage used by dynamic `doc.ext()` (`DQ-339`).
+/// single `doc.user_data` storage used by dynamic `doc.ext()`.
 pub trait LlmDocExt {
     /// Read recorded per-component prompt/response history from `doc._.llm_io`.
     fn llm_io(&self) -> Result<BTreeMap<String, LlmIoRecord>>;

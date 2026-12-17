@@ -1,5 +1,4 @@
-//! Modular Biaffine dependency parser components and Chu-Liu-Edmonds MST decoder
-//! (`DQ-269`~`DQ-271`).
+//! Modular Biaffine dependency parser components and Chu-Liu-Edmonds MST decoder.
 //!
 //! - [`mst`]: Pure safe Rust Chu-Liu-Edmonds directed maximum spanning tree decoder.
 //! - [`arc_predicter`]: [`ArcPredicter`] (`experimental_arc_predicter`) predicting token heads via

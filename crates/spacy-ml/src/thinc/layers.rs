@@ -1,4 +1,4 @@
-//! Pure safe Rust core neural network layers matching `thinc.layers` (`DQ-129`).
+//! Pure safe Rust core neural network layers matching `thinc.layers`.
 //!
 //! Covers dense/activation/normalization/window layers (`linear`, `maxout`, `mish`, `relu`,
 //! `softmax`, `softmax_v2`, `softmax_activation`, `logistic`, `sigmoid_activation`, `layernorm`,
@@ -2391,7 +2391,7 @@ impl LayerOp for PrecomputableAffineOp {
     }
 }
 
-/// Precomputable affine projection layer matching `spacy.PrecomputableAffine.v1` (`DQ-147`).
+/// Precomputable affine projection layer matching `spacy.PrecomputableAffine.v1`.
 ///
 /// Stores `W: Floats4d[nF, nO, nP, nI]`, `b: Floats2d[nO, nP]`, and `pad: Floats4d[1, nF, nO, nP]`.
 /// Forward computes `[pad; X @ W_2d^T]` of shape `(n_tokens + 1, nF * nO * nP)` for

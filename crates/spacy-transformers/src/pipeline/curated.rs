@@ -1,6 +1,6 @@
 //! Upstream `spacy-curated-transformers`-compatible pipeline component [`CuratedTransformer`]
 //! (`"curated_transformer"`) combining `StridedSpans`, `with_non_ws_tokens`, `strip_bos_eos`,
-//! `all_layer_outputs`, and `frozen` (`DQ-299`, `DQ-301`, `DQ-302`, `DQ-303`).
+//! `all_layer_outputs`, and `frozen`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,8 +101,7 @@ struct CuratedBytesWire {
     model: Option<Vec<u8>>,
 }
 
-/// Upstream `spacy-curated-transformers`-compatible pipeline component (`"curated_transformer"`,
-/// `DQ-299`, `DQ-301`, `DQ-302`, `DQ-303`).
+/// Upstream `spacy-curated-transformers`-compatible pipeline component (`"curated_transformer"`).
 pub struct CuratedTransformer {
     name: String,
     vocab: Arc<Vocab>,
@@ -326,7 +325,7 @@ impl CuratedTransformer {
     }
 
     /// Convert a [`TransformerData`] stored on a `Doc` into a curated [`DocTransformerOutput`]
-    /// aligned to spaCy tokens (`DQ-299`).
+    /// aligned to spaCy tokens.
     pub fn to_doc_transformer_output(
         &self,
         ops: &dyn Ops,
@@ -335,7 +334,7 @@ impl CuratedTransformer {
         transformer_data_to_doc_output(ops, data)
     }
 
-    /// Run lock-free `&self` forward inference over `docs` (`DQ-299`).
+    /// Run lock-free `&self` forward inference over `docs`.
     pub fn predict(&self, docs: &[Doc]) -> Result<FullTransformerBatch> {
         if docs.is_empty() || docs.iter().all(Doc::is_empty) {
             return Ok(FullTransformerBatch::empty(docs.len()));
@@ -474,7 +473,7 @@ impl CuratedTransformer {
     }
 
     /// Write per-document [`TransformerData`] (carrying all layers when `all_layer_outputs == true`)
-    /// onto `doc._.trf_data` (`DQ-299`).
+    /// onto `doc._.trf_data`.
     pub fn set_annotations(
         &self,
         docs: &mut [Doc],
@@ -502,7 +501,7 @@ impl CuratedTransformer {
 
     /// Stage 1 of two-stage training: run `forward_train` (or `forward_eval` when `frozen == true`),
     /// publish per-document [`TransformerData`] to all connected listeners, and hold the active VJP
-    /// handle exclusively inside `&mut self` (`DQ-302`).
+    /// handle exclusively inside `&mut self`.
     pub fn begin_batch(&mut self, examples: &[Example], drop: f32, seed: u64) -> Result<bool> {
         if !drop.is_finite() || !(0.0..1.0).contains(&drop) {
             return Err(SpacyError::InvalidInput(format!(
@@ -615,7 +614,7 @@ impl CuratedTransformer {
 
     /// Stage 2 of two-stage training: collect both single-layer and multi-layer listener gradients,
     /// run single-pass 3D or multi-layer VJP into [`GradAccumulator`], record loss, optionally step
-    /// [`TrfAdamW`], and clear all channels (`DQ-302`, `DQ-303`).
+    /// [`TrfAdamW`], and clear all channels.
     pub fn finish_batch(
         &mut self,
         sgd: Option<&mut Optimizer>,
@@ -763,7 +762,7 @@ impl CuratedTransformer {
     }
 }
 
-/// Convert a per-document [`TransformerData`] into a curated [`DocTransformerOutput`] (`DQ-299`).
+/// Convert a per-document [`TransformerData`] into a curated [`DocTransformerOutput`].
 pub fn transformer_data_to_doc_output(
     ops: &dyn Ops,
     data: &TransformerData,
@@ -1132,7 +1131,7 @@ pub fn curated_transformer_factory_meta() -> FactoryMeta {
         .with_default_config(default_cfg)
 }
 
-/// Build an offline default tiny [`CuratedTransformer`] for blank/default config assembly (`DQ-299`).
+/// Build an offline default tiny [`CuratedTransformer`] for blank/default config assembly.
 pub fn build_default_offline_curated_transformer(
     vocab: Arc<Vocab>,
     name: impl Into<String>,

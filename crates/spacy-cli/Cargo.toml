@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
 description = "Pure safe Rust command-line interface (spacy-resf) for config initialization, conversion, training, evaluation, packaging, and model download"
 documentation = "https://docs.rs/spacy-resf-cli"
 keywords = ["nlp", "spacy", "cli", "conllu", "training"]
 categories = ["command-line-utilities", "text-processing"]
-include = ["/Cargo.toml", "/src/**", "/tests/**"]
+include = ["/Cargo.toml", "/README.md", "/src/**", "/tests/**"]
 
 [lib]
 name = "spacy_cli"

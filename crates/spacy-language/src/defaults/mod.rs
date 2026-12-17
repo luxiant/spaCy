@@ -1,5 +1,5 @@
 //! Language-neutral defaults (`LanguageDefaults`), extension trait (`LanguageSpec`),
-//! pattern compilation helpers, and `Vocab`/`Tokenizer` assembly (`DQ-60`, `DQ-61`).
+//! pattern compilation helpers, and `Vocab`/`Tokenizer` assembly.
 
 pub mod char_classes;
 pub mod default_config;

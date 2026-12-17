@@ -1,5 +1,5 @@
 //! Shared constants and pure safe Rust utility functions for coreference resolution
-//! and span reconstruction (`DQ-274`, `DQ-275`, `DQ-277`, `DQ-278`).
+//! and span reconstruction.
 
 use std::collections::{BTreeMap, BTreeSet};
 

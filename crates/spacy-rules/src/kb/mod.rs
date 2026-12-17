@@ -1,5 +1,4 @@
-//! Layer 5 Knowledge Base abstraction (`KnowledgeBase`, `Candidate`, and `InMemoryLookupKB`)
-//! (`DQ-92`~`DQ-95`, `DQ-123`).
+//! Layer 5 Knowledge Base abstraction (`KnowledgeBase`, `Candidate`, and `InMemoryLookupKB`).
 
 pub mod in_memory;
 
@@ -17,7 +16,7 @@ pub use in_memory::{InMemoryLookupKB, PRIOR_PROB_SUM_TOLERANCE};
 // DD:DQ-92 — Define object-safe Send+Sync KnowledgeBase trait and Candidate with f32 entity_freq and exclude disk I/O.
 // DD:DQ-123 — Populate real entity vectors in Candidate and KnowledgeBase backed by spacy-tensor.
 
-/// Candidate linking a textual alias mention to a Knowledge Base entity (`DQ-92`, `DQ-123`).
+/// Candidate linking a textual alias mention to a Knowledge Base entity.
 #[derive(Debug, Clone)]
 pub struct Candidate {
     vocab: Arc<Vocab>,
@@ -125,7 +124,7 @@ impl Candidate {
     }
 }
 
-/// Object-safe, thread-safe Knowledge Base interface (`DQ-92`).
+/// Object-safe, thread-safe Knowledge Base interface.
 ///
 /// Queries take `&self` (`Send + Sync`) while deserialization and concrete mutations require `&mut self`.
 pub trait KnowledgeBase: Send + Sync {

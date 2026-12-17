@@ -1,5 +1,5 @@
 //! `spacy.ml` token feature extraction, character embeddings, hash-embedding,
-//! window encoders, and `Tok2Vec` architectures (`DQ-131`).
+//! window encoders, and `Tok2Vec` architectures.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -131,7 +131,7 @@ impl LayerOp for FeatureExtractorOp {
     }
 }
 
-/// Construct a `spacy.FeatureExtractor.v1` layer extracting token attribute columns (`DQ-131`).
+/// Construct a `spacy.FeatureExtractor.v1` layer extracting token attribute columns.
 #[must_use]
 pub fn feature_extractor(attrs: Vec<AttrId>) -> Model {
     let attr_vals: Vec<ExtValue> = attrs
@@ -335,7 +335,7 @@ pub fn character_embed(
 // -----------------------------------------------------------------------------
 
 /// Construct `spacy.MultiHashEmbed.v2` (and `.v1` alias) matching upstream seed progression
-/// (`seed = 7`, incremented to `8, 9, 10, ...` per attribute) and `Maxout(nP=3, normalize=true)` (`DQ-131`).
+/// (`seed = 7`, incremented to `8, 9, 10,...` per attribute) and `Maxout(nP=3, normalize=true)`.
 pub fn multi_hash_embed(
     width: usize,
     attrs: Vec<AttrId>,
@@ -394,7 +394,7 @@ pub fn multi_hash_embed(
 // MaxoutWindowEncoder & MishWindowEncoder
 // -----------------------------------------------------------------------------
 
-/// Construct `spacy.MaxoutWindowEncoder.v2` (and `.v1` alias) (`DQ-131`).
+/// Construct `spacy.MaxoutWindowEncoder.v2` (and `.v1` alias).
 pub fn maxout_window_encoder(
     width: usize,
     window_size: usize,
@@ -420,7 +420,7 @@ pub fn maxout_window_encoder(
     Ok(model)
 }
 
-/// Construct `spacy.MishWindowEncoder.v2` (`DQ-131`).
+/// Construct `spacy.MishWindowEncoder.v2`.
 pub fn mish_window_encoder(width: usize, window_size: usize, depth: usize) -> Result<Model> {
     let cnn = chain(vec![
         expand_window(window_size),
@@ -443,7 +443,7 @@ pub fn mish_window_encoder(width: usize, window_size: usize, depth: usize) -> Re
 // Tok2Vec & HashEmbedCNN
 // -----------------------------------------------------------------------------
 
-/// Construct `spacy.Tok2Vec.v2` (`chain(embed, encode)` with refs `"embed"` and `"encode"`) (`DQ-131`).
+/// Construct `spacy.Tok2Vec.v2` (`chain(embed, encode)` with refs `"embed"` and `"encode"`).
 pub fn build_tok2vec_model(embed: Model, encode: Model) -> Result<Model> {
     let n_o = encode
         .maybe_get_dim("nO")
@@ -457,7 +457,7 @@ pub fn build_tok2vec_model(embed: Model, encode: Model) -> Result<Model> {
     Ok(tok2vec)
 }
 
-/// Construct `spacy.HashEmbedCNN.v2` (and `.v1` alias) (`DQ-131`).
+/// Construct `spacy.HashEmbedCNN.v2` (and `.v1` alias).
 pub fn build_hash_embed_cnn_tok2vec(
     width: usize,
     depth: usize,

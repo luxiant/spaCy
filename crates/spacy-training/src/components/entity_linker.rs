@@ -1,5 +1,5 @@
 //! Layer 7 [`TrainableComponent`] and [`ScorablePipe`] implementation for [`EntityLinker`]
-//! (`"entity_linker"`) (`DQ-197`).
+//! (`"entity_linker"`).
 
 use std::collections::BTreeMap;
 

@@ -1,6 +1,6 @@
 //! Lemmatization LLM task (`spacy.Lemma.v1`, `spacy.LemmaParser.v1`,
 //! `spacy.LemmaShardReducer.v1`, `spacy.LemmaScorer.v1`) composing [`BuiltinTaskCore`]
-//! and `spacy_training::scorer::score_token_attr` (`DQ-335`, `DQ-340`).
+//! and `spacy_training::scorer::score_token_attr`.
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -130,7 +130,7 @@ impl ShardReducer for LemmaShardReducer {
     }
 }
 
-/// Standard lemmatization LLM task (`spacy.Lemma.v1`) (`DQ-335`).
+/// Standard lemmatization LLM task (`spacy.Lemma.v1`).
 pub struct LemmaTask {
     core: BuiltinTaskCore,
     shard_reducer: Option<Arc<dyn ShardReducer>>,

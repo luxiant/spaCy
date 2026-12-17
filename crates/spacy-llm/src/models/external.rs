@@ -1,6 +1,6 @@
 //! Rust-idiomatic external backend adapters ([`ClosureBackend`], [`ExternalBackendAdapter`]) and
 //! explicit rejection helpers for unsupported Python-only wrappers (`spacy.CallLangChain.v1`,
-//! `langchain.*.v1`) (`DQ-325`).
+//! `langchain.*.v1`).
 
 use std::any::Any;
 use std::fmt;

@@ -1,4 +1,4 @@
-//! `candle` tensor, parameter, VJP backpropagation, and pure safe Rust training backend (`DQ-284`, `DQ-285`).
+//! `candle` tensor, parameter, VJP backpropagation, and pure safe Rust training backend.
 
 pub mod convert;
 pub mod device;

@@ -1,8 +1,7 @@
 //! Entity linking LLM task (`spacy.EntityLinker.v1`), unidirectional `spacy_rules::kb`
 //! `KnowledgeBase` integration, stateless candidate selection (`spacy.CandidateSelector.v1`),
 //! KB loaders (`spacy.KBFileLoader.v1`, `spacy.KBObjectLoader.v1`), entity description CSV reader
-//! (`spacy.EntityDescriptionReader.v1`), and `spacy.EntityLinkerShardReducer.v1`
-//! (`DQ-337`, `DQ-338`, `DQ-340`).
+//! (`spacy.EntityDescriptionReader.v1`), and `spacy.EntityLinkerShardReducer.v1`.
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -176,7 +175,7 @@ struct KbYamlFile {
 }
 
 /// Knowledge-base file loader (`spacy.KBFileLoader.v1`) building an [`InMemoryLookupKB`] from a
-/// YAML file containing `entities` and `aliases` sections (`DQ-337`).
+/// YAML file containing `entities` and `aliases` sections.
 #[derive(Debug, Clone)]
 pub struct KbFileLoader {
     path: PathBuf,
@@ -276,7 +275,7 @@ impl KbLoader for KbFileLoader {
 }
 
 /// Serialized knowledge-base directory loader (`spacy.KBObjectLoader.v1`) loading an
-/// [`InMemoryLookupKB`] from disk alongside an optional semicolon CSV description file (`DQ-337`).
+/// [`InMemoryLookupKB`] from disk alongside an optional semicolon CSV description file.
 #[derive(Debug, Clone)]
 pub struct KbObjectLoader {
     path: PathBuf,
@@ -356,7 +355,7 @@ impl KbLoader for KbObjectLoader {
 }
 
 /// Knowledge-base candidate selector (`spacy.CandidateSelector.v1`) querying `spacy_rules::kb`
-/// deterministically by descending `prior_prob` (`DQ-337`).
+/// deterministically by descending `prior_prob`.
 pub struct KbCandidateSelector {
     kb: Arc<dyn KnowledgeBase>,
     descriptions: BTreeMap<String, String>,
@@ -635,7 +634,7 @@ impl ShardReducer for EntityLinkerShardReducer {
     }
 }
 
-/// Standard Entity Linking LLM task (`spacy.EntityLinker.v1`) (`DQ-337`).
+/// Standard Entity Linking LLM task (`spacy.EntityLinker.v1`).
 ///
 /// Stateless during inference (`&self` + `Send + Sync`): candidate selection is evaluated
 /// deterministically through the attached [`CandidateSelector`] without mutable task fields.

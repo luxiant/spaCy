@@ -1,4 +1,4 @@
-//! `Morphologizer` neural morphological analyzer and coarse POS tagger (`"morphologizer"`) (`DQ-135`).
+//! `Morphologizer` neural morphological analyzer and coarse POS tagger (`"morphologizer"`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -47,7 +47,7 @@ fn parse_morphologizer_label(label: &str) -> Result<(Pos, String)> {
     Ok((pos, morph_str))
 }
 
-/// Neural morphological feature and coarse universal POS tagger (`"morphologizer"`) (`DQ-135`).
+/// Neural morphological feature and coarse universal POS tagger (`"morphologizer"`).
 #[derive(Debug, Clone)]
 pub struct Morphologizer {
     core: TrainablePipeCore,
@@ -101,14 +101,14 @@ impl Morphologizer {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose Morphologizer core accessors for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core

@@ -1,4 +1,4 @@
-//! Deterministic in-memory lookup Knowledge Base (`InMemoryLookupKB`) (`DQ-93`, `DQ-95`, `DQ-123`).
+//! Deterministic in-memory lookup Knowledge Base (`InMemoryLookupKB`).
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -47,7 +47,27 @@ struct KbHeader {
     entity_vector_length: usize,
 }
 
-/// Deterministic in-memory [`KnowledgeBase`] implementation (`DQ-93`, `DQ-95`, `DQ-123`).
+/// Deterministic in-memory [`KnowledgeBase`] implementation.
+///
+/// Corresponds to Python `spacy.kb.InMemoryLookupKB`.
+///
+/// # Examples
+///
+/// ```rust
+/// use std::sync::Arc;
+/// use spacy_core::Vocab;
+/// use spacy_rules::{InMemoryLookupKB, KnowledgeBase};
+///
+/// # fn main() -> spacy_infra::error::Result<()> {
+/// let vocab = Arc::new(Vocab::new());
+/// let mut kb = InMemoryLookupKB::new(vocab, 2)?;
+/// kb.add_entity("Q312", 10.0, &[1.0, 0.0])?;
+/// kb.add_alias("Apple", &["Q312"], &[1.0])?;
+/// assert_eq!(kb.get_size_entities(), 1);
+/// assert_eq!(kb.get_size_aliases(), 1);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Clone)]
 pub struct InMemoryLookupKB {
     vocab: Arc<Vocab>,

@@ -1,4 +1,4 @@
-//! Optional synchronous Hugging Face Hub client wrapper (`hub` feature, `DQ-283`, `DQ-284`).
+//! Optional synchronous Hugging Face Hub client wrapper (`hub` feature).
 //!
 //! Isolates `hf_hub` completely behind crate-owned types and [`SpacyError`]. Never invoked
 //! during default builds or offline CI.
@@ -13,6 +13,17 @@ use crate::error::map_hub_err;
 // DD:DQ-284 — Wrap hf-hub 0.4 sync ureq API without exposing external types or errors.
 
 /// Opaque synchronous Hugging Face Hub downloader (`hub` feature only).
+///
+/// Isolates `hf-hub` types behind neutral Rust paths and [`SpacyError`].
+///
+/// # Examples
+///
+/// ```rust
+/// use spacy_transformers::HfHubClient;
+///
+/// let client = HfHubClient::with_cache_dir(std::env::temp_dir());
+/// assert!(format!("{client:?}").contains("HfHubClient"));
+/// ```
 #[derive(Debug, Clone)]
 pub struct HfHubClient {
     cache_dir: Option<PathBuf>,
@@ -45,7 +56,7 @@ impl HfHubClient {
     }
 
     /// Download (or resolve from local cache) `filename` from Hugging Face model repository
-    /// `repo_id` at an optional `revision` branch/tag/commit (`DQ-297`).
+    /// `repo_id` at an optional `revision` branch/tag/commit.
     pub fn get_model_file_with_revision(
         &self,
         repo_id: &str,

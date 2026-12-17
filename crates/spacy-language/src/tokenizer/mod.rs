@@ -1,6 +1,6 @@
 //! Non-destructive rule-based [`Tokenizer`] engine with `explain()`, streaming `pipe()`,
 //! two-pass special-case matching, thread-safe `RwLock` caching, and `exclude`-based
-//! MessagePack serialization (`DQ-63`~`DQ-69`).
+//! MessagePack serialization.
 
 pub mod matcher;
 pub mod rules;
@@ -33,7 +33,7 @@ use rules::validate_special_case;
 // DD:DQ-230 — Define object-safe DocTokenizer: Send + Sync trait with batching, explain error default, exclude serialization, and downcast.
 
 /// Object-safe tokenizer interface implemented by the built-in [`Tokenizer`] and
-/// custom or external-engine tokenizer adapters (`DQ-230`).
+/// custom or external-engine tokenizer adapters.
 ///
 /// Inference methods borrow `&self` and require `Send + Sync` so pipelines can be shared
 /// across threads without top-level locks.

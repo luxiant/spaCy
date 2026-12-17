@@ -1,9 +1,26 @@
-//! Pure safe Rust bidirectional token alignment (`get_alignments` and [`Alignment`])
-//! (`DQ-177`, `DQ-234`, `DQ-235`).
+//! Pure safe Rust bidirectional token-to-token and subword alignment engine
+//! for `spacy-resf`.
 //!
-//! Provides both strict spaCy `align.pyx` alignment (raising `E949` when non-whitespace
-//! lowercased text differs) and general character-level LCS diff alignment matching
-//! `spacy-alignments` (`tokenizations`) without introducing external crates.
+//! Implements both strict spaCy `align.pyx` alignment ([`get_alignments_strict`],
+//! returning `E949` when non-whitespace lowercased text differs) and general
+//! character-level LCS diff alignment ([`get_alignments`]) matching upstream
+//! `spacy-alignments` (`tokenizations`) without external dependencies.
+//!
+//! # Quick Start
+//!
+//! ```rust
+//! use spacy_alignments::{Alignment, get_alignments};
+//!
+//! let a = ["New", "York", "City"];
+//! let b = ["New York", "City"];
+//! let (a2b, b2a) = get_alignments(&a, &b);
+//! assert_eq!(a2b, vec![vec![0], vec![0], vec![1]]);
+//! assert_eq!(b2a, vec![vec![0, 1], vec![2]]);
+//!
+//! let align = Alignment::from_strings(&a, &b);
+//! assert_eq!(align.x2y_at(0), &[0]);
+//! assert_eq!(align.y2x_at(0), &[0, 1]);
+//! ```
 
 #![deny(unsafe_code)]
 
@@ -106,7 +123,7 @@ pub fn get_alignments_strict(a: &[&str], b: &[&str]) -> Result<AlignmentPair> {
     Ok((a2b, b2a))
 }
 
-/// Compute bidirectional character-based token alignments between `a` and `b` (`DQ-177`).
+/// Compute bidirectional character-based token alignments between `a` and `b`.
 ///
 /// When `a` and `b` have identical non-whitespace lowercased text, this uses the exact
 /// `spacy/training/align.pyx` two-pointer algorithm. When characters differ, it falls back
@@ -292,7 +309,7 @@ fn hirschberg(a: &[char], b: &[char], off_a: usize, off_b: usize, out: &mut Vec<
     hirschberg(&a[mid..], &b[best_k..], off_a + mid, off_b + best_k, out);
 }
 
-/// Bidirectional token alignment backed by [`Ragged<i32>`] (`DQ-177`).
+/// Bidirectional token alignment backed by [`Ragged<i32>`].
 ///
 /// Stores `x2y` (predicted-to-reference) and `y2x` (reference-to-predicted) token index
 /// mappings contiguously with zero internal locks (`Send + Sync`).
@@ -305,7 +322,7 @@ pub struct Alignment {
 }
 
 impl Alignment {
-    /// Construct an [`Alignment`] from two token slices using [`get_alignments`] (`DQ-177`).
+    /// Construct an [`Alignment`] from two token slices using [`get_alignments`].
     #[must_use]
     pub fn from_strings(x: &[&str], y: &[&str]) -> Self {
         let (x2y_vec, y2x_vec) = get_alignments(x, y);

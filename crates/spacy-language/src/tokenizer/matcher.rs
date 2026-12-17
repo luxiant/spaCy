@@ -1,4 +1,4 @@
-//! Opaque matcher wrappers isolating the `fancy-regex` backend and custom callbacks (`DQ-63`, `DQ-64`).
+//! Opaque matcher wrappers isolating the `fancy-regex` backend and custom callbacks.
 
 use std::fmt;
 use std::sync::Arc;

@@ -1,5 +1,5 @@
 //! Object-safe learning-rate and batch-size schedules (`Schedule`, [`FloatSchedule`],
-//! and 8 built-in schedules matching `thinc/schedules.py` plus `PlateauSchedule`) (`DQ-184`).
+//! and 8 built-in schedules matching `thinc/schedules.py` plus `PlateauSchedule`).
 
 use std::fmt;
 
@@ -7,7 +7,7 @@ use spacy_infra::error::{Result, SpacyError};
 
 // DD:DQ-184 — Define object-safe Schedule: Send + Sync, FloatSchedule wrapper, and 8 validated pure safe Rust schedules.
 
-/// Object-safe, deterministic, thread-safe scalar schedule contract (`DQ-184`).
+/// Object-safe, deterministic, thread-safe scalar schedule contract.
 pub trait Schedule: Send + Sync + fmt::Debug {
     /// Return the current scheduled value and advance the schedule by one step.
     fn step(&mut self) -> f64;
@@ -25,7 +25,7 @@ pub trait Schedule: Send + Sync + fmt::Debug {
     fn clone_box(&self) -> Box<dyn Schedule>;
 }
 
-/// Cloneable, `Send + Sync` opaque wrapper around a boxed [`Schedule`] (`DQ-184`).
+/// Cloneable, `Send + Sync` opaque wrapper around a boxed [`Schedule`].
 #[derive(Debug)]
 pub struct FloatSchedule(Box<dyn Schedule>);
 
@@ -235,7 +235,7 @@ impl Schedule for DecayingSchedule {
 
 /// Compounding geometric growth schedule clamped at `stop` (`compounding.v1`).
 ///
-/// Rejects `stop < start`, `compound <= 0.0`, negative values, or non-finite parameters (`DQ-184`).
+/// Rejects `stop < start`, `compound <= 0.0`, negative values, or non-finite parameters.
 #[derive(Debug, Clone)]
 pub struct CompoundingSchedule {
     start: f64,
@@ -545,7 +545,7 @@ impl Schedule for CyclicTriangularSchedule {
     }
 }
 
-/// Score-driven plateau decay schedule (`plateau.v1`) (`DQ-184`).
+/// Score-driven plateau decay schedule (`plateau.v1`).
 ///
 /// Reduces the learning rate by `factor` (clamped at `min_rate`) whenever [`Self::record_score`]
 /// observes `patience` consecutive evaluations without strict improvement over the best score.

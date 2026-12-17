@@ -1,4 +1,4 @@
-//! `Tagger` neural POS-tagging pipeline component (`"tagger"`) (`DQ-135`).
+//! `Tagger` neural POS-tagging pipeline component (`"tagger"`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ pub(crate) fn argmax_f32_row(row: &[f32]) -> Result<usize> {
     Ok(best_idx)
 }
 
-/// Fine-grained neural part-of-speech tagger (`"tagger"`) (`DQ-135`).
+/// Fine-grained neural part-of-speech tagger (`"tagger"`).
 #[derive(Debug, Clone)]
 pub struct Tagger {
     core: TrainablePipeCore,
@@ -94,26 +94,26 @@ impl Tagger {
         self
     }
 
-    /// Borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core(&self) -> &TrainablePipeCore {
         // DD:DQ-190 — Expose Tagger core and label_smoothing accessors for Layer 7 training.
         &self.core
     }
 
-    /// Mutably borrow the underlying [`TrainablePipeCore`] (`DQ-190`).
+    /// Mutably borrow the underlying [`TrainablePipeCore`].
     #[must_use]
     pub fn core_mut(&mut self) -> &mut TrainablePipeCore {
         &mut self.core
     }
 
-    /// Return the configured label smoothing factor (default `0.0`) (`DQ-190`).
+    /// Return the configured label smoothing factor (default `0.0`).
     #[must_use]
     pub const fn label_smoothing(&self) -> f32 {
         self.label_smoothing
     }
 
-    /// Update the label smoothing factor and synchronize `cfg` (`DQ-190`).
+    /// Update the label smoothing factor and synchronize `cfg`.
     pub fn set_label_smoothing(&mut self, label_smoothing: f32) {
         self.label_smoothing = label_smoothing;
         self.core.cfg_mut().insert(

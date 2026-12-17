@@ -1,4 +1,4 @@
-//! `spacy init config` and `spacy init fill-config` subcommands (`DQ-221`, `rej:reflection-fill-config`).
+//! `spacy init config` and `spacy init fill-config` subcommands.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -442,7 +442,7 @@ pub fn run_init_fill_config(args: &InitFillConfigArgs, io: &CliIo) -> Result<()>
 }
 
 /// Statically merge language defaults, built-in factory default configs, and optional
-/// `[pretraining]` defaults underneath `base_cfg` (`rej:reflection-fill-config`).
+/// `[pretraining]` defaults underneath `base_cfg`.
 pub fn fill_config_static(
     base_cfg: &Config,
     pretraining: bool,

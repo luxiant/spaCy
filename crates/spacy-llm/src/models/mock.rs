@@ -1,4 +1,4 @@
-//! Deterministic offline mock backend with thread-safe prompt recording (`DQ-325`).
+//! Deterministic offline mock backend with thread-safe prompt recording.
 
 use std::any::Any;
 use std::fmt;

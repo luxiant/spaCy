@@ -1,4 +1,4 @@
-//! Dependency parse SVG renderer (`DepRenderer`, `parse_deps`) (`DQ-217`).
+//! Dependency parse SVG renderer (`DepRenderer`, `parse_deps`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -56,7 +56,7 @@ const NP_DEP_LABELS: &[&str] = &[
 ];
 
 /// Pure `spacy_core`-only noun chunk extractor matching `spacy/lang/en/syntax_iterators.py`,
-/// allowing `collapse_phrases: true` without introducing a `spacy-rules` dependency (`DQ-216`).
+/// allowing `collapse_phrases: true` without introducing a `spacy-rules` dependency.
 fn extract_noun_chunks(doc: &Doc) -> Result<Vec<SpanRecord>> {
     if !doc.has_annotation(AttrId::Dep) {
         return Ok(Vec::new());

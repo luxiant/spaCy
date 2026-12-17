@@ -1,4 +1,4 @@
-//! Streaming `.spacy` [`Corpus`], [`JsonlCorpus`], and [`PlainTextCorpus`] loaders (`DQ-180`).
+//! Streaming `.spacy` [`Corpus`], [`JsonlCorpus`], and [`PlainTextCorpus`] loaders.
 //!
 //! Directory traversal uses deterministic breadth-first recursion skipping hidden entries
 //! starting with `'.'`, sorted lexicographically. Missing paths return explicit errors while
@@ -101,7 +101,7 @@ pub fn walk_corpus(path: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>> {
     Ok(locs)
 }
 
-/// Configuration for [`Corpus`] (`.spacy` [`DocBin`] loader) (`DQ-180`).
+/// Configuration for [`Corpus`] (`.spacy` [`DocBin`] loader).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorpusConfig {
     /// Path to a single `.spacy` file or a directory of `.spacy` files.
@@ -133,7 +133,7 @@ impl CorpusConfig {
     }
 }
 
-/// Streaming `.spacy` [`DocBin`] corpus loader (`spacy.Corpus.v1`) (`DQ-180`).
+/// Streaming `.spacy` [`DocBin`] corpus loader (`spacy.Corpus.v1`).
 #[derive(Debug, Clone)]
 pub struct Corpus {
     config: CorpusConfig,
@@ -163,7 +163,7 @@ impl Corpus {
         &self.config
     }
 
-    /// Stream [`Example`] items from disk using `nlp` for tokenization and vocabulary (`DQ-180`).
+    /// Stream [`Example`] items from disk using `nlp` for tokenization and vocabulary.
     pub fn iter<'a>(
         &'a self,
         nlp: &'a Language,
@@ -394,7 +394,7 @@ struct JsonlTextRecord {
     text: String,
 }
 
-/// Streaming JSONL corpus reader (`spacy.JsonlCorpus.v1`, supports `.jsonl` and `.jsonl.gz`) (`DQ-180`).
+/// Streaming JSONL corpus reader (`spacy.JsonlCorpus.v1`, supports `.jsonl` and `.jsonl.gz`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonlCorpus {
     /// Path to a `.jsonl`/`.jsonl.gz` file or directory.
@@ -424,7 +424,7 @@ impl JsonlCorpus {
         }
     }
 
-    /// Stream [`Example`] items from `.jsonl`/`.jsonl.gz` files (`DQ-180`).
+    /// Stream [`Example`] items from `.jsonl`/`.jsonl.gz` files.
     pub fn iter<'a>(
         &'a self,
         nlp: &'a Language,
@@ -527,7 +527,7 @@ impl Iterator for JsonlStreamIter<'_> {
     }
 }
 
-/// Streaming plain-text UTF-8 corpus reader (`spacy.PlainTextCorpus.v1`, one line per doc) (`DQ-180`).
+/// Streaming plain-text UTF-8 corpus reader (`spacy.PlainTextCorpus.v1`, one line per doc).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainTextCorpus {
     /// Path to a `.txt` file or directory of `.txt` files.
@@ -549,7 +549,7 @@ impl PlainTextCorpus {
         }
     }
 
-    /// Stream [`Example`] items from `.txt` files (one non-empty line per document) (`DQ-180`).
+    /// Stream [`Example`] items from `.txt` files (one non-empty line per document).
     pub fn iter<'a>(
         &'a self,
         nlp: &'a Language,

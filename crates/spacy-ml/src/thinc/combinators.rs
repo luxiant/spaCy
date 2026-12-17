@@ -1,4 +1,4 @@
-//! Functional model combinators matching `thinc.layers` (`DQ-130`).
+//! Functional model combinators matching `thinc.layers`.
 //!
 //! Includes `chain`, `concatenate`, `residual`, `add`, `clone_layer`, `with_array`,
 //! `with_list`, `with_ragged`, `with_padded`, `with_flatten`, `with_getitem`, and `map_list`.

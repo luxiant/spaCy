@@ -1,6 +1,6 @@
 //! Internal structured diagnostic helpers wrapping the `tracing` facade.
 //!
-//! No `tracing` types or traits are exposed in the public API surface (`DQ-3`, `DQ-59`, `DQ-85`).
+//! No `tracing` types or traits are exposed in the public API surface.
 
 // DD:DQ-59 — Emit structured [W###] warning and debug/trace events through the tracing facade.
 // DD:DQ-85 — Keep tracing isolated inside spacy-rules without exposing external types.

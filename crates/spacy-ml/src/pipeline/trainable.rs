@@ -1,5 +1,5 @@
 //! Shared [`TrainablePipeCore`], [`TrainablePipe`] trait, `cfg` JSON serialization helpers,
-//! and strict label/initialization/dimension validation (`DQ-132`).
+//! and strict label/initialization/dimension validation.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -239,7 +239,7 @@ pub fn sync_string_labels_to_cfg(cfg: &mut ConfigSection, labels: &[String]) {
     cfg.insert("labels", ConfigValue::Array(arr));
 }
 
-/// Reusable state container shared by all trainable neural pipeline components (`DQ-132`).
+/// Reusable state container shared by all trainable neural pipeline components.
 #[derive(Clone)]
 pub struct TrainablePipeCore {
     vocab: Arc<Vocab>,
@@ -334,29 +334,29 @@ impl TrainablePipeCore {
         self.ops.as_ref()
     }
 
-    /// Clone the [`Arc<dyn Ops>`] handle (`DQ-190`).
+    /// Clone the [`Arc<dyn Ops>`] handle.
     #[must_use]
     pub fn ops_arc(&self) -> Arc<dyn Ops> {
         Arc::clone(&self.ops)
     }
 
-    /// Replace the [`Ops`] backend in place (`DQ-156`).
+    /// Replace the [`Ops`] backend in place.
     pub fn set_ops(&mut self, ops: Arc<dyn Ops>) {
         self.ops = ops;
     }
 
-    /// Borrow the optional non-serialized rehearsal tutor [`Model`] snapshot (`DQ-190`).
+    /// Borrow the optional non-serialized rehearsal tutor [`Model`] snapshot.
     #[must_use]
     pub fn rehearsal_model(&self) -> Option<&Model> {
         self.rehearsal_model.as_ref()
     }
 
-    /// Set or clear the optional non-serialized rehearsal tutor [`Model`] snapshot (`DQ-190`).
+    /// Set or clear the optional non-serialized rehearsal tutor [`Model`] snapshot.
     pub fn set_rehearsal_model(&mut self, model: Option<Model>) {
         self.rehearsal_model = model;
     }
 
-    /// Snapshot the current [`Model`] as the non-serialized rehearsal tutor model (`DQ-190`).
+    /// Snapshot the current [`Model`] as the non-serialized rehearsal tutor model.
     pub fn snapshot_rehearsal_model(&mut self) {
         self.rehearsal_model = Some(self.model.clone());
     }
@@ -368,7 +368,7 @@ impl TrainablePipeCore {
         self.model.initialize(None, None, &ctx, &mut rng)
     }
 
-    /// Initialize unset model dimensions and parameters using sample `docs` and optional `(x, y)` (`DQ-190`).
+    /// Initialize unset model dimensions and parameters using sample `docs` and optional `(x, y)`.
     pub fn initialize_model_with_samples(
         &mut self,
         docs: &[Doc],
@@ -519,7 +519,7 @@ impl TrainablePipeCore {
     }
 }
 
-/// Common trait implemented by all trainable neural pipeline components (`DQ-132`).
+/// Common trait implemented by all trainable neural pipeline components.
 ///
 /// Extends [`Pipe`] (`Send + Sync`) with read-only model/ops access and explicit `&mut self`
 /// label management and deterministic initialization.
@@ -533,10 +533,10 @@ pub trait TrainablePipe: Pipe {
     /// Borrow the component's [`Ops`] backend.
     fn ops(&self) -> &dyn Ops;
 
-    /// Replace the component's [`Ops`] backend in place (`DQ-156`).
+    /// Replace the component's [`Ops`] backend in place.
     fn set_ops(&mut self, ops: Arc<dyn Ops>);
 
-    /// Clone the component's [`Arc<dyn Ops>`] handle when available (`DQ-263`).
+    /// Clone the component's [`Arc<dyn Ops>`] handle when available.
     fn ops_arc(&self) -> Option<Arc<dyn Ops>> {
         // DD:DQ-263 — Expose optional Arc<dyn Ops> cloning on TrainablePipe for external satellite EMA/training hooks.
         None

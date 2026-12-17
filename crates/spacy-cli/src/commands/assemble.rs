@@ -1,4 +1,4 @@
-//! `spacy assemble` subcommand delegating 1:1 to `init_nlp_with_options` and `nlp.to_disk` (`DQ-222`, `DQ-223`).
+//! `spacy assemble` subcommand delegating 1:1 to `init_nlp_with_options` and `nlp.to_disk`.
 
 use std::collections::BTreeMap;
 use std::fs;

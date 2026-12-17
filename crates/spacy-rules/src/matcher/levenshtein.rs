@@ -1,5 +1,5 @@
 //! Pure safe Rust Levenshtein edit distance utilities matching Python spaCy's
-//! `spacy.matcher.levenshtein` module (`DQ-86`).
+//! `spacy.matcher.levenshtein` module.
 
 // DD:DQ-86 — Provide pure safe Rust Unicode scalar levenshtein and levenshtein_compare without external crates.
 

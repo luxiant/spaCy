@@ -1,9 +1,43 @@
-//! Independent MIT Stanza [`spacy_language::tokenizer::DocTokenizer`] adapter for the Rust `spacy` workspace.
+//! Independent MIT Stanford Stanza [`spacy_language::tokenizer::DocTokenizer`]
+//! adapter crate for `spacy-resf`.
 //!
-//! Wraps the pure-Rust `stanza-resf` pipeline engine behind opaque types (`StanzaTokenizer`,
-//! `StanzaOptions`, `StanzaDownloadMethod`, `StanzaDownloadSummary`) and
-//! [`spacy_infra::error::SpacyError`], ensuring no external engine types or errors appear
-//! in the public API.
+//! Wraps the pure-Rust `stanza-resf` pipeline engine behind opaque types
+//! ([`StanzaTokenizer`], [`StanzaOptions`], [`StanzaDownloadMethod`],
+//! [`StanzaDownloadSummary`]) and [`spacy_infra::error::SpacyError`], keeping
+//! external engine types private while providing offline non-neural pipelines
+//! ([`load_offline_pretokenized`]) and CoNLL-U conversion ([`conllu_to_doc`]).
+//!
+//! # Quick Start
+//!
+//! ## Offline Pretokenized Pipeline
+//!
+//! ```rust
+//! use spacy_stanza::load_offline_pretokenized;
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let nlp = load_offline_pretokenized("en")?;
+//! let doc = nlp.call("Cats sleep")?;
+//! assert_eq!(doc.len(), 2);
+//! assert_eq!(doc.get(0).map(|t| t.text()), Some("Cats"));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! ## Loading Local Stanza Resources
+//!
+//! ```rust,no_run
+//! use spacy_stanza::{StanzaDownloadMethod, StanzaOptions, load_pipeline_with_options};
+//!
+//! # fn main() -> spacy_infra::error::Result<()> {
+//! let options = StanzaOptions::new("en")
+//!     .with_dir("stanza_resources")
+//!     .with_download_method(StanzaDownloadMethod::None);
+//! let nlp = load_pipeline_with_options(options)?;
+//! let doc = nlp.call("Stanford University is in California.")?;
+//! assert!(!doc.is_empty());
+//! # Ok(())
+//! # }
+//! ```
 
 #![deny(unsafe_code)]
 

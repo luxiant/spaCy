@@ -1,6 +1,6 @@
 //! Internal structured diagnostic helpers wrapping the `tracing` facade.
 //!
-//! No `tracing` types or traits are exposed in the public API surface (`DQ-3`, `DQ-59`).
+//! No `tracing` types or traits are exposed in the public API surface.
 
 // DD:DQ-59 — Emit structured [W###] warning and debug/trace events through the tracing facade.
 // DD:O-2 — Consume deferred tracing structured logging in Layer 4 without subscriber lock-in.

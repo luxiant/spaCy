@@ -1,5 +1,5 @@
 //! `spacy.ml` neural architecture builders and explicit [`RegistryHub`] registration
-//! (`"architectures"`, `"layers"`, `"misc"`) (`DQ-131`).
+//! (`"architectures"`, `"layers"`, `"misc"`).
 
 pub mod edit_tree;
 pub mod entity_linker;
@@ -190,7 +190,7 @@ where
 }
 
 /// Register all built-in `spacy-ml` factories under `"architectures"`, `"layers"`, and `"misc"`
-/// into `hub` without touching any global state (`DQ-131`).
+/// into `hub` without touching any global state.
 #[allow(clippy::too_many_lines)]
 pub fn register_builtin_ml_registries(hub: &mut RegistryHub) -> Result<()> {
     // -------------------------------------------------------------------------
@@ -780,7 +780,7 @@ pub fn register_builtin_ml_registries(hub: &mut RegistryHub) -> Result<()> {
 }
 
 /// Construct a fresh [`RegistryHub`] pre-populated with all built-in `spacy-ml`
-/// `"architectures"`, `"layers"`, and `"misc"` entries (`DQ-131`).
+/// `"architectures"`, `"layers"`, and `"misc"` entries.
 pub fn builtin_registry_hub() -> Result<RegistryHub> {
     let mut hub = RegistryHub::new();
     register_builtin_ml_registries(&mut hub)?;

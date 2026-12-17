@@ -1,4 +1,4 @@
-//! Word vector table (`Vectors`) supporting `Default` and `Floret` modes (`DQ-119`, `O-4`).
+//! Word vector table (`Vectors`) supporting `Default` and `Floret` modes.
 //!
 //! Implements dense `Floats2d` vector storage, deterministic `key2row` mapping, floret
 //! subword hashing via `spacy_infra::hash::hash128`, batched cosine `most_similar` over
@@ -148,7 +148,7 @@ pub enum VectorsFindResult {
     Keys(Vec<HashId>),
 }
 
-/// Dense word vector table supporting [`VectorsMode::Default`] and [`VectorsMode::Floret`] (`DQ-119`).
+/// Dense word vector table supporting [`VectorsMode::Default`] and [`VectorsMode::Floret`].
 #[derive(Debug, Clone)]
 pub struct Vectors {
     data: Floats2d,

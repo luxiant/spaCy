@@ -1,5 +1,5 @@
 //! Pseudo-projective dependency tree deprojectivization matching
-//! `spacy/pipeline/_parser_internals/nonproj.pyx` (`DQ-151`, `F-1`).
+//! `spacy/pipeline/_parser_internals/nonproj.pyx`.
 
 use std::collections::VecDeque;
 

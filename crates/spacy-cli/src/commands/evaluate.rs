@@ -1,5 +1,5 @@
 //! `spacy evaluate` (and `spacy benchmark accuracy`) subcommand delegating to
-//! `spacy::evaluate_language` and `spacy_displacy` (`DQ-222`, `DQ-223`).
+//! `spacy::evaluate_language` and `spacy_displacy`.
 
 use std::collections::BTreeMap;
 use std::fs;

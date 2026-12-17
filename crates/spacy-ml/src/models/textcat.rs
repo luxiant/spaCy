@@ -1,5 +1,5 @@
 //! `spacy.ml` text classification architectures: `extract_ngrams`, `TextCatBOW` (v2/v3),
-//! `TextCatReduce` (v1), `TextCatCNN` (v2), and `TextCatEnsemble` (v2) (`DQ-131`).
+//! `TextCatReduce` (v1), `TextCatCNN` (v2), and `TextCatEnsemble` (v2).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ impl LayerOp for ExtractNgramsOp {
     }
 }
 
-/// Construct `spacy.extract_ngrams.v1` extracting normalized n-gram counts per document (`DQ-131`).
+/// Construct `spacy.extract_ngrams.v1` extracting normalized n-gram counts per document.
 #[must_use]
 pub fn extract_ngrams(ngram_size: usize, attr: AttrId) -> Model {
     let mut attrs = BTreeMap::new();
@@ -103,7 +103,7 @@ fn next_power_of_two_strict(length: usize) -> Result<usize> {
     Ok(length.next_power_of_two())
 }
 
-/// Construct `spacy.TextCatBOW.v3` (and `.v2`/`.v1` compatible) bag-of-ngrams classifier (`DQ-131`).
+/// Construct `spacy.TextCatBOW.v3` (and `.v2`/`.v1` compatible) bag-of-ngrams classifier.
 pub fn build_bow_text_classifier(
     exclusive_classes: bool,
     ngram_size: usize,
@@ -140,7 +140,7 @@ pub fn build_bow_text_classifier(
 // TextCatReduce (v1) & TextCatCNN (v2)
 // -----------------------------------------------------------------------------
 
-/// Construct `spacy.TextCatReduce.v1` pooling `tok2vec` via selected reductions (`E1057` if all false) (`DQ-131`).
+/// Construct `spacy.TextCatReduce.v1` pooling `tok2vec` via selected reductions (`E1057` if all false).
 #[allow(clippy::too_many_arguments)]
 pub fn build_reduce_text_classifier(
     tok2vec: Model,
@@ -198,7 +198,7 @@ pub fn build_reduce_text_classifier(
     Ok(model)
 }
 
-/// Construct `spacy.TextCatCNN.v2` (mean-pooled `TextCatReduce` over `tok2vec`) (`DQ-131`).
+/// Construct `spacy.TextCatCNN.v2` (mean-pooled `TextCatReduce` over `tok2vec`).
 pub fn build_simple_cnn_text_classifier(
     tok2vec: Model,
     exclusive_classes: bool,
@@ -212,7 +212,7 @@ pub fn build_simple_cnn_text_classifier(
 // -----------------------------------------------------------------------------
 
 /// Construct `spacy.TextCatEnsemble.v2` combining `linear_model` (BOW) and `tok2vec` +
-/// `ParametricAttention` + `reduce_sum` + `residual(Maxout >> LayerNorm >> Dropout)` (`DQ-131`).
+/// `ParametricAttention` + `reduce_sum` + `residual(Maxout >> LayerNorm >> Dropout)`.
 pub fn build_text_classifier_v2(
     tok2vec: Model,
     linear_model: Model,
