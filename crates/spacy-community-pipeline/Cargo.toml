@@ -1,0 +1,69 @@
+[package]
+name = "spacy-resf-community-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+description = "Community multilingual pipeline metadata registry, SHA-256 integrity verifier, and optional morpheme_segmentation adapter for spacy-resf"
+documentation = "https://docs.rs/spacy-resf-community-pipeline"
+keywords = ["nlp", "spacy", "multilingual", "tokenizer", "segmentation"]
+categories = ["text-processing", "internationalization"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
+
+[package.metadata.docs.rs]
+features = []
+
+[lib]
+name = "spacy_community_pipeline"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+segmenter = ["dep:morpheme_segmentation"]
+bundled-dicts = ["segmenter", "morpheme_segmentation/bundled-dicts"]
+lang-bg = ["segmenter", "morpheme_segmentation/lang-bg"]
+lang-cs = ["segmenter", "morpheme_segmentation/lang-cs"]
+lang-sk = ["segmenter", "morpheme_segmentation/lang-sk"]
+lang-la = ["segmenter", "morpheme_segmentation/lang-la"]
+lang-hu = ["segmenter", "morpheme_segmentation/lang-hu"]
+lang-tr = ["segmenter", "morpheme_segmentation/lang-tr"]
+lang-fa = ["segmenter", "morpheme_segmentation/lang-fa"]
+lang-tl = ["segmenter", "morpheme_segmentation/lang-tl"]
+lang-id = ["segmenter", "morpheme_segmentation/lang-id"]
+lang-th = ["segmenter", "morpheme_segmentation/lang-th"]
+lang-vi = ["segmenter", "morpheme_segmentation/lang-vi"]
+lang-ar = ["segmenter", "morpheme_segmentation/lang-ar"]
+lang-ur = ["segmenter", "morpheme_segmentation/lang-ur"]
+community-mirrored = [
+    "lang-bg",
+    "lang-cs",
+    "lang-sk",
+    "lang-la",
+    "lang-hu",
+    "lang-tr",
+    "lang-fa",
+    "lang-tl",
+    "lang-id",
+]
+community-cleanroom = [
+    "lang-th",
+    "lang-vi",
+    "lang-ar",
+    "lang-ur",
+]
+all-community-languages = ["community-mirrored", "community-cleanroom"]
+all-segmenter-languages = ["segmenter", "morpheme_segmentation/all-languages"]
+
+[dependencies]
+spacy-resf-infra = { workspace = true }
+spacy-resf-language = { workspace = true }
+spacy-resf-rules = { workspace = true }
+spacy-resf-ml = { workspace = true }
+serde = { workspace = true }
+morpheme_segmentation = { workspace = true, optional = true }

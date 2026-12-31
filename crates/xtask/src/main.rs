@@ -23,6 +23,7 @@ use serde_json::Value;
 // DD:DQ-286 — Extend check-isolation blacklist with transformer external crates and burn while keeping core 10 untouched.
 // DD:DQ-319 — Extend check-isolation blacklist with minijinja while preserving core 10 and 81 external crates.
 // DD:DQ-358 — Sync check-isolation target and core 10 whitelist to spacy-resf workspace package names.
+// DD:DQ-374 — Extend check-isolation blacklist with morpheme_segmentation and verify lang-archive ledger scanning.
 
 const EXPECTED_SCHEMA_VERSION: &str = "1.0";
 const ALLOWED_DECISION_STATUSES: &[&str] = &["active", "superseded", "deprecated"];
@@ -64,6 +65,7 @@ const FORBIDDEN_EXTERNAL_CRATES: &[&str] = &[
     "tar",
     "zip",
     "minijinja",
+    "morpheme_segmentation",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -939,6 +941,7 @@ mod tests {
         assert!(is_valid_source("sat-bridge-1 (2026-12-15)"));
         assert!(is_valid_source("sat-bridge-12 (2026-12-15)"));
         assert!(is_valid_source("pkg-docs-1 (2026-12-17)"));
+        assert!(is_valid_source("lang-archive-1 (2026-12-31)"));
 
         assert!(!is_valid_source("sat--bridge-1 (2026-12-15)"));
         assert!(!is_valid_source("-sat-1 (2026-12-15)"));
@@ -1010,6 +1013,7 @@ ureq v3.6.0
 tar v0.4.46
 zip v2.6.1
 minijinja v3.1.0
+morpheme_segmentation v1.1.0
 ";
         let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
         let errs = validate_spacy_isolation(&parsed).unwrap_err();
@@ -1068,5 +1072,37 @@ minijinja v3.1.0
                 "expected isolation failure for `{expected}`, got: {errs:?}"
             );
         }
+    }
+
+    #[test]
+    fn isolation_rejects_spacy_community_pipeline_and_morpheme_segmentation_and_scans_dd() {
+        assert!(is_valid_source("lang-archive-1 (2026-12-31)"));
+        assert!(FORBIDDEN_EXTERNAL_CRATES.contains(&"morpheme_segmentation"));
+
+        let tree_out = "\
+spacy-resf v1.0.0 (/ws/spacy)
+spacy-resf-community-pipeline v1.0.0 (/ws/spacy/crates/spacy-community-pipeline)
+morpheme_segmentation v1.1.0
+";
+        let parsed = parse_cargo_tree_packages(tree_out, "/ws/spacy");
+        let errs = validate_spacy_isolation(&parsed).unwrap_err();
+        for expected in ["spacy-resf-community-pipeline", "morpheme_segmentation"] {
+            assert!(
+                errs.iter().any(|e| e.contains(expected)),
+                "expected isolation failure for `{expected}`, got: {errs:?}"
+            );
+        }
+
+        let root = temp_workspace("community_dd");
+        write_valid_ledger(&root);
+        let sat_src = root
+            .join("crates")
+            .join("spacy-community-pipeline")
+            .join("src");
+        fs::create_dir_all(&sat_src).unwrap();
+        fs::write(sat_src.join("lib.rs"), "// DD:DQ-1 — Satellite marker.\n").unwrap();
+        let report = run_check_ledger(&root).unwrap();
+        assert_eq!(report.total_dd_markers, 1);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

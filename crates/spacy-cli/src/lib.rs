@@ -11,6 +11,7 @@
 //! | `default` | Yes | Pure safe Rust CPU CLI across all 16 subcommands |
 //! | `cuda` | No | Forwards NVIDIA CUDA GPU acceleration to `spacy-resf/cuda` |
 //! | `apple-accelerate` | No | Forwards macOS Apple Accelerate acceleration to `spacy-resf/apple-accelerate` |
+//! | `community-segmenters` | No | Enables all 13 target community language segmenters and embedded lexicons via `spacy-resf-community-pipeline` |
 //!
 //! # Quick Start
 //!
@@ -40,6 +41,8 @@
 // DD:DQ-225 — Wire spacy package subcommand.
 // DD:DQ-226 — Wire spacy download subcommand.
 // DD:DQ-357 — Rename CLI package to spacy-resf-cli and binary command name to spacy-resf.
+// DD:DQ-378 — Depend on spacy-resf-community-pipeline with default-features = false and expose optional community-segmenters feature.
+// DD:DQ-379 — Extend download subcommand with --community discovery, filtering, and --offline bundled snapshot options.
 // DD:F-2 — Keep all external CLI/network/archive crate types strictly private.
 
 pub mod cli_io;
@@ -339,8 +342,9 @@ enum TopCommand {
     },
     /// Download and securely install a compatible trained pipeline package.
     Download {
-        /// Pipeline package name (or <name>-<ver>, URL, or local archive path with --direct).
-        model: String,
+        /// Pipeline package name (or <name>-<ver>, URL, or local archive path with --direct; optional with --community --list).
+        #[arg(required_unless_present_all = ["community", "list"])]
+        model: Option<String>,
         /// Direct download of <name>-<ver>, HTTP(S) URL, or local archive file.
         #[arg(
             long = "direct",
@@ -367,6 +371,30 @@ enum TopCommand {
         /// Optional explicit installation directory overriding SPACY_MODEL_DIR and default_models_dir().
         #[arg(long = "install-dir")]
         install_dir: Option<PathBuf>,
+        /// Query and install from the community multilingual model registry instead of official spacy-models.
+        #[arg(long = "community", default_value_t = false)]
+        community: bool,
+        /// List available community models in a table and exit (requires --community).
+        #[arg(long = "list", default_value_t = false)]
+        list: bool,
+        /// Filter community model list by ISO language code (requires --community --list).
+        #[arg(long = "lang")]
+        lang: Option<String>,
+        /// Filter community model list to commercially licensed weights only (requires --community --list).
+        #[arg(long = "commercial-only", default_value_t = false)]
+        commercial_only: bool,
+        /// Filter community model list by origin ('mirrored' or 'cleanroom'; requires --community --list).
+        #[arg(long = "origin")]
+        origin: Option<String>,
+        /// Filter community model list by required pipeline component name (requires --community --list).
+        #[arg(long = "component")]
+        component: Option<String>,
+        /// Override the remote community registry.json URL (requires --community).
+        #[arg(long = "registry-url")]
+        registry_url: Option<String>,
+        /// Inspect the bundled community registry snapshot offline (requires --community --list).
+        #[arg(long = "offline", default_value_t = false)]
+        offline: bool,
     },
 }
 
@@ -1029,6 +1057,14 @@ fn dispatch_command(cmd: TopCommand, io: &CliIo) -> Result<()> {
             compatibility_url,
             spacy_version,
             install_dir,
+            community,
+            list,
+            lang,
+            commercial_only,
+            origin,
+            component,
+            registry_url,
+            offline,
         } => commands::download::run_download(
             &commands::download::DownloadArgs {
                 model,
@@ -1039,6 +1075,14 @@ fn dispatch_command(cmd: TopCommand, io: &CliIo) -> Result<()> {
                 compatibility_url,
                 spacy_version,
                 install_dir,
+                community,
+                list,
+                lang,
+                commercial_only,
+                origin,
+                component,
+                registry_url,
+                offline,
             },
             io,
         ),

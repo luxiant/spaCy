@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use spacy::error::{Result, SpacyError};
 use spacy::training::{Corpus, CorpusConfig, ScoreValue, evaluate_language};
-use spacy::{EntityLinker, LoadOptions, SpanCategorizer, TextCategorizer};
+use spacy::{EntityLinker, SpanCategorizer, TextCategorizer};
 
 use crate::cli_io::CliIo;
-use crate::common::{reject_code_arg, resolve_ops_from_gpu_id};
+use crate::common::{cli_load_model_with_ops, reject_code_arg, resolve_ops_from_gpu_id};
 
 // DD:DQ-221 — Sweep threshold linearly in [0.0, 1.0] across n_trials and optimize the requested numeric score key.
 
@@ -55,13 +55,7 @@ pub fn run_find_threshold(args: &FindThresholdArgs, io: &CliIo) -> Result<()> {
     }
 
     let ops = resolve_ops_from_gpu_id(args.gpu_id)?;
-    let mut nlp = spacy::load_with_options(
-        &args.model,
-        LoadOptions {
-            ops: Some(ops),
-            ..LoadOptions::default()
-        },
-    )?;
+    let mut nlp = cli_load_model_with_ops(&args.model, Some(ops))?;
 
     if !nlp.has_component(&args.pipe_name) {
         return Err(SpacyError::domain(

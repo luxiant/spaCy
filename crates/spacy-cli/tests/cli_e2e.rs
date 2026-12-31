@@ -21,6 +21,8 @@ use spacy::{LoadOptions, SetEntsDefault};
 use spacy_cli::{CliIo, EXIT_ERROR, EXIT_SUCCESS, EXIT_USAGE, run_cli_from_args};
 
 // DD:DQ-228 — Verify all 16 CLI subcommands, full offline lifecycle E2E, binary exit codes, Zip Slip rejection, and Tier 2 Python wire audits.
+// DD:DQ-381 — Exercise offline TcpListener E2E across community listing, SHA-256/size verification, attribution notices, and tamper/failure rejections.
+// DD:DQ-382 — Validate both default MIT CLI and community-segmenters feature pipelines end-to-end offline.
 
 fn temp_workspace(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("spacy_cli_e2e_{}_{}", tag, std::process::id()));
@@ -1352,6 +1354,790 @@ fn tier1_audit_cleanup_1_safety_limits_cli_e2e() {
     );
     assert!(!eval_err.trim().is_empty());
     assert!(!eval_err.contains("DD:"));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn package_pipeline_to_sdist_bytes(
+    work_root: &Path,
+    nlp: &spacy::Language,
+    short_name: &str,
+    version: &str,
+) -> Vec<u8> {
+    let raw_dir = work_root.join(format!("raw_{}_{short_name}_{version}", nlp.lang()));
+    let out_dir = work_root.join(format!("pkg_{}_{short_name}_{version}", nlp.lang()));
+    let _ = fs::remove_dir_all(&raw_dir);
+    let _ = fs::remove_dir_all(&out_dir);
+    fs::create_dir_all(&out_dir).unwrap();
+    nlp.to_disk(&raw_dir, &[]).unwrap();
+
+    run_ok(&[
+        "spacy-resf",
+        "package",
+        raw_dir.to_str().unwrap(),
+        out_dir.to_str().unwrap(),
+        "--name",
+        short_name,
+        "--version",
+        version,
+        "--build",
+        "sdist",
+    ]);
+
+    let full_pkg = format!("{}_{short_name}-{version}", nlp.lang());
+    let sdist_path = out_dir
+        .join(&full_pkg)
+        .join("dist")
+        .join(format!("{full_pkg}.tar.gz"));
+    fs::read(&sdist_path).unwrap()
+}
+
+fn craft_zip_slip_targz_bytes(entry_name: &str, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut gz = GzEncoder::new(&mut out, Compression::default());
+        let mut raw_header = [0u8; 512];
+        let name_bytes = entry_name.as_bytes();
+        raw_header[..name_bytes.len()].copy_from_slice(name_bytes);
+        raw_header[100..108].copy_from_slice(b"0000644\0");
+        raw_header[108..116].copy_from_slice(b"0000000\0");
+        raw_header[116..124].copy_from_slice(b"0000000\0");
+        let size_oct = format!("{:011o}\0", payload.len());
+        raw_header[124..136].copy_from_slice(size_oct.as_bytes());
+        raw_header[136..148].copy_from_slice(b"00000000000\0");
+        raw_header[148..156].copy_from_slice(b"        ");
+        raw_header[156] = b'0';
+        let cksum: u32 = raw_header.iter().map(|&b| u32::from(b)).sum();
+        let ck_str = format!("{cksum:06o}\0 ");
+        raw_header[148..156].copy_from_slice(ck_str.as_bytes());
+        gz.write_all(&raw_header).unwrap();
+        let mut data_block = [0u8; 512];
+        data_block[..payload.len()].copy_from_slice(payload);
+        gz.write_all(&data_block).unwrap();
+        gz.write_all(&[0u8; 1024]).unwrap();
+        gz.finish().unwrap();
+    }
+    out
+}
+
+#[test]
+fn tier1_community_download_tcp_mock_five_scenarios_e2e() {
+    use spacy_community_pipeline::sha256_hex;
+
+    let root = temp_workspace("community_e2e");
+
+    // Build a valid synthetic `xx` community .tar.gz archive via `spacy-resf package`.
+    let mut xx_nlp = spacy::blank("xx").unwrap();
+    xx_nlp.add_pipe("sentencizer", Default::default()).unwrap();
+    let valid_archive = package_pipeline_to_sdist_bytes(&root, &xx_nlp, "comm_demo_sm", "1.0.0");
+    let valid_sha = sha256_hex(&valid_archive);
+    let valid_size = valid_archive.len() as u64;
+
+    // Craft a tampered archive (identical byte length, 1 flipped byte -> SHA-256 mismatch).
+    let mut tampered_archive = valid_archive.clone();
+    let last_idx = tampered_archive.len() - 1;
+    tampered_archive[last_idx] ^= 0xFF;
+    assert_eq!(tampered_archive.len() as u64, valid_size);
+    assert_ne!(sha256_hex(&tampered_archive), valid_sha);
+
+    // Craft a Zip Slip archive whose SHA-256 and size_bytes match its registry entry so it tests post-SHA Zip Slip blocking.
+    let evil_archive = craft_zip_slip_targz_bytes("../community_escaped.txt", b"escaped");
+    let evil_sha = sha256_hex(&evil_archive);
+    let evil_size = evil_archive.len() as u64;
+
+    // Reserve an ephemeral port via a preliminary listener? No — MockHttpServer binds first,
+    // and we can point mirror URLs to a second MockHttpServer hosting the binary payloads!
+    let mut asset_routes = BTreeMap::new();
+    asset_routes.insert(
+        String::from("/assets/xx_comm_demo_sm-1.0.0.tar.gz"),
+        (200, valid_archive),
+    );
+    asset_routes.insert(
+        String::from("/assets/xx_tampered_sm-1.0.0.tar.gz"),
+        (200, tampered_archive),
+    );
+    asset_routes.insert(
+        String::from("/assets/xx_evil_slip_sm-1.0.0.tar.gz"),
+        (200, evil_archive),
+    );
+    let asset_server = MockHttpServer::start(asset_routes);
+    let asset_base = asset_server.base_url();
+
+    let registry_json = format!(
+        r#"{{
+  "schema_version": 1,
+  "generated_at": "2026-12-31T00:00:00Z",
+  "models": [
+    {{
+      "id": "bg_ud_btb_sm-1.0.0",
+      "lang": "bg",
+      "name": "ud_btb_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": ["sentencizer", "tagger"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": ["lang-bg"]
+      }},
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "Cleanroom Maintainers",
+        "source_url": "https://github.com/UniversalDependencies/UD_Bulgarian-BTB",
+        "dataset": "UD_Bulgarian-BTB v2.14"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_comm_demo_sm-1.0.0.tar.gz",
+        "sha256": "{valid_sha}",
+        "size_bytes": {valid_size}
+      }}
+    }},
+    {{
+      "id": "hu_core_news_md-1.0.0",
+      "lang": "hu",
+      "name": "core_news_md",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": ["sentencizer", "ner"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "clitic_split",
+        "required_features": ["lang-hu", "bundled-dicts"]
+      }},
+      "license": "CC-BY-NC-SA-4.0",
+      "commercial_use": false,
+      "provenance": {{
+        "author": "HuSpaCy Project",
+        "source_url": "https://huggingface.co/huspacy",
+        "dataset": "UD_Hungarian-Szeged + NerKor"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_comm_demo_sm-1.0.0.tar.gz",
+        "sha256": "{valid_sha}",
+        "size_bytes": {valid_size}
+      }}
+    }},
+    {{
+      "id": "xx_bad_size_sm-1.0.0",
+      "lang": "xx",
+      "name": "bad_size_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": []
+      }},
+      "license": "MIT",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "Size Mismatch Probe",
+        "source_url": "https://example.org/size-probe",
+        "dataset": "Synthetic Corpus"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_comm_demo_sm-1.0.0.tar.gz",
+        "sha256": "{valid_sha}",
+        "size_bytes": {wrong_size}
+      }}
+    }},
+    {{
+      "id": "xx_comm_demo_sm-1.0.0",
+      "lang": "xx",
+      "name": "comm_demo_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": ["lang-la"]
+      }},
+      "license": "CC-BY-NC-4.0",
+      "commercial_use": false,
+      "provenance": {{
+        "author": "Cleanroom Demo Lab",
+        "source_url": "https://example.org/xx-comm-demo",
+        "dataset": "UD_Multilingual-Demo v2.14"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_comm_demo_sm-1.0.0.tar.gz",
+        "sha256": "{valid_sha}",
+        "size_bytes": {valid_size}
+      }}
+    }},
+    {{
+      "id": "xx_evil_slip_sm-1.0.0",
+      "lang": "xx",
+      "name": "evil_slip_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": []
+      }},
+      "license": "MIT",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "ZipSlip Probe",
+        "source_url": "https://example.org/zipslip-probe",
+        "dataset": "Synthetic Corpus"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_evil_slip_sm-1.0.0.tar.gz",
+        "sha256": "{evil_sha}",
+        "size_bytes": {evil_size}
+      }}
+    }},
+    {{
+      "id": "xx_tampered_sm-1.0.0",
+      "lang": "xx",
+      "name": "tampered_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": []
+      }},
+      "license": "MIT",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "Tamper Probe",
+        "source_url": "https://example.org/tamper-probe",
+        "dataset": "Synthetic Corpus"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/xx_tampered_sm-1.0.0.tar.gz",
+        "sha256": "{valid_sha}",
+        "size_bytes": {valid_size}
+      }}
+    }}
+  ]
+}}"#,
+        wrong_size = valid_size + 32,
+    );
+
+    let oversized_registry = vec![b' '; 10 * 1024 * 1024 + 512];
+    let mut reg_routes = BTreeMap::new();
+    reg_routes.insert(
+        String::from("/registry.json"),
+        (200, registry_json.into_bytes()),
+    );
+    reg_routes.insert(
+        String::from("/huge_registry.json"),
+        (200, oversized_registry),
+    );
+    reg_routes.insert(
+        String::from("/error500_registry.json"),
+        (500, b"Internal Server Error".to_vec()),
+    );
+    let reg_server = MockHttpServer::start(reg_routes);
+    let reg_url = format!("{}/registry.json", reg_server.base_url());
+    let huge_reg_url = format!("{}/huge_registry.json", reg_server.base_url());
+    let err500_reg_url = format!("{}/error500_registry.json", reg_server.base_url());
+
+    // =========================================================================
+    // Scenario 1: --community --list filtering, --offline snapshot, flag misuse, and bare download exit 2
+    // =========================================================================
+    let (list_all, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "--list",
+        "--registry-url",
+        &reg_url,
+    ]);
+    assert!(list_all.contains("bg_ud_btb_sm-1.0.0"));
+    assert!(list_all.contains("hu_core_news_md-1.0.0"));
+    assert!(list_all.contains("xx_comm_demo_sm-1.0.0"));
+
+    let (list_hu, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "--list",
+        "--lang",
+        "hu",
+        "--registry-url",
+        &reg_url,
+    ]);
+    assert!(list_hu.contains("hu_core_news_md-1.0.0"));
+    assert!(!list_hu.contains("bg_ud_btb_sm-1.0.0"));
+
+    let (list_comm, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "--list",
+        "--commercial-only",
+        "--origin",
+        "cleanroom",
+        "--component",
+        "tagger",
+        "--registry-url",
+        &reg_url,
+    ]);
+    assert!(list_comm.contains("bg_ud_btb_sm-1.0.0"));
+    assert!(!list_comm.contains("hu_core_news_md-1.0.0"));
+    assert!(!list_comm.contains("xx_comm_demo_sm-1.0.0"));
+
+    let (offline_out, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "--list",
+        "--offline",
+    ]);
+    assert!(offline_out.contains("ID"));
+    assert!(offline_out.contains("COMMERCIAL"));
+
+    // Invalid flag combinations -> exit 1, zero DD: leak.
+    for bad_args in [
+        &["spacy-resf", "download", "en_core_web_sm", "--list"][..],
+        &["spacy-resf", "download", "en_core_web_sm", "--lang", "hu"][..],
+        &[
+            "spacy-resf",
+            "download",
+            "en_core_web_sm",
+            "--commercial-only",
+        ][..],
+        &[
+            "spacy-resf",
+            "download",
+            "en_core_web_sm",
+            "--origin",
+            "mirrored",
+        ][..],
+        &[
+            "spacy-resf",
+            "download",
+            "en_core_web_sm",
+            "--component",
+            "ner",
+        ][..],
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "xx_comm_demo_sm",
+            "--offline",
+        ][..],
+    ] {
+        let (_, stderr) = run_expect_code(bad_args, EXIT_ERROR);
+        assert!(!stderr.trim().is_empty());
+        assert!(!stderr.contains("DD:"), "DD: leaked in stderr: {stderr}");
+    }
+
+    // Bare `spacy-resf download` without arguments preserves clap EXIT_USAGE (2).
+    let (_, usage_err) = run_expect_code(&["spacy-resf", "download"], EXIT_USAGE);
+    assert!(!usage_err.contains("DD:"));
+
+    // =========================================================================
+    // Scenario 2: Valid download -> SHA-256 & size pass -> license/NC warning/features -> install -> load roundtrip
+    // =========================================================================
+    let ok_install_dir = root.join("installed_ok");
+    let (dl_out, dl_err) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "xx_comm_demo_sm",
+        "--registry-url",
+        &reg_url,
+        "--install-dir",
+        ok_install_dir.to_str().unwrap(),
+    ]);
+    assert!(dl_err.is_empty());
+    assert!(dl_out.contains("xx_comm_demo_sm-1.0.0"));
+    assert!(dl_out.contains("cleanroom"));
+    assert!(dl_out.contains("Cleanroom Demo Lab"));
+    assert!(dl_out.contains("https://example.org/xx-comm-demo"));
+    assert!(dl_out.contains("UD_Multilingual-Demo v2.14"));
+    assert!(dl_out.contains("CC-BY-NC-4.0"));
+    assert!(dl_out.contains("WARNING: Non-commercial restriction"));
+    assert!(dl_out.contains("lang-la"));
+    assert!(
+        ok_install_dir
+            .join("xx_comm_demo_sm")
+            .join("meta.json")
+            .is_file()
+    );
+    assert!(
+        ok_install_dir
+            .join("xx_comm_demo_sm")
+            .join("xx_comm_demo_sm-1.0.0")
+            .join("config.cfg")
+            .is_file()
+    );
+
+    let loaded_xx = spacy::load_with_options(
+        "xx_comm_demo_sm",
+        LoadOptions {
+            search_paths: vec![ok_install_dir.clone()],
+            ..LoadOptions::default()
+        },
+    )
+    .unwrap();
+    let xx_doc = loaded_xx.call("First sentence. Second sentence.").unwrap();
+    assert_eq!(xx_doc.sents().unwrap().len(), 2);
+
+    // =========================================================================
+    // Scenario 3: Tampered archive SHA-256 mismatch -> exit 1, no DD:, no temp or install dirs created
+    // =========================================================================
+    let tampered_install_dir = root.join("installed_tampered");
+    let (_, tamper_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "xx_tampered_sm",
+            "--registry-url",
+            &reg_url,
+            "--install-dir",
+            tampered_install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(tamper_err.contains("SHA-256"));
+    assert!(!tamper_err.contains("DD:"));
+    assert!(
+        !tampered_install_dir.exists(),
+        "install_dir must not be created when SHA-256 verification fails"
+    );
+
+    // =========================================================================
+    // Scenario 4: size_bytes mismatch, Zip Slip ../ archive, and > 10 MiB metadata limit rejection
+    // =========================================================================
+    let size_install_dir = root.join("installed_bad_size");
+    let (_, size_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "xx_bad_size_sm",
+            "--registry-url",
+            &reg_url,
+            "--install-dir",
+            size_install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(size_err.contains("size mismatch") || size_err.contains("bytes"));
+    assert!(!size_err.contains("DD:"));
+    assert!(!size_install_dir.exists());
+
+    let slip_install_dir = root.join("installed_evil_slip");
+    let (_, slip_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "xx_evil_slip_sm",
+            "--registry-url",
+            &reg_url,
+            "--install-dir",
+            slip_install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(slip_err.contains("Unsafe"));
+    assert!(!slip_err.contains("DD:"));
+    assert!(!root.join("community_escaped.txt").exists());
+    assert!(!slip_install_dir.exists());
+
+    let huge_install_dir = root.join("installed_huge_meta");
+    let (_, huge_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "xx_comm_demo_sm",
+            "--registry-url",
+            &huge_reg_url,
+            "--install-dir",
+            huge_install_dir.to_str().unwrap(),
+        ],
+        EXIT_ERROR,
+    );
+    assert!(
+        huge_err.contains("limit") || huge_err.contains("exceed") || huge_err.contains("10485760"),
+        "expected metadata byte-cap error, got: {huge_err}"
+    );
+    assert!(!huge_err.contains("DD:"));
+    assert!(!huge_install_dir.exists());
+
+    // =========================================================================
+    // Scenario 5: Remote registry connection refusal & HTTP 500 reject without silent snapshot fallback
+    // =========================================================================
+    let closed_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let dead_addr = closed_listener.local_addr().unwrap();
+    drop(closed_listener);
+    let dead_url = format!("http://{dead_addr}/registry.json");
+
+    let (_, conn_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "--list",
+            "--registry-url",
+            &dead_url,
+        ],
+        EXIT_ERROR,
+    );
+    assert!(
+        conn_err.contains("--offline"),
+        "expected --offline hint on remote connection failure, got: {conn_err}"
+    );
+    assert!(!conn_err.contains("DD:"));
+
+    let (_, http500_err) = run_expect_code(
+        &[
+            "spacy-resf",
+            "download",
+            "--community",
+            "--list",
+            "--registry-url",
+            &err500_reg_url,
+        ],
+        EXIT_ERROR,
+    );
+    assert!(http500_err.contains("--offline"));
+    assert!(!http500_err.contains("DD:"));
+
+    reg_server.shutdown();
+    asset_server.shutdown();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(feature = "community-segmenters")]
+#[test]
+fn tier1_community_segmenters_download_load_and_cli_apply_e2e() {
+    use spacy_community_pipeline::{
+        CommunityLoadOptions, blank_community, load_community_model_with_options, sha256_hex,
+    };
+
+    let root = temp_workspace("community_seg_e2e");
+
+    // Package Archetype A Bulgarian (bg) and Archetype B Hungarian (hu v1.0.0 and v1.2.0) pipelines.
+    let mut bg_nlp = blank_community("bg").unwrap();
+    bg_nlp.add_pipe("sentencizer", Default::default()).unwrap();
+    let bg_bytes = package_pipeline_to_sdist_bytes(&root, &bg_nlp, "ud_btb_sm", "1.0.0");
+    let bg_sha = sha256_hex(&bg_bytes);
+    let bg_size = bg_bytes.len() as u64;
+
+    let mut hu_nlp = blank_community("hu").unwrap();
+    hu_nlp.add_pipe("sentencizer", Default::default()).unwrap();
+    let hu_v10_bytes = package_pipeline_to_sdist_bytes(&root, &hu_nlp, "core_news_sm", "1.0.0");
+    let hu_v10_sha = sha256_hex(&hu_v10_bytes);
+    let hu_v10_size = hu_v10_bytes.len() as u64;
+
+    let hu_v12_bytes = package_pipeline_to_sdist_bytes(&root, &hu_nlp, "core_news_sm", "1.2.0");
+    let hu_v12_sha = sha256_hex(&hu_v12_bytes);
+    let hu_v12_size = hu_v12_bytes.len() as u64;
+
+    let mut asset_routes = BTreeMap::new();
+    asset_routes.insert(
+        String::from("/assets/bg_ud_btb_sm-1.0.0.tar.gz"),
+        (200, bg_bytes),
+    );
+    asset_routes.insert(
+        String::from("/assets/hu_core_news_sm-1.0.0.tar.gz"),
+        (200, hu_v10_bytes),
+    );
+    asset_routes.insert(
+        String::from("/assets/hu_core_news_sm-1.2.0.tar.gz"),
+        (200, hu_v12_bytes),
+    );
+    let asset_server = MockHttpServer::start(asset_routes);
+    let asset_base = asset_server.base_url();
+
+    let registry_json = format!(
+        r#"{{
+  "schema_version": 1,
+  "generated_at": "2026-12-31T00:00:00Z",
+  "models": [
+    {{
+      "id": "bg_ud_btb_sm-1.0.0",
+      "lang": "bg",
+      "name": "ud_btb_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": ["lang-bg"]
+      }},
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "UD Bulgarian Maintainers",
+        "source_url": "https://github.com/UniversalDependencies/UD_Bulgarian-BTB",
+        "dataset": "UD_Bulgarian-BTB v2.14"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/bg_ud_btb_sm-1.0.0.tar.gz",
+        "sha256": "{bg_sha}",
+        "size_bytes": {bg_size}
+      }}
+    }},
+    {{
+      "id": "hu_core_news_sm-1.0.0",
+      "lang": "hu",
+      "name": "core_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "clitic_split",
+        "required_features": ["lang-hu", "bundled-dicts"]
+      }},
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "HuSpaCy Project",
+        "source_url": "https://huggingface.co/huspacy",
+        "dataset": "UD_Hungarian-Szeged"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/hu_core_news_sm-1.0.0.tar.gz",
+        "sha256": "{hu_v10_sha}",
+        "size_bytes": {hu_v10_size}
+      }}
+    }},
+    {{
+      "id": "hu_core_news_sm-1.2.0",
+      "lang": "hu",
+      "name": "core_news_sm",
+      "version": "1.2.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": ["sentencizer"],
+      "runtime_tier": "core",
+      "tokenizer_backend": {{
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "clitic_split",
+        "required_features": ["lang-hu", "bundled-dicts"]
+      }},
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {{
+        "author": "HuSpaCy Project",
+        "source_url": "https://huggingface.co/huspacy",
+        "dataset": "UD_Hungarian-Szeged"
+      }},
+      "mirror": {{
+        "url": "{asset_base}/assets/hu_core_news_sm-1.2.0.tar.gz",
+        "sha256": "{hu_v12_sha}",
+        "size_bytes": {hu_v12_size}
+      }}
+    }}
+  ]
+}}"#
+    );
+
+    let mut reg_routes = BTreeMap::new();
+    reg_routes.insert(
+        String::from("/registry.json"),
+        (200, registry_json.into_bytes()),
+    );
+    let reg_server = MockHttpServer::start(reg_routes);
+    let reg_url = format!("{}/registry.json", reg_server.base_url());
+
+    let install_dir = root.join("community_installed");
+    let (bg_out, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "bg_ud_btb_sm",
+        "--registry-url",
+        &reg_url,
+        "--install-dir",
+        install_dir.to_str().unwrap(),
+    ]);
+    assert!(bg_out.contains("bg_ud_btb_sm-1.0.0"));
+
+    // Prefix query `hu_core_news_sm` resolves latest compatible version 1.2.0!
+    let (hu_out, _) = run_ok(&[
+        "spacy-resf",
+        "download",
+        "--community",
+        "hu_core_news_sm",
+        "--registry-url",
+        &reg_url,
+        "--install-dir",
+        install_dir.to_str().unwrap(),
+    ]);
+    assert!(hu_out.contains("hu_core_news_sm-1.2.0"));
+    assert!(hu_out.contains("lang-hu, bundled-dicts"));
+
+    reg_server.shutdown();
+    asset_server.shutdown();
+
+    // Load both via load_community_model_with_options and verify lossless tokenization.
+    let loaded_bg = load_community_model_with_options(
+        "bg_ud_btb_sm",
+        CommunityLoadOptions::new().with_search_paths(vec![install_dir.clone()]),
+    )
+    .unwrap();
+    let bg_text = "София е столицата на България. Здравей!";
+    let bg_doc = loaded_bg.call(bg_text).unwrap();
+    assert_eq!(bg_doc.text(), bg_text);
+    assert_eq!(bg_doc.sents().unwrap().len(), 2);
+
+    let loaded_hu = load_community_model_with_options(
+        "hu_core_news_sm",
+        CommunityLoadOptions::new().with_search_paths(vec![install_dir.clone()]),
+    )
+    .unwrap();
+    let hu_text = "Tudod-e, hogy a víz 100°C-ben forr? Budapest szép város.";
+    let hu_doc = loaded_hu.call(hu_text).unwrap();
+    assert_eq!(hu_doc.text(), hu_text);
+    assert_eq!(hu_doc.sents().unwrap().len(), 2);
+
+    // Run `spacy-resf info` and `spacy-resf apply` directly on the installed Hungarian community model!
+    let hu_installed_path = install_dir.join("hu_core_news_sm");
+    let (info_out, _) = run_ok(&["spacy-resf", "info", hu_installed_path.to_str().unwrap()]);
+    assert!(info_out.contains("1.2.0"));
+
+    let jsonl_in = root.join("hu_in.jsonl");
+    fs::write(&jsonl_in, format!("{{\"text\": \"{hu_text}\"}}\n")).unwrap();
+    let spacy_out = root.join("hu_out.spacy");
+    run_ok(&[
+        "spacy-resf",
+        "apply",
+        hu_installed_path.to_str().unwrap(),
+        jsonl_in.to_str().unwrap(),
+        spacy_out.to_str().unwrap(),
+    ]);
+    let out_bin = DocBin::from_disk(&spacy_out).unwrap();
+    assert_eq!(out_bin.len(), 1);
 
     let _ = fs::remove_dir_all(&root);
 }

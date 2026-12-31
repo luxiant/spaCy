@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use spacy::LoadOptions;
 use spacy::error::{Result, SpacyError};
 use spacy::serde::write_json;
 use spacy::tokens::{Doc, ExtValue, UserDataKey};
@@ -15,7 +14,7 @@ use spacy::training::{
 use spacy_displacy::{DisplacyStyle, RenderOptions, render_docs};
 
 use crate::cli_io::CliIo;
-use crate::common::{reject_code_arg, resolve_ops_from_gpu_id};
+use crate::common::{cli_load_model_with_ops, reject_code_arg, resolve_ops_from_gpu_id};
 
 // DD:DQ-222 — Delegate evaluate 1:1 to spacy::load_with_options, Corpus, evaluate_language, and spacy_displacy.
 // DD:DQ-223 — Support --output JSON, --per-component, and --displacy-path (parses.html, entities.html, spans.html).
@@ -68,13 +67,7 @@ pub fn run_evaluate(args: &EvaluateArgs, io: &CliIo) -> Result<()> {
         )));
     }
 
-    let nlp = spacy::load_with_options(
-        &args.model,
-        LoadOptions {
-            ops: Some(ops),
-            ..LoadOptions::default()
-        },
-    )?;
+    let nlp = cli_load_model_with_ops(&args.model, Some(ops))?;
 
     let mut corpus_cfg = CorpusConfig::new(args.data_path.clone());
     corpus_cfg.gold_preproc = args.gold_preproc;

@@ -9,9 +9,13 @@ use std::sync::Arc;
 use spacy::Ops;
 use spacy::config::{Config, ConfigValue};
 use spacy::error::{Result, SpacyError};
+use spacy::lang::LanguageRegistry;
+use spacy::registry::RegistryHub;
+use spacy::{Language, LoadOptions};
 
 // DD:DQ-220 — Enforce strict dot-path override parsing, non-fallback --gpu-id resolution, and 0/1/2 exit codes.
 // DD:DQ-222 — Reject dynamic Python --code/-c loading explicitly with SpacyError::InvalidInput.
+// DD:DQ-378 — Inject community_language_registry and community_registry_hub into CLI execution commands when community-segmenters is enabled.
 
 /// Process exit code on success.
 pub const EXIT_SUCCESS: u8 = 0;
@@ -251,6 +255,102 @@ pub fn format_cli_error(err: &SpacyError) -> String {
     format!("Error: {err}")
 }
 
+/// Build the CLI [`LanguageRegistry`], merging community languages when the
+/// `community-segmenters` feature is active.
+pub(crate) fn cli_language_registry() -> Result<LanguageRegistry> {
+    #[cfg(feature = "community-segmenters")]
+    {
+        spacy_community_pipeline::community_language_registry()
+    }
+    #[cfg(not(feature = "community-segmenters"))]
+    {
+        spacy::builtin_language_registry()
+    }
+}
+
+/// Build the CLI training [`RegistryHub`], merging community `@tokenizers` onto
+/// `builtin_training_registry_hub` when `community-segmenters` is active so
+/// `@optimizers`, `@schedules`, and `@scorers` remain intact.
+pub(crate) fn cli_training_registry_hub() -> Result<RegistryHub> {
+    #[cfg(feature = "community-segmenters")]
+    {
+        let mut hub = spacy::training::builtin_training_registry_hub()?;
+        spacy_community_pipeline::register_community_registries(&mut hub)?;
+        Ok(hub)
+    }
+    #[cfg(not(feature = "community-segmenters"))]
+    {
+        spacy::training::builtin_training_registry_hub()
+    }
+}
+
+/// Load a [`Language`] pipeline for CLI inference/evaluation commands, injecting
+/// community language and tokenizer registries when `community-segmenters` is active.
+pub(crate) fn cli_load_model_with_ops(
+    model: impl AsRef<Path>,
+    ops: Option<Arc<dyn Ops>>,
+) -> Result<Language> {
+    #[cfg(feature = "community-segmenters")]
+    {
+        let lang_reg = spacy_community_pipeline::community_language_registry()?;
+        let hub = spacy_community_pipeline::community_registry_hub()?;
+        spacy::load_with_options(
+            model,
+            LoadOptions {
+                ops,
+                language_registry: Some(&lang_reg),
+                registry_hub: Some(&hub),
+                ..LoadOptions::default()
+            },
+        )
+    }
+    #[cfg(not(feature = "community-segmenters"))]
+    {
+        spacy::load_with_options(
+            model,
+            LoadOptions {
+                ops,
+                ..LoadOptions::default()
+            },
+        )
+    }
+}
+
+/// Construct a blank [`Language`] pipeline for CLI conversion helpers, supporting
+/// community languages when `community-segmenters` is active.
+pub(crate) fn cli_blank_model(lang: &str) -> Result<Language> {
+    #[cfg(feature = "community-segmenters")]
+    {
+        spacy_community_pipeline::blank_community(lang)
+    }
+    #[cfg(not(feature = "community-segmenters"))]
+    {
+        spacy::blank(lang)
+    }
+}
+
+/// Restore a serialized [`Language`] directory from disk for `package` validation,
+/// injecting community registries when `community-segmenters` is active.
+pub(crate) fn cli_load_from_disk(path: impl AsRef<Path>) -> Result<Language> {
+    #[cfg(feature = "community-segmenters")]
+    {
+        let lang_reg = spacy_community_pipeline::community_language_registry()?;
+        let hub = spacy_community_pipeline::community_registry_hub()?;
+        spacy::load_from_disk_with_options(
+            path,
+            spacy::FromConfigOptions {
+                lang_registry: Some(&lang_reg),
+                registry_hub: Some(&hub),
+                ..spacy::FromConfigOptions::default()
+            },
+        )
+    }
+    #[cfg(not(feature = "community-segmenters"))]
+    {
+        spacy::load_from_disk(path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +431,29 @@ mod tests {
         let err = reject_code_arg(Some(Path::new("custom.py"))).unwrap_err();
         assert!(matches!(err, SpacyError::InvalidInput(_)));
         assert!(!format_cli_error(&err).contains("DD:"));
+    }
+
+    #[cfg(feature = "community-segmenters")]
+    #[test]
+    fn community_segmenters_cli_helpers_preserve_training_hub_and_enable_13_languages() {
+        let lang_reg = cli_language_registry().unwrap();
+        for iso in spacy_community_pipeline::COMMUNITY_TARGET_LANGUAGES {
+            assert!(lang_reg.contains(iso), "missing language {iso}");
+        }
+        assert!(lang_reg.contains("en"));
+        assert!(lang_reg.contains("xx"));
+
+        let hub = cli_training_registry_hub().unwrap();
+        assert!(hub.contains(
+            "tokenizers",
+            spacy_community_pipeline::SEGMENTER_TOKENIZER_FACTORY_NAME
+        ));
+        assert!(hub.contains("optimizers", "Adam.v1"));
+        assert!(hub.contains("schedules", "compounding.v1"));
+        assert!(hub.contains("scorers", "spacy.ner_scorer.v1"));
+
+        let blank_hu = cli_blank_model("hu").unwrap();
+        let doc = blank_hu.call("Budapest szép város.").unwrap();
+        assert_eq!(doc.text(), "Budapest szép város.");
     }
 }

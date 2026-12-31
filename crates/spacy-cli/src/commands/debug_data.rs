@@ -8,11 +8,13 @@ use spacy::config::{ConfigSection, ConfigValue};
 use spacy::error::{Result, SpacyError};
 use spacy::training::{
     Corpus, CorpusConfig, Example, InitNlpOptions, JsonlCorpus, PlainTextCorpus,
-    builtin_training_registry_hub, get_sourced_components, init_nlp_with_options,
+    get_sourced_components, init_nlp_with_options,
 };
 
 use crate::cli_io::CliIo;
-use crate::common::{load_config_with_overrides, reject_code_arg};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides, reject_code_arg,
+};
 
 // DD:DQ-221 — Validate training and development corpora against upstream spaCy debug data thresholds.
 
@@ -46,7 +48,8 @@ pub struct DebugDataArgs {
 pub fn run_debug_data(args: &DebugDataArgs, io: &CliIo) -> Result<()> {
     reject_code_arg(args.code_path.as_deref())?;
     let raw_cfg = load_config_with_overrides(&args.config_path, &args.overrides)?;
-    let hub = builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
     let sourced = get_sourced_components(&raw_cfg);
     let interpolated = raw_cfg.interpolate()?;
 
@@ -80,6 +83,7 @@ pub fn run_debug_data(args: &DebugDataArgs, io: &CliIo) -> Result<()> {
     let nlp = init_nlp_with_options(
         &raw_cfg,
         InitNlpOptions {
+            language_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..InitNlpOptions::default()
         },

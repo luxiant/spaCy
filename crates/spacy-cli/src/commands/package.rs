@@ -10,7 +10,7 @@ use spacy::serde::{json_dumps, read_json};
 
 use crate::cli_io::CliIo;
 use crate::commands::archive::create_deterministic_targz;
-use crate::common::{reject_code_paths, string_to_list};
+use crate::common::{cli_load_from_disk, reject_code_paths, string_to_list};
 
 // DD:DQ-225 — Validate config.cfg/meta.json (lang, name, version, PEP 426), assemble nested layout, build deterministic dist/.tar.gz, and reject wheel.
 
@@ -97,7 +97,7 @@ pub fn run_package(args: &PackageArgs, io: &CliIo) -> Result<()> {
     }
 
     // Validate model loadability and read meta.json.
-    let nlp = spacy::load_from_disk(&args.input_dir)?;
+    let nlp = cli_load_from_disk(&args.input_dir)?;
     let mut meta: LanguageMeta = read_json(&meta_path)?;
     if let Some(name_override) = &args.name {
         meta.name = name_override.clone();

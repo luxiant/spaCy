@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use spacy::PipeOptions;
 use spacy::error::{Result, SpacyError};
 use spacy::training::{Corpus, CorpusConfig};
-use spacy::{LoadOptions, PipeOptions};
 
 use crate::cli_io::CliIo;
-use crate::common::{reject_code_arg, resolve_ops_from_gpu_id};
+use crate::common::{cli_load_model_with_ops, reject_code_arg, resolve_ops_from_gpu_id};
 
 // DD:DQ-222 — Delegate benchmark speed pipeline execution to spacy::load_with_options and Language::pipe_with_options.
 // DD:DQ-223 — Measure warmup and batch throughput (WPS and DPS) using std::time::Instant, rejecting empty corpus or batch_size == 0.
@@ -57,13 +57,7 @@ pub fn run_benchmark_speed(args: &BenchmarkSpeedArgs, io: &CliIo) -> Result<()> 
     }
 
     let ops = resolve_ops_from_gpu_id(args.gpu_id)?;
-    let nlp = spacy::load_with_options(
-        &args.model,
-        LoadOptions {
-            ops: Some(ops),
-            ..LoadOptions::default()
-        },
-    )?;
+    let nlp = cli_load_model_with_ops(&args.model, Some(ops))?;
 
     let batch_size = args.batch_size.unwrap_or(nlp.batch_size()).max(1);
     let corpus = Corpus::new(CorpusConfig::new(args.data_path.clone()));

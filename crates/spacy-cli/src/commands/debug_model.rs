@@ -6,9 +6,7 @@ use std::path::PathBuf;
 use spacy::config::ConfigValue;
 use spacy::error::{Result, SpacyError};
 use spacy::thinc::Model;
-use spacy::training::{
-    Example, InitNlpOptions, builtin_training_registry_hub, init_nlp_with_options, update_language,
-};
+use spacy::training::{Example, InitNlpOptions, init_nlp_with_options, update_language};
 use spacy::{
     DependencyParser, EditTreeLemmatizer, EntityLinker, EntityRecognizer, Language, Morphologizer,
     Senter, SpanCategorizer, Tagger, TextCategorizer, Tok2Vec, TrainablePipe,
@@ -16,7 +14,10 @@ use spacy::{
 
 use crate::cli_io::CliIo;
 use crate::commands::debug_data::load_corpus_examples;
-use crate::common::{load_config_with_overrides, resolve_ops_from_gpu_id, string_to_list};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides,
+    resolve_ops_from_gpu_id, string_to_list,
+};
 
 // DD:DQ-221 — Inspect Thinc Model structure, dimensions, parameters, gradients, and training steps for debug model.
 
@@ -56,7 +57,8 @@ pub fn run_debug_model(args: &DebugModelArgs, io: &CliIo) -> Result<()> {
     let ops = resolve_ops_from_gpu_id(args.gpu_id)?;
     let raw_cfg = load_config_with_overrides(&args.config_path, &args.overrides)?;
     let interpolated = raw_cfg.interpolate()?;
-    let hub = builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
 
     let mut layer_filter: Vec<usize> = Vec::new();
     for item in string_to_list(&args.layers) {
@@ -70,6 +72,7 @@ pub fn run_debug_model(args: &DebugModelArgs, io: &CliIo) -> Result<()> {
     let mut nlp = spacy::from_config_with_options(
         &interpolated,
         spacy::FromConfigOptions {
+            lang_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..spacy::FromConfigOptions::default()
         },
@@ -91,6 +94,7 @@ pub fn run_debug_model(args: &DebugModelArgs, io: &CliIo) -> Result<()> {
     let mut initialized_nlp = init_nlp_with_options(
         &raw_cfg,
         InitNlpOptions {
+            language_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ops: Some(ops),
             ..InitNlpOptions::default()

@@ -6,12 +6,13 @@ use std::path::PathBuf;
 
 use spacy::config::ConfigValue;
 use spacy::error::{Result, SpacyError};
-use spacy::training::{
-    PretrainOptions, builtin_training_registry_hub, parse_resume_epoch, pretrain_with_options,
-};
+use spacy::training::{PretrainOptions, parse_resume_epoch, pretrain_with_options};
 
 use crate::cli_io::CliIo;
-use crate::common::{load_config_with_overrides, reject_code_arg, resolve_ops_from_gpu_id};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides, reject_code_arg,
+    resolve_ops_from_gpu_id,
+};
 
 // DD:DQ-222 — Delegate pretrain 1:1 to spacy::pretrain_with_options with --code rejection and CliIo reporting.
 // DD:DQ-223 — Validate [pretraining], --resume-path, --epoch-resume, and save non-interpolated config.cfg.
@@ -78,7 +79,8 @@ pub fn run_pretrain(args: &PretrainArgs, io: &CliIo) -> Result<()> {
     raw_cfg.to_file(args.output_dir.join("config.cfg"))?;
     io.println("Saved config file in the output directory.")?;
 
-    let hub = builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
     let summary = pretrain_with_options(
         &raw_cfg,
         &args.output_dir,
@@ -87,6 +89,7 @@ pub fn run_pretrain(args: &PretrainArgs, io: &CliIo) -> Result<()> {
             epoch_resume: args.epoch_resume,
             skip_last: args.skip_last,
             ops: Some(ops),
+            language_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..PretrainOptions::default()
         },

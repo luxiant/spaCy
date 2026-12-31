@@ -10,7 +10,10 @@ use spacy::training::get_sourced_components;
 use spacy::util::get_lang_class;
 
 use crate::cli_io::CliIo;
-use crate::common::{load_config_with_overrides, reject_code_arg, string_to_list};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides, reject_code_arg,
+    string_to_list,
+};
 
 // DD:DQ-221 — Implement static init config builder and static Config::merge fill-config without runtime reflection.
 // DD:rej:reflection-fill-config — Fill missing config entries statically via default_config and FactoryMeta::default_config.
@@ -115,8 +118,8 @@ pub fn run_init_config(args: &InitConfigArgs, io: &CliIo) -> Result<()> {
         )));
     }
 
-    // Validate language code against built-in languages/aliases.
-    let lang_spec = get_lang_class(&args.lang)?;
+    // Validate language code against active CLI language registry and built-in aliases.
+    let lang_spec = resolve_cli_lang_spec(&args.lang)?;
     let lang = lang_spec.lang_code();
 
     let raw_components = string_to_list(&args.pipeline);
@@ -246,11 +249,13 @@ pub fn build_init_config(
     populate_default_score_weights(&mut filled, components);
 
     // Validate the resulting config by assembling a Language pipeline.
-    let hub = spacy::training::builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
     let interpolated = filled.interpolate()?;
     let _nlp = spacy::from_config_with_options(
         &interpolated,
         spacy::FromConfigOptions {
+            lang_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..spacy::FromConfigOptions::default()
         },
@@ -449,7 +454,23 @@ pub fn fill_config_static(
     io: &CliIo,
     silent: bool,
 ) -> Result<Config> {
-    let defaults = spacy::defaults::default_config()?;
+    let lang_reg = cli_language_registry()?;
+    let mut defaults = spacy::defaults::default_config()?;
+    if base_cfg.get_section("nlp.tokenizer").is_err()
+        && let Ok(ConfigValue::String(cfg_lang)) = base_cfg.get_value("nlp.lang")
+    {
+        let resolved_code = if lang_reg.contains(cfg_lang) {
+            Some(cfg_lang.as_str())
+        } else {
+            let canon = spacy::resolve_lang_alias(cfg_lang);
+            lang_reg.contains(canon).then_some(canon)
+        };
+        if let Some(code) = resolved_code
+            && let Ok(spec) = lang_reg.get(code)
+        {
+            defaults = defaults.merge(&spec.defaults().config)?;
+        }
+    }
     let mut merged = defaults.merge(base_cfg)?;
 
     // Merge static FactoryMeta::default_config underneath each non-sourced component section.
@@ -503,10 +524,11 @@ pub fn fill_config_static(
     // Validate interpolation (and validate non-sourced pipeline assembly).
     let interpolated = merged.interpolate()?;
     if sourced_names.is_empty() {
-        let hub = spacy::training::builtin_training_registry_hub()?;
+        let hub = cli_training_registry_hub()?;
         let _nlp = spacy::from_config_with_options(
             &interpolated,
             spacy::FromConfigOptions {
+                lang_registry: Some(&lang_reg),
                 registry_hub: Some(&hub),
                 ..spacy::FromConfigOptions::default()
             },
@@ -514,6 +536,18 @@ pub fn fill_config_static(
     }
 
     Ok(merged)
+}
+
+fn resolve_cli_lang_spec(raw_lang: &str) -> Result<std::sync::Arc<dyn spacy::LanguageSpec>> {
+    let lang_reg = cli_language_registry()?;
+    if lang_reg.contains(raw_lang) {
+        return lang_reg.get(raw_lang);
+    }
+    let canon = spacy::resolve_lang_alias(raw_lang);
+    if lang_reg.contains(canon) {
+        return lang_reg.get(canon);
+    }
+    get_lang_class(raw_lang)
 }
 
 fn write_config_output(

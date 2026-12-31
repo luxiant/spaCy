@@ -32,10 +32,15 @@ workspace = true
 default = []
 cuda = ["spacy-resf/cuda"]
 apple-accelerate = ["spacy-resf/apple-accelerate"]
+community-segmenters = [
+    "spacy-resf-community-pipeline/all-community-languages",
+    "spacy-resf-community-pipeline/bundled-dicts",
+]
 
 [dependencies]
 spacy-resf = { version = "1.0.0", path = "../.." }
 spacy-resf-displacy = { workspace = true }
+spacy-resf-community-pipeline = { workspace = true }
 serde = { workspace = true }
 flate2 = { workspace = true }
 clap = { workspace = true }

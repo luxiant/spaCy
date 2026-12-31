@@ -33,6 +33,22 @@
       "reopen_trigger": "후속 ML·텐서 아크에서 텐서 데이터 구조가 확정되고 기존 spaCy 모델 가중치나 단어 벡터의 MessagePack 적재를 구현할 때 재개한다.",
       "state": "닫힘",
       "source": "infra-1 (2026-12-09)"
+    },
+    {
+      "id": "O-5",
+      "title": "2차 트랜스포머 기반 커뮤니티 모델군(he 및 각 언어 _trf) 편입 이연",
+      "reason": "히브리어 HebSpacy(he_ner_news_trf)와 각 언어 _trf 변형(hu, tr, fa, tl, bg 등)은 PyTorch .bin 가중치의 safetensors 무손실 변환 절차와 spacy-resf-transformers 오프라인 추론 패리티 검증이 선행되어야 하므로 CPU 하이브리드 중심의 lang-archive 아크에서 분리한다.",
+      "reopen_trigger": "lang-archive CPU 하이브리드 아크가 종결된 뒤 _trf 커뮤니티 모델의 safetensors 변환 및 spacy-resf-transformers 연동을 다루는 후속 트랜스포머 커뮤니티 아크가 개막될 때",
+      "state": "살아 있음",
+      "source": "lang-archive-1 (2026-12-31)"
+    },
+    {
+      "id": "O-6",
+      "title": "제외 언어군 3종(lv, grc, bn) 커뮤니티 모델 편입 이연",
+      "reason": "라트비아어(lv, LV_RoBERTa_Large)는 대형 트랜스포머 단독 모델이고, 고대 그리스어(grc, OdyCy·greCy)는 morpheme_segmentation 규칙팩·사전 미지원 상태이며, 벵골어(bn)는 공식 UD 학습(train/dev) 트리뱅크가 부재하여 이번 lang-archive 아크에서 제외한다.",
+      "reopen_trigger": "lv는 CPU 표준 모델 확보 또는 트랜스포머 커뮤니티 아크 개막 시, grc는 morpheme_segmentation에 고대 그리스어 규칙팩·사전이 추가될 때, bn은 명시적 라이선스를 갖춘 공식 UD 학습 트리뱅크가 공개될 때",
+      "state": "살아 있음",
+      "source": "lang-archive-1 (2026-12-31)"
     }
   ]
 }

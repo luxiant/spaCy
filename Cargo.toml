@@ -18,6 +18,7 @@ members = [
     "crates/spacy-experimental",
     "crates/spacy-transformers",
     "crates/spacy-llm",
+    "crates/spacy-community-pipeline",
     "crates/xtask",
 ]
 
@@ -66,6 +67,7 @@ tokenizers = { version = "0.23", default-features = false, features = ["fancy-re
 safetensors = { version = "0.8", default-features = false, features = ["std"] }
 hf-hub = { version = "0.4", default-features = false, features = ["ureq"] }
 minijinja = { version = "3.1", default-features = false, features = ["builtins", "std_collections"] }
+morpheme_segmentation = { version = "1.1", default-features = false }
 spacy-resf-infra = { version = "1.0.0", path = "crates/spacy-infra" }
 spacy-resf-tensor = { version = "1.0.0", path = "crates/spacy-tensor" }
 spacy-resf-alignments = { version = "1.0.0", path = "crates/spacy-alignments" }
@@ -82,6 +84,7 @@ spacy-resf-layout = { version = "1.0.0", path = "crates/spacy-layout" }
 spacy-resf-experimental = { version = "1.0.0", path = "crates/spacy-experimental" }
 spacy-resf-transformers = { version = "1.0.0", path = "crates/spacy-transformers" }
 spacy-resf-llm = { version = "1.0.0", path = "crates/spacy-llm" }
+spacy-resf-community-pipeline = { version = "1.0.0", path = "crates/spacy-community-pipeline", default-features = false }
 
 [package]
 name = "spacy-resf"
@@ -123,3 +126,9 @@ spacy-resf-rules = { workspace = true }
 spacy-resf-ml = { workspace = true }
 spacy-resf-training = { workspace = true }
 spacy-resf-displacy = { workspace = true }
+
+[patch.crates-io]
+spacy-resf-infra = { path = "crates/spacy-infra" }
+spacy-resf-core = { path = "crates/spacy-core" }
+spacy-resf-language = { path = "crates/spacy-language" }
+spacy-resf-rules = { path = "crates/spacy-rules" }

@@ -15,7 +15,7 @@ use spacy::training::{iob_to_biluo, offsets_to_biluo_tags, tags_to_entities};
 use spacy::vocab::Vocab;
 
 use crate::cli_io::CliIo;
-use crate::common::walk_directory;
+use crate::common::{cli_blank_model, cli_load_model_with_ops, walk_directory};
 
 // DD:DQ-221 — Implement deterministic convert supporting conllu/conllubio/conll/ner/iob/json/jsonl/.spacy into .spacy DocBin or JSON.
 // DD:DQ-350 — Enforce 256 MiB CoNLL-U input cap and explicit InvalidInput rejection on out-of-bounds HEAD and reversed/overlapping MWT ranges.
@@ -115,8 +115,8 @@ pub fn run_convert(args: &ConvertArgs, io: &CliIo) -> Result<()> {
 
     let lang = args.lang.as_deref().unwrap_or("xx");
     let nlp = match &args.model {
-        Some(m) => spacy::load(m)?,
-        None => spacy::blank(lang)?,
+        Some(m) => cli_load_model_with_ops(m, None)?,
+        None => cli_blank_model(lang)?,
     };
     let vocab = Arc::clone(nlp.vocab());
 

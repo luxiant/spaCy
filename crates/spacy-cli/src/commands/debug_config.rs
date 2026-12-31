@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use spacy::config::{Config, ConfigSection, ConfigValue};
 use spacy::error::{Result, SpacyError};
 use spacy::registry::RegistryHub;
-use spacy::training::builtin_training_registry_hub;
 
 use crate::cli_io::CliIo;
-use crate::common::{load_config_with_overrides, reject_code_arg};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides, reject_code_arg,
+};
 
 // DD:DQ-221 — Validate config interpolation, pipeline assembly, [initialize], [training], and corpora references.
 
@@ -33,12 +34,14 @@ pub fn run_debug_config(args: &DebugConfigArgs, io: &CliIo) -> Result<()> {
     reject_code_arg(args.code_path.as_deref())?;
     let raw_cfg = load_config_with_overrides(&args.config_path, &args.overrides)?;
     let interpolated = raw_cfg.interpolate()?;
-    let hub = builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
 
     io.println("=========================== Config validation ===========================")?;
     let nlp = spacy::from_config_with_options(
         &interpolated,
         spacy::FromConfigOptions {
+            lang_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..spacy::FromConfigOptions::default()
         },

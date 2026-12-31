@@ -5,13 +5,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use spacy::PipeOptions;
 use spacy::error::{Result, SpacyError};
 use spacy::serde::json_loads;
 use spacy::tokens::{DocBin, ExtValue};
-use spacy::{LoadOptions, PipeOptions};
 
 use crate::cli_io::CliIo;
-use crate::common::{reject_code_arg, resolve_ops_from_gpu_id, walk_directory};
+use crate::common::{
+    cli_load_model_with_ops, reject_code_arg, resolve_ops_from_gpu_id, walk_directory,
+};
 
 // DD:DQ-222 — Delegate apply 1:1 to spacy::load_with_options and Language::pipe_with_options with --code rejection.
 // DD:DQ-223 — Support .spacy, .jsonl (--text-key), and plain-text inputs, writing DocBin(store_user_data=true).
@@ -79,13 +81,7 @@ pub fn run_apply(args: &ApplyArgs, io: &CliIo) -> Result<()> {
         )));
     }
 
-    let nlp = spacy::load_with_options(
-        &args.model,
-        LoadOptions {
-            ops: Some(ops),
-            ..LoadOptions::default()
-        },
-    )?;
+    let nlp = cli_load_model_with_ops(&args.model, Some(ops))?;
 
     let mut texts: Vec<String> = Vec::new();
     for path in &paths {

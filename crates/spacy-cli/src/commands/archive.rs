@@ -1,7 +1,7 @@
 //! Deterministic `.tar.gz` creation and Zip Slip-hardened `.tar.gz`/`.whl` extraction.
 
 use std::fs::{self, File};
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
@@ -212,9 +212,18 @@ pub(crate) fn extract_targz_secure_with_limits(
     dest_dir: &Path,
     limits: ArchiveExtractLimits,
 ) -> Result<()> {
+    extract_targz_reader_secure_with_limits(Cursor::new(bytes), dest_dir, limits)
+}
+
+/// Securely extract a `.tar.gz` stream into `dest_dir` under explicit `limits`.
+pub(crate) fn extract_targz_reader_secure_with_limits<R: Read>(
+    reader: R,
+    dest_dir: &Path,
+    limits: ArchiveExtractLimits,
+) -> Result<()> {
     fs::create_dir_all(dest_dir)?;
     let canonical_root = fs::canonicalize(dest_dir)?;
-    let gz = GzDecoder::new(Cursor::new(bytes));
+    let gz = GzDecoder::new(reader);
     let mut archive = tar::Archive::new(gz);
 
     let mut entry_count: usize = 0;
@@ -280,9 +289,18 @@ pub(crate) fn extract_zip_secure_with_limits(
     dest_dir: &Path,
     limits: ArchiveExtractLimits,
 ) -> Result<()> {
+    extract_zip_reader_secure_with_limits(Cursor::new(bytes), dest_dir, limits)
+}
+
+/// Securely extract a `.whl` / `.zip` seekable stream into `dest_dir` under explicit `limits`.
+pub(crate) fn extract_zip_reader_secure_with_limits<R: Read + Seek>(
+    reader: R,
+    dest_dir: &Path,
+    limits: ArchiveExtractLimits,
+) -> Result<()> {
     fs::create_dir_all(dest_dir)?;
     let canonical_root = fs::canonicalize(dest_dir)?;
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+    let mut archive = zip::ZipArchive::new(reader)
         .map_err(|err| SpacyError::InvalidInput(format!("Invalid zip/wheel archive: {err}")))?;
 
     if archive.len() > limits.max_entries {

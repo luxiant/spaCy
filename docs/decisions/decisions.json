@@ -2961,6 +2961,102 @@
       "basis": "독립 배포 위성 크레이트가 단독 소비될 때도 .crate 타르볼 내부에 MIT 라이선스 전문을 완비하도록 보장하고, 본체 하위 및 CLI 크레이트는 형제 프로젝트(udpipe-resf, stanza-resf)의 v1.0.0 패키징 관례와 일관성을 유지하기 위함이다.",
       "source": "release-1 (2026-12-17)",
       "status": "active"
+    },
+    {
+      "id": "DQ-371",
+      "title": "crates/spacy-community-pipeline 워크스페이스 19번째 독립 MIT 위성 편입 및 단방향 의존성 격리",
+      "statement": "crates/spacy-community-pipeline(패키지명 spacy-resf-community-pipeline, 라이브러리명 spacy_community_pipeline)을 워크스페이스 19번째 멤버이자 독립 배포 MIT 위성 크레이트로 편입한다. 크레이트 루트에 #![deny(unsafe_code)]를 선언하고 edition.workspace = true, rust-version.workspace = true, license.workspace = true(MIT), 독립 LICENSE 파일 동봉(include 화이트리스트에 \"/LICENSE\" 포함), 및 외부 백엔드·데이터 라이선스를 고지하는 README.md를 배치한다. 프로덕션 내부 의존성은 src/에서 실제 참조하는 본체 크레이트(spacy-resf-infra, spacy-resf-language, spacy-resf-rules, spacy-resf-ml 중 실사용 대상)로 단방향 한정하여 루트 spacy-resf 본체 10종에 역의존이 생기지 않도록 격리하며, 로컬 워크스페이스 path 의존성과 crates.io의 morpheme_segmentation v1.1.0 본체 의존성 간 이중 출처 타입 불일치를 방지하는 단일화 정합성([patch.crates-io] 및 cargo publish --dry-run 검증)을 보장한다.",
+      "basis": "공식 spaCy 지원 파이프라인과 혼동되지 않는 명확한 위성 명칭으로 커뮤니티 다국어 모델 어댑터를 제공하면서, 루트 spacy-resf 본체 10종의 순수 MIT 라이선스 및 전이적 일반 외부 의존성 81종 격리 불변식(DQ-236, DQ-237, DQ-370)을 훼손하지 않기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-372",
+      "title": "spacy-resf-community-pipeline의 순수 MIT 기본 빌드(default = []) 및 morpheme_segmentation v1.1.0 선택 피처 게이트",
+      "statement": "crates/spacy-community-pipeline은 crates.io 정식 배포 크레이트 morpheme_segmentation(v1.1.0)을 default-features = false, optional = true로 선언하고 기본 피처를 default = []로 유지하여, 기본 빌드에서는 순수 MIT 메타데이터·검증 계층만 컴파일되고 Apache-2.0 코드나 비-MIT 내장 사전 데이터가 유입되지 않게 격리한다. 선택 피처로 segmenter = [\"dep:morpheme_segmentation\"], bundled-dicts = [\"segmenter\", \"morpheme_segmentation/bundled-dicts\"], 목표 13개 언어 개별 피처(lang-bg, lang-cs, lang-sk, lang-la, lang-hu, lang-tr, lang-fa, lang-tl, lang-id, lang-th, lang-vi, lang-ar, lang-ur), 편의 묶음 피처(community-mirrored, community-cleanroom, all-community-languages), 및 60개 전체 분절기 피처(all-segmenter-languages = [\"segmenter\", \"morpheme_segmentation/all-languages\"])를 제공한다.",
+      "basis": "사용자와 CLI가 필요한 언어의 분절기와 사전만 온디맨드로 선택 컴파일하여 바이너리 크기와 데이터 라이선스 노출 범위를 최소한으로 통제하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-373",
+      "title": "morpheme_segmentation 외부 타입 격리 및 spacy_community_pipeline::registry 명시적 주입 계약",
+      "statement": "DQ-3 외부 타입 격리와 DQ-21·DQ-236 전역 가변 싱글턴 배제 원칙에 따라, morpheme_segmentation의 내부 타입과 오류를 공개 API 시그니처에 직접 노출하지 않고 SpacyError와 래퍼 뒤로 격리한다. spacy_community_pipeline::registry에 명시적 주입 함수 register_community_languages(&mut LanguageRegistry) -> Result<()>와 register_community_registries(&mut RegistryHub) -> Result<()>, 및 사전 조립 빌더 community_language_registry() -> Result<LanguageRegistry>와 community_registry_hub() -> Result<RegistryHub>를 제공한다. segmenter 피처가 비활성화된 상태에서 분절기 등록·로드를 호출하거나 컴파일되지 않은 lang-<iso> 언어 모델을 요청할 때는 xx나 공백 토크나이저로 조용히 폴백하지 않고 명시적 SpacyError::Config 또는 E048 대응 SpacyError::Domain을 반환한다.",
+      "basis": "전역 가변 상태 없이 멀티스레드와 테스트 격리를 보장하고, 피처 누락이나 미지원 언어로 인한 사일런트 토큰화 왜곡을 컴파일·로드 시점에 즉시 차단하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-374",
+      "title": "crates/xtask 격리 블랙리스트(morpheme_segmentation) 및 lang-archive 원장 검증 동기화",
+      "statement": "crates/xtask/src/main.rs의 루트 spacy-resf 본체 10종 화이트리스트와 전이적 일반 외부 의존성 81종 불변 규약을 유지한 채, FORBIDDEN_EXTERNAL_CRATES 블랙리스트에 \"morpheme_segmentation\"을 추가하여 루트 본체 의존성 트리에 morpheme_segmentation이 유입되는 일을 CI 단계에서 기계적으로 차단한다. 아울러 is_valid_source가 \"lang-archive-<n> (YYYY-MM-DD)\" 표기를 허용하고 check-ledger가 crates/spacy-community-pipeline의 // DD:<ID> 표지를 자동 스캔하도록 동기화한다.",
+      "basis": "신규 독립 위성 크레이트가 도입되더라도 루트 본체의 순수 MIT 격리 불변식(DQ-237)과 원장 표지 정합성이 영구적으로 자동 검증되도록 유지하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-375",
+      "title": "community-models/registry.json 하이브리드 메타데이터 인덱스 정본 스키마 및 엄격 검증 계약",
+      "statement": "리포지토리 루트 community-models/registry.json을 미러링 및 클린룸 학습 커뮤니티 모델 메타데이터 인덱스의 정본으로 삼는다. schema_version == 1, 비공백 ISO 8601 UTC generated_at, id 기준 사전순 정렬·중복 금지 models 배열을 강제하며, 각 항목은 모델 식별·기원(id, lang, name, version, spacy_compat, origin: \"mirrored\" | \"cleanroom\"), 파이프라인·런타임(pipeline, runtime_tier: \"core\" | \"transformers\" | \"adapter\"), 토크나이저 라우팅(tokenizer_backend: { kind, archetype, granularity, required_features }), 라이선스·출처(license, commercial_use [SPDX -NC 포함 시 commercial_use == true 모순 거부], provenance), 미러·무결성(mirror: { url, sha256, size_bytes }, 프로덕션 https:// 강제, 64자리 소문자 16진수 SHA-256, 1..=2 GiB), 및 선택 항목(description, 유한 실수 BTreeMap<String, f64> scores)을 갖춘다. 입력 크기 상한은 10 MiB(DQ-349 정렬)로 강제하며, 초기 정본 community-models/registry.json(models: [])을 생성해 워크스페이스 통합 테스트로 cargo xtask ci 실행마다 상시 검증한다.",
+      "basis": "대용량 모델 바이너리를 Git 저장소에서 분리하면서도 모델 출처, 상업적 이용 가능 여부, 토크나이저 요구 피처, 및 무결성 해시를 버전 관리되고 기계 검증 가능한 단일 스키마로 통제하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-376",
+      "title": "Archetype A/B/C/D 커뮤니티 모델 토크나이저 config.cfg 정본 고정 및 로더 검증 규약",
+      "statement": "커뮤니티 및 클린룸 모델의 토크나이저 라우팅은 패키징 단계의 config.cfg 정본 고정 방식으로 통일한다. Archetype A 언어 모델(bg, cs, sk, la)은 원본 [nlp.tokenizer](spacy.Tokenizer.v1 또는 생략)를 유지한 채 LanguageRegistry에 RulePackLanguageSpec을 등록해 구동하고, Archetype B·C·D 언어 모델(hu, tr, fa, tl, id, th, vi, ar, ur)은 재패키징 또는 클린룸 패키징 단계에서 검증된 @tokenizers = \"morpheme_segmentation.SegmenterTokenizer.v1\" 및 확정 granularity를 config.cfg에 정본으로 고정한다. 로더는 config.cfg를 암묵적으로 덮어쓰지 않으며, segmenter 또는 해당 lang-<iso> 피처·RegistryHub 등록이 누락된 경우 누락 피처명을 안내하는 명시적 SpacyError::Config 또는 E048 대응 SpacyError::Domain을 반환한다.",
+      "basis": "동일한 모델 디렉터리를 커뮤니티 로더로 열 때와 일반 spacy::load_with_options로 열 때 토크나이저 동작이 갈리는 이원화를 막고 from_config·to_disk 왕복 결정론을 보장하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-377",
+      "title": "spacy_community_pipeline::index 조회 API 및 loader 5단계 탐색 위임 계약",
+      "statement": "spacy_community_pipeline::index에 CommunityRegistry(from_str, from_file, validate, validate_for_testing, models, get, filter, bundled_snapshot)와 RegistryFilter(lang, origin, commercial_only, runtime_tier, component)를 제공하고, spacy_community_pipeline::loader에 CommunityLoadOptions<'a>, blank_community, load_community_model, load_community_model_with_options를 제공한다. 로더는 호출자가 생략한 레지스트리 슬롯에 community_language_registry()·spacy_ml::pipeline::builtin_factory_registry()·community_registry_hub()를 명시적으로 주입한 뒤 spacy_ml::load_with_options로 위임하여 기존 5단계 모델 탐색 경로(blank:<lang> -> 직접 경로 -> search_paths -> SPACY_MODEL_PATH·SPACY_MODEL_DIR -> default_models_dir())를 그대로 재사용한다.",
+      "basis": "Rust 라이브러리 소비자가 CLI에 의존하지 않고 커뮤니티 인덱스 필터링과 기존 spaCy 모델 탐색 규칙을 결합해 일관된 방식으로 다국어 파이프라인을 로드할 수 있게 하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-378",
+      "title": "spacy-cli의 순수 MIT 기본 커뮤니티 의존, 선택적 community-segmenters 피처, 및 순수 안전 Rust SHA-256 해셔",
+      "statement": "crates/spacy-cli(spacy-resf-cli)는 spacy-resf-community-pipeline을 default-features = false로 기본 의존하여 CommunityRegistry 파서·검증기·필터링·내장 스냅샷을 순수 MIT 기본 빌드 유지 상태로 소비한다. 단일 CLI 바이너리에서 커뮤니티 모델의 추론·평가·학습(apply, evaluate, train, info)을 실행할 수 있도록 비기본 선택 피처 community-segmenters = [\"spacy-resf-community-pipeline/all-community-languages\", \"spacy-resf-community-pipeline/bundled-dicts\"]를 제공하고, 해당 피처 활성 시에만 실행 커맨드에 community_language_registry()와 community_registry_hub()를 추가 주입한다. 아카이브 무결성 검증용 SHA-256은 외부 암호화 크레이트를 추가하지 않고 spacy-community-pipeline 내부 모듈에 순수 안전 Rust(#![deny(unsafe_code)]) FIPS 180-4 스트리밍 해셔(NIST 테스트 벡터 검증 포함)로 구현해 라이브러리와 CLI가 공용 소비한다.",
+      "basis": "기본 spacy-resf-cli 바이너리의 순수 MIT 라이선스와 외부 의존성 최소화를 유지하면서도, 아카이브 무결성 검증과 선택적 다국어 CLI 실행을 단일 코드 경로로 지원하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-379",
+      "title": "spacy-resf download --community 탐색·필터링·오프라인 스냅샷 CLI 인터페이스 계약",
+      "statement": "spacy-resf download 서브커맨드의 기존 공식 모델 다운로드 플래그와 동작은 100% 하위 호환을 유지한 채 커뮤니티 탐색·설치 옵션군을 추가한다. --community로 커뮤니티 인덱스 모드를 활성화하며, --list(--community 결합 시 <MODEL> 위치 인자 생략 허용, ID·언어·버전·기원·컴포넌트·라이선스·상업 가능 여부·아카이브 크기 표 출력 후 종료 코드 0), 목록 필터 4종(--lang <ISO>, --commercial-only, --origin <mirrored|cleanroom>, --component <NAME>), --registry-url <URL>, 및 --offline(--community --list 전용 내장 스냅샷 조회)을 제공한다. --community 없는 --list·필터 단독 지정이나 아카이브 다운로드와 --offline의 조합은 SpacyError::InvalidInput으로 거부한다.",
+      "basis": "사용자가 공식 모델과 커뮤니티 모델을 혼동하지 않으면서 언어·상업 허용 여부·컴포넌트 조건으로 비공식 및 클린룸 모델을 안전하게 탐색·선택할 수 있게 하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-380",
+      "title": "community-models/registry.json 원격 조회 우선, 무음 폴백 금지, 및 불변 Release 아카이브 호스팅 규약",
+      "statement": "community-models/registry.json은 Git 리포지토리에서 정본으로 버전 관리하고, spacy-resf-cli는 기본적으로 해당 GitHub Raw URL(--registry-url 재정의 허용)을 DQ-349의 메타데이터 조회 상한(연결 30초, 전체 60초, 최대 10 MiB) 아래에서 원격 조회한다. 원격 조회 실패 시 내장 스냅샷으로 조용히 폴백하지 않고 명시적 SpacyError::Io를 반환하며 오프라인 목록 조회 시 --offline 사용을 안내한다. 실제 모델 .tar.gz 아카이브는 크레이트 배포 태그(v1.0.0)와 분리된 전용 아카이브 Release 태그(예: community-models-v1) 에셋으로 호스팅하며, 이미 등재된 아카이브 파일은 제자리 덮어쓰기 없이 버전 증가와 새 sha256·size_bytes 등재로만 갱신하는 불변 규약을 적용한다.",
+      "basis": "네트워크 오류 시 구버전 스냅샷이 조용히 사용되는 혼선을 차단하고, 크레이트 릴리스 이력과 대용량 모델 아카이브 수명주기를 분리해 무결성과 재현성을 보장하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-381",
+      "title": "커뮤니티 아카이브 스트리밍 SHA-256·크기 사전 검증, 라이선스·출처 고지, 및 오프라인 TcpListener E2E 계약",
+      "statement": "spacy-resf download --community <MODEL>은 정확한 id 또는 lang_name 접두어(호환 최신 버전 선택)로 항목을 조회하고 mirror.url에서 DQ-349의 아카이브 다운로드 상한(전체 300초, 최대 2 GiB)으로 임시 파일에 수신하면서 스트리밍 SHA-256과 바이트 크기를 동시 계산한다. 계산값이 mirror.sha256 또는 mirror.size_bytes와 일치하지 않으면 해제 없이 임시 파일을 즉시 삭제하고 SpacyError::InvalidInput을 반환한다. 무결성 검증을 통과한 아카이브만 기존 Zip Slip 차단, 해제 상한(엔트리 10,000개, 단일 1 GiB, 누적 4 GiB), 임시 스테이징(config.cfg·meta.json) 검증 및 staged_final 실패 정리(DQ-351)를 거쳐 --install-dir -> SPACY_MODEL_DIR -> default_models_dir()에 설치한다. 설치 완료 시 CliIo에 모델 ID, 기원, 원저작자, 출처 URL·데이터셋, 가중치 라이선스, 비상업 제한 경고(commercial_use == false), 및 필요 피처(required_features)를 출력한다. 아울러 crates/spacy-cli/tests/cli_e2e.rs에 로컬 std::net::TcpListener 모의 HTTP 서버 기반 오프라인 E2E 5대 시나리오를 상시 CI 테스트로 구축한다.",
+      "basis": "원격 미러 아카이브의 변조나 전송 손상이 해제·설치 이전에 100% 차단되도록 보장하고, 가중치 라이선스(특히 비상업 -NC 제약)와 필요 피처를 사용자에게 투명하게 고지하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-382",
+      "title": "lang-archive-1 다층 피처 조합·무결성·오프라인 E2E·패키징 및 6단계 CI 검증 체계",
+      "statement": "lang-archive-1의 품질 검증은 세 축으로 강제한다. 첫째, spacy-resf-community-pipeline의 기본 순수 MIT 빌드(default = []), 개별 언어 피처(lang-bg, lang-hu, lang-th 등) 및 --features all-community-languages,bundled-dicts 빌드·테스트, 그리고 spacy-resf-cli의 기본 및 --features community-segmenters 빌드·테스트를 경고·오류 0건으로 통과한다. 둘째, FIPS 180-4 SHA-256 NIST 테스트 벡터 단위 테스트, 정본 community-models/registry.json 검증 및 변조·모순 거부 테스트, 로컬 TcpListener 모의 HTTP 서버 기반 E2E 5대 시나리오, 및 cargo publish -p spacy-resf-community-pipeline --dry-run --allow-dirty 패키징 검증(LICENSE·README.md 동봉, 비배포 누출 0건)을 통과한다. 셋째, 최종 cargo xtask ci 6단계(fmt, clippy, test, doc, check-ledger, check-isolation)를 경고·오류 0건으로 통과하고 루트 spacy-resf 본체 10종·외부 81종 불변 및 FORBIDDEN_EXTERNAL_CRATES의 morpheme_segmentation 차단을 기계적으로 증명한다.",
+      "basis": "실모델 수집·학습(lang-archive-2)에 착수하기 전에 격리 위성 크레이트, 인덱스 검증기, SHA-256 무결성 검증, 및 CLI 설치 파이프라인의 결정론과 라이선스 격리를 오프라인 CI로 완전히 고정하기 위함이다.",
+      "source": "lang-archive-1 (2026-12-31)",
+      "status": "active"
     }
   ]
 }

@@ -7,12 +7,15 @@ use std::path::PathBuf;
 use spacy::config::ConfigValue;
 use spacy::error::Result;
 use spacy::training::{
-    ConsoleLogger, ConsoleLoggerOptions, InitNlpOptions, TrainOptions,
-    builtin_training_registry_hub, init_nlp_with_options, train_with_options,
+    ConsoleLogger, ConsoleLoggerOptions, InitNlpOptions, TrainOptions, init_nlp_with_options,
+    train_with_options,
 };
 
 use crate::cli_io::CliIo;
-use crate::common::{load_config_with_overrides, reject_code_arg, resolve_ops_from_gpu_id};
+use crate::common::{
+    cli_language_registry, cli_training_registry_hub, load_config_with_overrides, reject_code_arg,
+    resolve_ops_from_gpu_id,
+};
 
 // DD:DQ-222 — Delegate train 1:1 to init_nlp_with_options and train_with_options with ConsoleLogger::with_writer bound to CliIo.
 // DD:DQ-223 — Support optional --output checkpoint directory, --gpu-id, config overrides, and --code rejection.
@@ -56,13 +59,15 @@ pub fn run_train(args: &TrainArgs, io: &CliIo) -> Result<()> {
     }
 
     let raw_cfg = load_config_with_overrides(&args.config_path, &args.overrides)?;
-    let hub = builtin_training_registry_hub()?;
+    let lang_reg = cli_language_registry()?;
+    let hub = cli_training_registry_hub()?;
 
     io.println("======================== Initializing pipeline ========================")?;
     let mut nlp = init_nlp_with_options(
         &raw_cfg,
         InitNlpOptions {
             ops: Some(ops.clone()),
+            language_registry: Some(&lang_reg),
             registry_hub: Some(&hub),
             ..InitNlpOptions::default()
         },

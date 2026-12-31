@@ -2508,6 +2508,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "morpheme_segmentation"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "799390e501f1d8c666ce431a07cc4f2ffb32dcc89242a85f4b79b6cb6edbb418"
+dependencies = [
+ "spacy-resf-core",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-rules",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3801,10 +3813,23 @@ dependencies = [
  "flate2",
  "serde",
  "spacy-resf",
+ "spacy-resf-community-pipeline",
  "spacy-resf-displacy",
  "tar",
  "ureq 3.6.0",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "spacy-resf-community-pipeline"
+version = "1.0.0"
+dependencies = [
+ "morpheme_segmentation",
+ "serde",
+ "spacy-resf-infra",
+ "spacy-resf-language",
+ "spacy-resf-ml",
+ "spacy-resf-rules",
 ]
 
 [[package]]
