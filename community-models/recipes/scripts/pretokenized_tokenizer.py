@@ -117,7 +117,7 @@ class PretokenizedLookupTokenizer:
         words, spaces = _lossless_fallback_tokens(text)
         return Doc(self.vocab, words=words, spaces=spaces)
 
-    def pipe(self, texts, batch_size: int = 256):
+    def pipe(self, texts, batch_size: int = 256, **kwargs):
         for text in texts:
             yield self(text)
 

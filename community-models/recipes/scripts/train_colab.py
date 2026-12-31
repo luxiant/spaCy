@@ -19,7 +19,7 @@ ALL_CLEANROOM_LANGS: Tuple[str, ...] = ("ar", "hu", "id", "la", "sk", "th", "ur"
 
 def _build_docs_from_gold_jsonl(jsonl_path: Path, vocab) -> Tuple[List[Any], List[Any], List[Any]]:
     """Construct all, syntax-only, and ner-only spaCy Docs from pre-aligned gold JSONL records."""
-    from spacy.tokens import Doc, Span
+    from spacy.tokens import Doc
     from spacy.util import filter_spans
 
     all_docs: List[Any] = []
@@ -42,6 +42,7 @@ def _build_docs_from_gold_jsonl(jsonl_path: Path, vocab) -> Tuple[List[Any], Lis
                     f"({len(doc.text)} vs {len(rec['text'])} chars)"
                 )
 
+            n_tokens = len(doc)
             if kind == "syntax":
                 pos_list: List[str] = rec["pos"]
                 tag_list: List[str] = rec["tags"]
@@ -51,8 +52,27 @@ def _build_docs_from_gold_jsonl(jsonl_path: Path, vocab) -> Tuple[List[Any], Lis
                 dep_list: List[str] = rec["deps"]
                 sent_starts: List[bool] = rec["sent_starts"]
 
+                for field_name, seq in (
+                    ("pos", pos_list),
+                    ("tags", tag_list),
+                    ("morphs", morph_list),
+                    ("lemmas", lemma_list),
+                    ("heads", head_list),
+                    ("deps", dep_list),
+                    ("sent_starts", sent_starts),
+                ):
+                    if len(seq) != n_tokens:
+                        raise ValueError(
+                            f"{jsonl_path}:{line_no}: '{field_name}' length {len(seq)} "
+                            f"does not match token count {n_tokens}"
+                        )
+
+                # 1. Assign sentence starts first while doc.has_annotation("DEP") is False (avoids [E043]).
                 for idx, token in enumerate(doc):
                     token.is_sent_start = bool(sent_starts[idx])
+
+                # 2. Assign lexical/morphological attributes; keep ENT_IOB unset (0) on syntax-only records.
+                for idx, token in enumerate(doc):
                     if pos_list[idx]:
                         token.pos_ = pos_list[idx]
                     if tag_list[idx]:
@@ -63,13 +83,22 @@ def _build_docs_from_gold_jsonl(jsonl_path: Path, vocab) -> Tuple[List[Any], Lis
                         token.set_morph(None)
                     if lemma_list[idx]:
                         token.lemma_ = lemma_list[idx]
-                    token.head = doc[int(head_list[idx])]
+
+                # 3. Assign dep_ across all tokens before head so set_children_from_heads sees non-missing roots.
+                for idx, token in enumerate(doc):
                     token.dep_ = dep_list[idx] or "dep"
+                for idx, token in enumerate(doc):
+                    token.head = doc[int(head_list[idx])]
 
                 all_docs.append(doc)
                 syntax_docs.append(doc)
             elif kind == "ner":
                 sent_starts = rec.get("sent_starts")
+                if sent_starts is not None and len(sent_starts) != n_tokens:
+                    raise ValueError(
+                        f"{jsonl_path}:{line_no}: 'sent_starts' length {len(sent_starts)} "
+                        f"does not match token count {n_tokens}"
+                    )
                 for idx, token in enumerate(doc):
                     if sent_starts is not None:
                         token.is_sent_start = bool(sent_starts[idx])
@@ -161,11 +190,18 @@ def _finalize_model_best(
     sources_meta: Dict[str, Any],
     eval_scores: Dict[str, Any],
 ) -> None:
-    # 1. Restore canonical [nlp.tokenizer] block for spacy-resf runtime loading.
+    model_spec = sources_meta["model"]
+
+    # 1. Restore canonical [nlp.tokenizer] block (and Archetype A rule-pack tokenizer file) for runtime loading.
     canonical_tok = _extract_canonical_tokenizer_section(
         recipe_cfg_path.read_text(encoding="utf-8")
     )
     _restore_canonical_tokenizer_in_cfg(model_best_dir / "config.cfg", canonical_tok)
+    if model_spec["tokenizer_backend"]["archetype"] == "A":
+        import spacy
+
+        blank_nlp = spacy.blank(model_spec["lang"])
+        blank_nlp.tokenizer.to_disk(model_best_dir / "tokenizer", exclude=["vocab"])
 
     # 2. Inject ordered "labels" list into morphologizer/cfg for spacy-resf Morphologizer compatibility.
     morph_cfg_path = model_best_dir / "morphologizer" / "cfg"
@@ -181,7 +217,6 @@ def _finalize_model_best(
     # 3. Populate canonical meta.json fields and scalar evaluation metrics.
     meta_path = model_best_dir / "meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
-    model_spec = sources_meta["model"]
     dataset_names = ", ".join(
         f"{d['name']} ({d['ref']})" for d in sources_meta.get("datasets", [])
     )
@@ -209,7 +244,11 @@ def _finalize_model_best(
         for d in sources_meta.get("datasets", [])
     ]
 
-    if isinstance(meta.get("vectors"), dict) and meta["vectors"].get("keys") == -1:
+    if (
+        isinstance(meta.get("vectors"), dict)
+        and isinstance(meta["vectors"].get("keys"), int)
+        and meta["vectors"]["keys"] < 0
+    ):
         meta["vectors"]["keys"] = 0
 
     scalar_scores: Dict[str, float] = {}
@@ -236,8 +275,6 @@ def train_language(
     gpu_id: int,
     max_steps: Optional[int],
 ) -> None:
-    import spacy
-
     recipe_dir = bundle_dir / "recipes" / lang
     data_dir = bundle_dir / "data" / lang
     code_path = bundle_dir / "recipes" / "scripts" / "pretokenized_tokenizer.py"
