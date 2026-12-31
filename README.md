@@ -15,7 +15,7 @@
 - **Lock-free concurrent inference:** `Language`, `Vocab`, `StringStore`, `Matcher`, and pipeline components implement `Send + Sync` without mutable global registries.
 - **Bounded untrusted I/O:** `DocBin` archives, zlib streams, CoNLL-U inputs, `safetensors` checkpoints, CLI `.tar.gz`/`.whl` extraction, and loopback `displacy::serve` connections enforce explicit byte, entry, concurrency, and timeout caps.
 - **Complete core pipeline and training stack:** Covers non-destructive tokenization, `Matcher`/`PhraseMatcher`/`DependencyMatcher`, `InMemoryLookupKB`, seven rule components, ten trainable neural components (`Tok2Vec`, `Tagger`, `Morphologizer`, `Senter`, `TextCategorizer`, `SpanCategorizer`, `EditTreeLemmatizer`, `DependencyParser`, `EntityRecognizer`, `EntityLinker`), `init_nlp`/`train`/`pretrain`/`Scorer`, displaCy rendering, and a 16-subcommand CLI.
-- **Isolated MIT satellite crates:** Optional extensions (`spacy-resf-udpipe`, `spacy-resf-stanza`, `spacy-resf-layout`, `spacy-resf-experimental`, `spacy-resf-transformers`, `spacy-resf-llm`) live as separate workspace crates and never pollute the root `spacy-resf` dependency graph.
+- **Isolated MIT satellite crates:** Optional extensions (`spacy-resf-udpipe`, `spacy-resf-stanza`, `spacy-resf-layout`, `spacy-resf-experimental`, `spacy-resf-transformers`, `spacy-resf-llm`, `spacy-resf-community-pipeline`) live as separate workspace crates and never pollute the root `spacy-resf` dependency graph.
 
 ## Installation and Feature Flags
 
@@ -102,11 +102,12 @@ Install the `spacy-resf` binary from `spacy-resf-cli`:
 cargo install spacy-resf-cli
 ```
 
-Optional accelerator builds:
+Optional accelerator and community language segmenter builds:
 
 ```bash
 cargo install spacy-resf-cli --features cuda
 cargo install spacy-resf-cli --features apple-accelerate
+cargo install spacy-resf-cli --features community-segmenters
 ```
 
 Representative commands:
@@ -114,6 +115,10 @@ Representative commands:
 ```bash
 # Inspect environment and installed models
 spacy-resf info
+
+# List and filter community multilingual pipelines (or install with SHA-256 verification)
+spacy-resf download --community --list
+spacy-resf download --community --list --component ner
 
 # Generate and fill a training configuration
 spacy-resf init config config.cfg --lang en --pipeline tagger,ner
@@ -140,7 +145,7 @@ spacy-resf package ./output/model-best ./packages --build sdist
 | `train` / `pretrain` | `train`, `pretrain` | Supervised training loop and `Tok2Vec` pretraining |
 | `evaluate` / `apply` | `evaluate`, `apply` | Score pipelines against `.spacy` corpora and batch-annotate inputs |
 | `benchmark` | `benchmark speed`, `benchmark accuracy` | Measure throughput (WPS/DPS) and accuracy |
-| `package` / `download` | `package`, `download` | Create deterministic `.tar.gz` sdists and install remote model archives |
+| `package` / `download` | `package`, `download` | Create deterministic `.tar.gz` sdists and install official or community model archives |
 
 ## Migration from Python spaCy
 
@@ -157,24 +162,24 @@ Core domain names (`Language`, `Vocab`, `StringStore`, `Lexeme`, `Doc`, `Token`,
 
 ## Architecture and Workspace Layout
 
-The workspace enforces a strict unidirectional acyclic dependency graph across 18 members: 10 MIT core crates (root facade + 9 internal layers), 1 isolated CLI crate, 6 independent MIT satellite crates, and 1 internal `xtask` CI runner. See [docs/architecture.md](docs/architecture.md) for module contracts and dependency isolation rules.
+The workspace enforces a strict unidirectional acyclic dependency graph across 19 members: 10 MIT core crates (root facade + 9 internal layers), 1 isolated CLI crate, 7 independent MIT satellite crates, and 1 internal `xtask` CI runner. See [docs/architecture.md](docs/architecture.md) for module contracts and dependency isolation rules.
 
 ```text
                        spacy-resf-cli (binary: spacy-resf)
-                                       │
-                        spacy-resf (root facade: lib `spacy`)
-                        ├── spacy-resf-displacy
-                        └── spacy-resf-training
-                                │
-                            spacy-resf-ml
-                            ├── spacy-resf-rules ──► spacy-resf-language ──► spacy-resf-core
-                            └── spacy-resf-tensor ◄── spacy-resf-alignments
-                                                        │
-                                                 spacy-resf-infra
+                        ├── spacy-resf-community-pipeline (default = [] pure MIT; opt-in community-segmenters)
+                        └── spacy-resf (root facade: lib `spacy`)
+                            ├── spacy-resf-displacy
+                            └── spacy-resf-training
+                                    │
+                                spacy-resf-ml
+                                ├── spacy-resf-rules ──► spacy-resf-language ──► spacy-resf-core
+                                └── spacy-resf-tensor ◄── spacy-resf-alignments
+                                                            │
+                                                     spacy-resf-infra
 
 Independent MIT satellites (unidirectional onto core crates, excluded from root `spacy-resf`):
-  spacy-resf-udpipe | spacy-resf-stanza | spacy-resf-layout |
-  spacy-resf-experimental | spacy-resf-transformers | spacy-resf-llm
+  spacy-resf-udpipe | spacy-resf-stanza | spacy-resf-layout | spacy-resf-experimental |
+  spacy-resf-transformers | spacy-resf-llm | spacy-resf-community-pipeline
 ```
 
 | Crate | Role | Publishable |
@@ -196,6 +201,7 @@ Independent MIT satellites (unidirectional onto core crates, excluded from root 
 | [`spacy-resf-experimental`](crates/spacy-experimental/README.md) | Satellite experimental components (char tokenizers, `SpanFinder`, Biaffine parser, coreference) | Yes |
 | [`spacy-resf-transformers`](crates/spacy-transformers/README.md) | Satellite `candle`-backed encoders (`Bert`, `Roberta`, `Albert`, `XlmRoberta`, `Camembert`), fine-tuning, and HF classification pipes | Yes |
 | [`spacy-resf-llm`](crates/spacy-llm/README.md) | Satellite `LLMWrapper`, `minijinja` templates (16 embedded), 11 task families, `LlmCache`, REST/HF/mock/external backends | Yes |
+| [`spacy-resf-community-pipeline`](crates/spacy-community-pipeline/README.md) | Satellite community multilingual registry, FIPS 180-4 SHA-256 verifier, loader, and optional `morpheme_segmentation` bridge | Yes |
 | `xtask` | Workspace 6-stage CI runner, ledger checker, and dependency isolation verifier | No |
 
 ## Scope, Limitations, and Local Verification
@@ -204,18 +210,19 @@ Independent MIT satellites (unidirectional onto core crates, excluded from root 
 
 | Category | Details |
 | --- | --- |
-| Supported | Full core NLP pipeline (`xx` and `en` rules, `LANG_ALIASES` routing, external `lookups`), rule matchers, `InMemoryLookupKB`, 21 built-in factories (7 rule + 10 neural + helpers), supervised training, `Tok2Vec` pretraining, `Scorer`, displaCy rendering and loopback serving, 16-subcommand CLI, and 6 isolated MIT satellite crates |
+| Supported | Full core NLP pipeline (`xx` and `en` rules, `LANG_ALIASES` routing, external `lookups`), rule matchers, `InMemoryLookupKB`, 21 built-in factories (7 rule + 10 neural + helpers), supervised training, `Tok2Vec` pretraining, `Scorer`, displaCy rendering and loopback serving, 16-subcommand CLI, 7 isolated MIT satellite crates, and the `community-models-v1` archive of 14 CPU pipelines across 13 languages |
+| Community archive NER and license boundaries | Of the 14 `community-models-v1` pipelines, 7 include a statistical `ner` component (`bg_news_lg`, `cs_core_news_sm`, `fa_core_news_md`, `fa_core_news_sm`, `th_core_news_sm`, `tl_calamancy_md`, `tr_core_news_md`), while the 7 clean-room `*_dep_news_sm` packages (`ar`, `hu`, `id`, `la`, `sk`, `ur`, `vi`) are syntax-only without `ner` because Universal Dependencies treebanks omit entity spans (pair with `EntityRuler` or `spacy-resf-llm`). Six archives (`ar_dep_news_sm`, `bg_news_lg`, `cs_core_news_sm`, `hu_dep_news_sm`, `tl_calamancy_md`, `ur_dep_news_sm`) carry upstream non-commercial (`-NC`) weight license restrictions (`commercial_use: false`) |
 | Auxiliary ecosystem packages excluded | Workflow runners, external loggers, terminal styling, and legacy shims (`weasel`/`spacy project`, `wasabi`, `spacy-loggers`, `spacy-legacy`) are excluded in favor of built-in `ConsoleLogger` and `CliIo` |
-| Static language packs beyond `xx`/`en` excluded | Built-in rules ship `xx`, `en`, `LANG_ALIASES` (73 canonical codes, 94 aliases), and external `lookups` loading; the remaining 73 language-specific rule packs and `spacy-lookups-data` tables are excluded from `1.0.0` and can be supplied via `LanguageDefaults`/`LanguageRegistry` |
+| Static language packs beyond `xx`/`en` excluded from core | Core `spacy-resf` ships `xx`, `en`, `LANG_ALIASES` (73 canonical codes, 94 aliases), and external `lookups` loading; additional language rule packs and morphological segmenters are isolated in `spacy-resf-community-pipeline` via `LanguageRegistry`/`RegistryHub` rather than bundled into `spacy-resf` |
 | Python-runtime features permanently excluded | Python `pickle` (`.bin`/`.pt`/`.pth`/`.pkl`), dynamic `catalogue` `entry_points`, reflection-based `fill_config`, CLI `--code`/`-c`, Python `--build wheel`, and Python `LangChain` wrappers (`spacy.CallLangChain.v1`) are rejected with typed errors |
 | Local generative Causal LM runtime excluded | `spacy-resf-llm --features hf` validates local `safetensors` directories and provides `tokenizers` and `LocalTextGenerator` boundaries rather than an embedded generative LLM inference runtime |
-| Default CPU-only feature boundary | Default builds guarantee pure safe Rust CPU execution; hardware accelerators (`cuda`, `apple-accelerate`, `candle-cuda`, `candle-metal`, `candle-accelerate`) and external runtime/network features (`pdf`, `hub`, `rest`, `hf`) are strictly opt-in Cargo features |
+| Default CPU-only feature boundary | Default builds guarantee pure safe Rust and pure MIT CPU execution; hardware accelerators (`cuda`, `apple-accelerate`, `candle-cuda`, `candle-metal`, `candle-accelerate`), external runtime/network features (`pdf`, `hub`, `rest`, `hf`), and community morphological segmenters (`segmenter`, `bundled-dicts`, `lang-*`, `community-segmenters`) are strictly opt-in Cargo features |
 
 ### Verification Matrix and Community Contributions
 
 | Environment / Scenario | Status | Details |
 | --- | --- | --- |
-| Linux `x86_64` CPU (Fedora 42 / WSL2, 7.4 GiB RAM, Rust `1.95.0`) | Verified locally | Full 6-stage `cargo xtask ci`, all 8 optional feature combinations (offline), `cargo test --doc --workspace`, `docs.rs` portable feature builds, all 3 runnable examples, loopback `displacy::serve` HTTP/1.1 tests, and offline synthetic golden parity tests against Python 3.13 / NumPy 2.4.4 reference formulas |
+| Linux `x86_64` CPU (Fedora 42 / WSL2, 7.4 GiB RAM, Rust `1.95.0`) | Verified locally | Full 6-stage `cargo xtask ci`, optional accelerator and satellite feature combinations, `cargo test --doc --workspace`, `docs.rs` portable feature builds, all 3 runnable examples, loopback `displacy::serve` HTTP/1.1 tests, `community-models-v1` 14-archive inference and HTTPS SHA-256 download smoke (`real_models_smoke`), and offline synthetic golden parity tests against Python 3.13 / NumPy 2.4.4 reference formulas |
 | Windows `x86_64` (`x86_64-pc-windows-gnu`) | Cross-check only | `cargo check --workspace --target x86_64-pc-windows-gnu` passed; native Windows runtime execution not yet tested |
 | WebAssembly (`wasm32-unknown-unknown`, `spacy-resf-displacy`) | Cross-check only | `cargo check -p spacy-resf-displacy --target wasm32-unknown-unknown` passed; browser/WASM runtime execution not yet tested |
 | NVIDIA CUDA GPU (`--features cuda`, `spacy-resf-transformers --features candle-cuda`) | Community verification requested | Local host lacks NVIDIA GPU and CUDA Toolkit; verify `parity_cuda` and `parity_accel_pipeline` against deterministic CPU baseline |

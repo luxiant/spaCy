@@ -1094,7 +1094,7 @@ mod tests {
         let reg = CommunityRegistry::bundled_snapshot().unwrap();
         assert_eq!(reg.schema_version, 1);
         assert_eq!(reg.generated_at, "2026-12-31T00:00:00Z");
-        assert!(reg.models().is_empty());
+        assert_eq!(reg.models().len(), 14);
     }
 
     #[test]

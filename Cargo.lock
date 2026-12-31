@@ -3824,12 +3824,16 @@ dependencies = [
 name = "spacy-resf-community-pipeline"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "morpheme_segmentation",
  "serde",
+ "spacy-resf-core",
  "spacy-resf-infra",
  "spacy-resf-language",
  "spacy-resf-ml",
  "spacy-resf-rules",
+ "tar",
+ "ureq 3.6.0",
 ]
 
 [[package]]

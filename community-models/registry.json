@@ -1,5 +1,776 @@
 {
   "schema_version": 1,
   "generated_at": "2026-12-31T00:00:00Z",
-  "models": []
+  "models": [
+    {
+      "id": "ar_dep_news_sm-1.0.0",
+      "lang": "ar",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "clitic_split",
+        "required_features": [
+          "segmenter",
+          "lang-ar",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-NC-SA-3.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Arabic-PADT",
+        "dataset": "UD_Arabic-PADT r2.19",
+        "revision": "UD_Arabic-PADT:53a6ea943f54"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/ar_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "cbc7f827f45887a4ce3cd01bc69e6b9533cac0b43ee225a7a42487b316c3835b",
+        "size_bytes": 8622192
+      },
+      "description": "Clean-room Arabic syntax-only CPU pipeline (no NER) trained on UD_Arabic-PADT (r2.19) with clitic-split segmentation.",
+      "scores": {
+        "dep_las": 0.734416,
+        "dep_uas": 0.790871,
+        "lemma_acc": 0.887124,
+        "morph_acc": 0.869086,
+        "morph_micro_f": 0.934513,
+        "morph_micro_p": 0.960674,
+        "morph_micro_r": 0.909739,
+        "pos_acc": 0.929962,
+        "sents_f": 0.712258,
+        "sents_p": 0.634483,
+        "sents_r": 0.811765,
+        "speed": 11296.332448,
+        "tag_acc": 0.873794,
+        "token_acc": 0.979705,
+        "token_f": 0.959646,
+        "token_p": 0.966954,
+        "token_r": 0.952448
+      }
+    },
+    {
+      "id": "bg_news_lg-3.8.0",
+      "lang": "bg",
+      "name": "news_lg",
+      "version": "3.8.0",
+      "spacy_compat": ">=3.5.4,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": [
+          "segmenter",
+          "lang-bg"
+        ]
+      },
+      "license": "CC-BY-NC-SA-3.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "Ivaylo Sakelariev",
+        "source_url": "https://huggingface.co/sakelariev/bg_news_lg",
+        "dataset": "UD_Bulgarian-BTB + Bulgarian Floret word vectors"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/bg_news_lg-3.8.0.tar.gz",
+        "sha256": "e08dd67af6139f1d72807ce035eb5039f6753f8bd7788a477805227a5dc864bd",
+        "size_bytes": 256888703
+      },
+      "description": "Bulgarian pipeline for BGspaCy. Components: tok2vec, tagger, morphologizer, lemmatizer, parser, ner"
+    },
+    {
+      "id": "cs_core_news_sm-0.2.1",
+      "lang": "cs",
+      "name": "core_news_sm",
+      "version": "0.2.1",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "morphologizer",
+        "parser",
+        "trainable_lemmatizer",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": [
+          "segmenter",
+          "lang-cs"
+        ]
+      },
+      "license": "CC-BY-NC-SA-3.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "trackme518",
+        "source_url": "https://huggingface.co/GrifoPrague/cs-core-news-sm",
+        "dataset": "UD_Czech-PDTC + Czech Named Entity Corpus 2.0"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/cs_core_news_sm-0.2.1.tar.gz",
+        "sha256": "903d20a096fab519b6e758cd75273edd6ec9d6dd86710e11c22571a895a10f3a",
+        "size_bytes": 10913268
+      },
+      "description": "Czech spaCy pipeline optimized for CPU with tokenizer, POS, morphology, dependency parsing, lemmatization and NER.",
+      "scores": {
+        "dep_las": 0.834006,
+        "dep_uas": 0.880384,
+        "ents_f": 0.589727,
+        "ents_p": 0.604419,
+        "ents_r": 0.575733,
+        "lemma_acc": 0.971438,
+        "morph_acc": 0.908243,
+        "ner_loss": 5140.743164,
+        "pos_acc": 0.974672,
+        "sents_f": 0.999008,
+        "sents_p": 0.998677,
+        "sents_r": 0.999338
+      }
+    },
+    {
+      "id": "fa_core_news_md-3.8.0",
+      "lang": "fa",
+      "name": "core_news_md",
+      "version": "3.8.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-fa",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "Kiyarash Fazeli",
+        "source_url": "https://github.com/Fazel94/spacy-persian",
+        "dataset": "UD_Persian-PerDT + PerDT Beheshti-NER layer + fa_floret_400k"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/fa_core_news_md-3.8.0.tar.gz",
+        "sha256": "3dc6124e7b6c483367bc8fdbcd3151acb1dfe999099e75d9489fc435a19d2cca",
+        "size_bytes": 67915222
+      },
+      "description": "Persian pipeline optimized for CPU. Components: tok2vec, tagger, morphologizer, trainable_lemmatizer, parser, ner. Entity labels: PER, LOC, ORG, DAT, MON, TIM, PCT.",
+      "scores": {
+        "dep_las": 0.8634,
+        "dep_uas": 0.905241,
+        "ents_f": 0.747141,
+        "ents_p": 0.765625,
+        "ents_r": 0.729529,
+        "lemma_acc": 0.979627,
+        "morph_acc": 0.966376,
+        "pos_acc": 0.966376,
+        "sents_f": 0.992796,
+        "sents_p": 0.991096,
+        "sents_r": 0.994502,
+        "speed": 7268.690649,
+        "tag_acc": 0.962498,
+        "token_acc": 0.999582,
+        "token_f": 0.991103,
+        "token_p": 0.98864,
+        "token_r": 0.993578
+      }
+    },
+    {
+      "id": "fa_core_news_sm-3.8.0",
+      "lang": "fa",
+      "name": "core_news_sm",
+      "version": "3.8.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-fa",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "Kiyarash Fazeli",
+        "source_url": "https://github.com/Fazel94/spacy-persian",
+        "dataset": "UD_Persian-PerDT + PerDT Beheshti-NER layer"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/fa_core_news_sm-3.8.0.tar.gz",
+        "sha256": "3e116033a75afd34664ed6130e3f0d5b91051a3fcb713ef82605f79b2021090f",
+        "size_bytes": 13492248
+      },
+      "description": "Persian pipeline optimized for CPU. Components: tok2vec, tagger, morphologizer, trainable_lemmatizer, parser, ner. Entity labels: PER, LOC, ORG, DAT, MON, TIM, PCT.",
+      "scores": {
+        "dep_las": 0.851518,
+        "dep_uas": 0.896911,
+        "ents_f": 0.718667,
+        "ents_p": 0.776657,
+        "ents_r": 0.668734,
+        "lemma_acc": 0.979082,
+        "morph_acc": 0.96291,
+        "pos_acc": 0.962366,
+        "sents_f": 0.992455,
+        "sents_p": 0.990418,
+        "sents_r": 0.994502,
+        "speed": 8834.24465,
+        "tag_acc": 0.959558,
+        "token_acc": 0.999582,
+        "token_f": 0.991103,
+        "token_p": 0.98864,
+        "token_r": 0.993578
+      }
+    },
+    {
+      "id": "hu_dep_news_sm-1.0.0",
+      "lang": "hu",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-hu",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-NC-SA-3.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Hungarian-Szeged",
+        "dataset": "UD_Hungarian-Szeged r2.19",
+        "revision": "UD_Hungarian-Szeged:3a712753d356"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/hu_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "e1c35788411820c4b8a7b93b994a8aeaac2d181507cc064de5598c29af8128e3",
+        "size_bytes": 7497808
+      },
+      "description": "Clean-room Hungarian syntax-only CPU pipeline (no NER) trained on UD_Hungarian-Szeged (r2.19).",
+      "scores": {
+        "dep_las": 0.655263,
+        "dep_uas": 0.746016,
+        "lemma_acc": 0.856036,
+        "morph_acc": 0.801542,
+        "morph_micro_f": 0.89268,
+        "morph_micro_p": 0.902567,
+        "morph_micro_r": 0.883008,
+        "pos_acc": 0.913345,
+        "sents_f": 0.917927,
+        "sents_p": 0.890985,
+        "sents_r": 0.946548,
+        "speed": 5661.753454,
+        "tag_acc": 0.91057,
+        "token_acc": 0.999809,
+        "token_f": 0.998852,
+        "token_p": 0.99847,
+        "token_r": 0.999234
+      }
+    },
+    {
+      "id": "id_dep_news_sm-1.0.0",
+      "lang": "id",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "clitic_split",
+        "required_features": [
+          "segmenter",
+          "lang-id",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Indonesian-GSD",
+        "dataset": "UD_Indonesian-GSD r2.19",
+        "revision": "UD_Indonesian-GSD:50630b97c8c8"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/id_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "24f7b442a373cc965507b3bc5c11d708272cce8303fdeac400851f42fecf9d5a",
+        "size_bytes": 7438060
+      },
+      "description": "Clean-room Indonesian syntax-only CPU pipeline (no NER) trained on UD_Indonesian-GSD (r2.19) with clitic-split segmentation.",
+      "scores": {
+        "dep_las": 0.76152,
+        "dep_uas": 0.84515,
+        "lemma_acc": 0.947418,
+        "morph_acc": 0.936261,
+        "morph_micro_f": 0.960726,
+        "morph_micro_p": 0.980531,
+        "morph_micro_r": 0.941705,
+        "pos_acc": 0.933595,
+        "sents_f": 0.883362,
+        "sents_p": 0.845649,
+        "sents_r": 0.924596,
+        "speed": 6335.067666,
+        "tag_acc": 0.92098,
+        "token_acc": 0.997807,
+        "token_f": 0.981536,
+        "token_p": 0.977315,
+        "token_r": 0.985794
+      }
+    },
+    {
+      "id": "la_dep_news_sm-1.0.0",
+      "lang": "la",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": [
+          "segmenter",
+          "lang-la"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Latin-LLCT",
+        "dataset": "UD_Latin-LLCT r2.19",
+        "revision": "UD_Latin-LLCT:ea247fcae4a9"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/la_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "f4319a9ee0f78ebce28e69de1140c9894e23bb0eced95106895eeb24f1a7a242",
+        "size_bytes": 8249734
+      },
+      "description": "Clean-room Latin syntax-only CPU pipeline (no NER) trained on UD_Latin-LLCT (r2.19).",
+      "scores": {
+        "dep_las": 0.925052,
+        "dep_uas": 0.941015,
+        "lemma_acc": 0.962797,
+        "morph_acc": 0.943764,
+        "morph_micro_f": 0.981427,
+        "morph_micro_p": 0.981585,
+        "morph_micro_r": 0.981269,
+        "pos_acc": 0.994435,
+        "sents_f": 0.966017,
+        "sents_p": 0.951701,
+        "sents_r": 0.980769,
+        "speed": 10510.763425,
+        "tag_acc": 0.960169,
+        "token_acc": 0.999917,
+        "token_f": 0.997014,
+        "token_p": 0.995651,
+        "token_r": 0.99838
+      }
+    },
+    {
+      "id": "sk_dep_news_sm-1.0.0",
+      "lang": "sk",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "native_rule_pack",
+        "archetype": "A",
+        "required_features": [
+          "segmenter",
+          "lang-sk"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Slovak-SNK",
+        "dataset": "UD_Slovak-SNK r2.19",
+        "revision": "UD_Slovak-SNK:79ecef5752da"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/sk_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "3922809c611259433c79656ca08fef44c6d094dd98d43b08ccb5be5f67f5a8ad",
+        "size_bytes": 8529632
+      },
+      "description": "Clean-room Slovak syntax-only CPU pipeline (no NER) trained on UD_Slovak-SNK (r2.19).",
+      "scores": {
+        "dep_las": 0.737107,
+        "dep_uas": 0.806998,
+        "lemma_acc": 0.851754,
+        "morph_acc": 0.717509,
+        "morph_micro_f": 0.865953,
+        "morph_micro_p": 0.868729,
+        "morph_micro_r": 0.863194,
+        "pos_acc": 0.919307,
+        "sents_f": 0.866607,
+        "sents_p": 0.825234,
+        "sents_r": 0.912347,
+        "speed": 5805.898415,
+        "tag_acc": 0.733299,
+        "token_acc": 0.994318,
+        "token_f": 0.991462,
+        "token_p": 0.994318,
+        "token_r": 0.988622
+      }
+    },
+    {
+      "id": "th_core_news_sm-1.0.0",
+      "lang": "th",
+      "name": "core_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "C",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-th",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0 AND CC-BY-3.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Thai-TUD",
+        "dataset": "UD_Thai-TUD r2.19 + ThaiNER v1.3",
+        "revision": "UD_Thai-TUD:94dadd92b41c, ThaiNER v1.3:d7a184394e43"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/th_core_news_sm-1.0.0.tar.gz",
+        "sha256": "942c172fa5bde8d6c80183e3493b18dd73730e76c80681668de4e3a27d79704c",
+        "size_bytes": 12974427
+      },
+      "description": "Clean-room Thai CPU pipeline with syntax and NER trained on UD_Thai-TUD (r2.19) and ThaiNER (1.3).",
+      "scores": {
+        "dep_las": 0.36833,
+        "dep_uas": 0.41899,
+        "ents_f": 0.793374,
+        "ents_p": 0.810089,
+        "ents_r": 0.777335,
+        "lemma_acc": 0.760374,
+        "morph_acc": 0.0,
+        "morph_micro_f": 0.0,
+        "morph_micro_p": 0.0,
+        "morph_micro_r": 0.0,
+        "pos_acc": 0.700972,
+        "sents_f": 0.462687,
+        "sents_p": 0.377391,
+        "sents_r": 0.597796,
+        "speed": 3633.291712,
+        "tag_acc": 0.700715,
+        "token_acc": 0.818057,
+        "token_f": 0.696396,
+        "token_p": 0.754826,
+        "token_r": 0.646362
+      }
+    },
+    {
+      "id": "tl_calamancy_md-0.2.0",
+      "lang": "tl",
+      "name": "calamancy_md",
+      "version": "0.2.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "trainable_lemmatizer",
+        "tagger",
+        "morphologizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-tl",
+          "bundled-dicts"
+        ]
+      },
+      "license": "MIT AND GPL-3.0-only AND CC-BY-NC-SA-4.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "Lester James V. Miranda",
+        "source_url": "https://github.com/ljvmiranda921/calamanCy",
+        "dataset": "TLUnified NER + UD_Tagalog-NewsCrawl + UD_Tagalog-TRG + UD_Tagalog-Ugnayan"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/tl_calamancy_md-0.2.0.tar.gz",
+        "sha256": "4552558c9cf088fa8014bf8c378d1ea27e3806535eff1f13c89ca369108c4cc4",
+        "size_bytes": 212375026
+      },
+      "description": "calamanCy: Tagalog NLP pipelines in spaCy"
+    },
+    {
+      "id": "tr_core_news_md-3.4.2",
+      "lang": "tr",
+      "name": "core_news_md",
+      "version": "3.4.2",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "mirrored",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser",
+        "ner"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-tr",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "Duygu Altinok",
+        "source_url": "https://github.com/turkish-nlp-suite/turkish-spacy-models",
+        "dataset": "UD_Turkish-BOUN + Turkish Newspaper NER + PANX/WikiANN"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/tr_core_news_md-3.4.2.tar.gz",
+        "sha256": "7a40b40f9910630601d783990c65a7b4a367b2b41403bfc51a24811d84b83ed6",
+        "size_bytes": 154873017
+      },
+      "description": "Turkish medium pipeline for TrSpaCy. Components: tok2vec, tagger, morphologizer, lemmatizer, parser, ner",
+      "scores": {
+        "dep_las": 0.635513,
+        "dep_uas": 0.727518,
+        "ents_f": 0.889374,
+        "ents_p": 0.889024,
+        "ents_r": 0.889725,
+        "lemma_acc": 0.817169,
+        "morph_acc": 0.889297,
+        "pos_acc": 0.905241,
+        "sents_f": 0.834901,
+        "sents_p": 0.854545,
+        "sents_r": 0.816139,
+        "speed": 4764.230897,
+        "tag_acc": 0.914171
+      }
+    },
+    {
+      "id": "ur_dep_news_sm-1.0.0",
+      "lang": "ur",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "B",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-ur",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-NC-SA-4.0",
+      "commercial_use": false,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Urdu-UDTB",
+        "dataset": "UD_Urdu-UDTB r2.19",
+        "revision": "UD_Urdu-UDTB:40733ca48195"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/ur_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "52ff45d53d790115ee06b6ba2bb0d593b73ef19e8d1db9516309a8435aa747cd",
+        "size_bytes": 7706628
+      },
+      "description": "Clean-room Urdu syntax-only CPU pipeline (no NER) trained on UD_Urdu-UDTB (r2.19).",
+      "scores": {
+        "dep_las": 0.783207,
+        "dep_uas": 0.848742,
+        "lemma_acc": 0.953542,
+        "morph_acc": 0.802865,
+        "morph_micro_f": 0.930999,
+        "morph_micro_p": 0.932989,
+        "morph_micro_r": 0.929017,
+        "pos_acc": 0.926518,
+        "sents_f": 0.972171,
+        "sents_p": 0.965009,
+        "sents_r": 0.979439,
+        "speed": 6102.461625,
+        "tag_acc": 0.904044,
+        "token_acc": 1.0,
+        "token_f": 0.977856,
+        "token_p": 0.967228,
+        "token_r": 0.988721
+      }
+    },
+    {
+      "id": "vi_dep_news_sm-1.0.0",
+      "lang": "vi",
+      "name": "dep_news_sm",
+      "version": "1.0.0",
+      "spacy_compat": ">=3.8.0,<3.9.0",
+      "origin": "cleanroom",
+      "pipeline": [
+        "tok2vec",
+        "tagger",
+        "morphologizer",
+        "trainable_lemmatizer",
+        "parser"
+      ],
+      "runtime_tier": "core",
+      "tokenizer_backend": {
+        "kind": "morpheme_segmenter",
+        "archetype": "C",
+        "granularity": "word_with_morph",
+        "required_features": [
+          "segmenter",
+          "lang-vi",
+          "bundled-dicts"
+        ]
+      },
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "provenance": {
+        "author": "spacy-resf contributors",
+        "source_url": "https://github.com/UniversalDependencies/UD_Vietnamese-VTB",
+        "dataset": "UD_Vietnamese-VTB r2.19",
+        "revision": "UD_Vietnamese-VTB:4216d3aed0fa"
+      },
+      "mirror": {
+        "url": "https://github.com/luxiant/spacy/releases/download/community-models-v1/vi_dep_news_sm-1.0.0.tar.gz",
+        "sha256": "f90c89101eb7a8811362650b61f3040f8b5466665d84cc0e1b13d1dd565569cc",
+        "size_bytes": 7192818
+      },
+      "description": "Clean-room Vietnamese syntax-only CPU pipeline (no NER) trained on UD_Vietnamese-VTB (r2.19).",
+      "scores": {
+        "dep_las": 0.445149,
+        "dep_uas": 0.574078,
+        "lemma_acc": 0.925271,
+        "pos_acc": 0.821772,
+        "sents_f": 0.891697,
+        "sents_p": 0.859629,
+        "sents_r": 0.92625,
+        "speed": 5642.771226,
+        "tag_acc": 0.814222,
+        "token_acc": 0.951681,
+        "token_f": 0.912665,
+        "token_p": 0.928496,
+        "token_r": 0.897366
+      }
+    }
+  ]
 }

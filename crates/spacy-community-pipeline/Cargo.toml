@@ -67,3 +67,9 @@ spacy-resf-rules = { workspace = true }
 spacy-resf-ml = { workspace = true }
 serde = { workspace = true }
 morpheme_segmentation = { workspace = true, optional = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+spacy-resf-core = { workspace = true }
+tar = { workspace = true }
+ureq = { workspace = true }

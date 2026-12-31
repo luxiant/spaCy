@@ -20,6 +20,12 @@ Each subdirectory defines a CPU-compatible spaCy `3.8` small (`sm`) pipeline tra
 | Urdu (`ur`) | `ur_dep_news_sm-1.0.0` | `tok2vec`, `tagger`, `morphologizer`, `trainable_lemmatizer`, `parser` | `morpheme_segmentation.SegmenterTokenizer.v1` (Archetype B) | `word_with_morph` | `UD_Urdu-UDTB` `r2.19` (`CC-BY-NC-SA-4.0`) | No |
 | Vietnamese (`vi`) | `vi_dep_news_sm-1.0.0` | `tok2vec`, `tagger`, `morphologizer`, `trainable_lemmatizer`, `parser` | `morpheme_segmentation.SegmenterTokenizer.v1` (Archetype C) | `word_with_morph` | `UD_Vietnamese-VTB` `r2.19` (`CC-BY-SA-4.0`) | Yes |
 
+### Named Entity Recognition (`ner`) Scope and Downstream Alternatives
+
+Among the eight clean-room recipes, only `th_core_news_sm-1.0.0` includes a statistical `ner` component (trained on `ThaiNER` `1.3` alongside `UD_Thai-TUD` `r2.19`). The remaining seven recipes (`ar`, `hu`, `id`, `la`, `sk`, `ur`, `vi`) produce syntax-only `*_dep_news_sm` pipelines (`tok2vec`, `tagger`, `morphologizer`, `trainable_lemmatizer`, `parser`) without `ner`: Universal Dependencies treebanks do not annotate named-entity spans, and candidate third-party entity datasets for those languages were excluded where SPDX licensing terms could not be verified or where automatically projected silver-standard spans conflicted with news/prose domain boundaries.
+
+When named-entity extraction is required alongside one of the seven `*_dep_news_sm` pipelines, attach a rule- or lexicon-based `EntityRuler` (`entity_ruler` in `spacy-resf-rules`) or append a structured `spacy-resf-llm` NER component (`spacy.NER.v1` / `spacy.NER.v2` / `spacy.NER.v3`).
+
 ## Directory Layout
 
 ```text
@@ -35,7 +41,8 @@ community-models/recipes/
 ```
 
 - `<lang>/sources.json`: Records the exact repository URL, Git tag and commit SHA, SPDX license identifier, commercial usability flag, split sentence counts, and required `spacy-resf-community-pipeline` Cargo features.
-- `<lang>/config.cfg`: Declares a CPU-compatible neural architecture (`spacy.Tok2Vec.v2`, `spacy.MultiHashEmbed.v2`, `spacy.MaxoutWindowEncoder.v2`, `spacy.Tagger.v2`, and `spacy.TransitionBasedParser.v2`) together with the canonical `[nlp.tokenizer]` block loaded at runtime by `spacy-resf`. For `th_core_news_sm`, `ner` owns an independent `spacy.Tok2Vec.v2` encoder so disjoint syntax (`UD_Thai-TUD`) and entity (`ThaiNER`) annotations train without gradient interference.
+- `<lang>/config.cfg`: Declares a CPU-compatible neural architecture (`spacy.Tok2Vec.v2`, `spacy.MultiHashEmbed.v2`, `spacy.MaxoutWindowEncoder.v2`, `spacy.Tagger.v2`, and `spacy.TransitionBasedParser.v2`) together with the canonical `[nlp.tokenizer]` block loaded at runtime by `spacy-resf`. For `th_core_news_sm`, `ner` owns an independent `spacy.Tok2Vec.v2` encoder so disjoint syntax (`UD_Thai-TUD`) and entity (`ThaiNER`) annotations train without gradient interference. For `vi_dep_news_sm`, `[components.tagger]` sets `neg_prefix = "!__NEG__"` to prevent collision between the `"!"` XPOS punctuation tag in `UD_Vietnamese-VTB` and spaCy's default `"!"` negation prefix.
+- `colab_train.ipynb`: Reproducible Google Colab GPU training notebook; skips redundant `spacy[cuda12x]` installation when a GPU-enabled `spacy 3.8.*` runtime (`spacy.prefer_gpu() == True`) is already active.
 - `scripts/pretokenized_tokenizer.py`: Registers a lookup-backed Python spaCy `3.8` tokenizer that replays exact `morpheme_segmentation` v1.1.0 token boundaries from pre-extracted `tokens_*.jsonl` tables during GPU training.
 - `scripts/train_colab.py`: Builds `.spacy` `DocBin` corpora, executes `spacy train` and `spacy evaluate`, restores the canonical `[nlp.tokenizer]` block, populates `morphologizer/cfg` `"labels"` and `meta.json` provenance fields, and bundles `cleanroom_trained.tar.gz`.
 
