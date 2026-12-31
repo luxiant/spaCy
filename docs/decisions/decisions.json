@@ -3065,6 +3065,30 @@
       "basis": "STOP-0 및 STOP-3의 실제 Cargo 의존성 해결, cargo publish --dry-run 언팩 경계, CLI 16종 생애주기·종료 코드 회귀 테스트, 및 원격 저장소 실측 결과에 맞추어 DQ-371~DQ-382의 구현 세칙을 모호함 없이 고정하기 위함이다.",
       "source": "lang-archive-1 (2026-12-31)",
       "status": "active"
+    },
+    {
+      "id": "DQ-384",
+      "title": "community-models/recipes/ 클린룸 학습 경량 재현 레시피 버전 관리 및 코퍼스·가중치·.crate 격리 계약",
+      "statement": "클린룸 자체 학습 대상 언어(th, vi, ar, ur 및 게이트 탈락으로 클린룸 전환된 언어)의 재현성과 출처 감사를 보장하기 위해 리포지토리 내 community-models/recipes/ 경로에 경량 텍스트 레시피만 버전 관리한다. 각 언어 디렉터리에는 config.cfg 템플릿, 데이터셋 출처·취득 커밋 또는 태그·SPDX 라이선스·상업 이용 여부를 기록한 sources.json, 그리고 morpheme_segmentation v1.1.0 사전 분절 경계 추출 및 Colab GPU 학습 실행 스크립트만 수록한다. 원본 코퍼스 데이터와 학습된 모델 가중치는 Git 리포지토리에 절대 커밋하지 않고 리포지토리 외부 임시 경로에서만 다루며, crates/spacy-community-pipeline/Cargo.toml의 include 화이트리스트에서 제외하여 .crate 배포 패키지 오염을 원천 차단한다.",
+      "basis": "대용량 학습 코퍼스와 모델 바이너리로 Git 저장소와 크레이트 패키지가 비대화되는 것을 막으면서도 제3자와 유지 보수자가 클린룸 모델의 데이터셋 출처, 라이선스, 및 토큰 경계 정합 절차를 투명하게 재현·감사할 수 있게 하기 위함이다.",
+      "source": "lang-archive-2 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-385",
+      "title": "커뮤니티 아카이브 정식 등재 교차 검증(1층 오프라인 CI) 및 real_models_smoke 선택 실모델 검증(2층) 계약",
+      "statement": "4대 호환성 게이트를 통과한 미러링·클린룸 모델을 id 사전순으로 정본 community-models/registry.json에 등재하고 crates/spacy-community-pipeline/src/bundled_registry.json에 원시 바이트 1:1 동일 사본을 동기화한다. 1층 상시 오프라인 CI에서는 기존 스키마·바이트 일치 검증에 더해, 등재된 전 모델의 tokenizer_backend.required_features가 crates/spacy-community-pipeline/Cargo.toml의 [features] 테이블에 실존하는지 교차 검증하고, community-models/recipes/ 하위 모든 sources.json과 config.cfg 템플릿의 정적 파싱 및 -NC 라이선스 모순 부재를 상시 검증한다. 2층 선택 검증으로 crates/spacy-community-pipeline/tests/real_models_smoke.rs(#[ignore], 상시 컴파일 보장)를 추가하여 로컬 설치 실모델 디렉터리 검증(SPACY_COMMUNITY_MODEL_DIR)과 실네트워크 다운로드·SHA-256·로드 스모크(SPACY_LIVE_COMMUNITY_TEST=1)를 제공하되, 필수 환경변수나 --features all-community-languages,bundled-dicts가 충족되지 않으면 조용히 통과하지 않고 명시적 안내 메시지와 함께 실패하도록 강제한다.",
+      "basis": "상시 CI의 오프라인 결정론을 유지하면서 인덱스 피처 오기나 레시피 구문 깨짐을 컴파일·테스트 단계에서 즉시 차단하고, DQ-353·DQ-355 선례에 따라 선택적 실모델 스모크의 거짓 통과를 방지하기 위함이다.",
+      "source": "lang-archive-2 (2026-12-31)",
+      "status": "active"
+    },
+    {
+      "id": "DQ-386",
+      "title": "lang-archive 아크 19개 멤버 docs/architecture.md 일괄 갱신 및 공개 문서 6대 감사 동기화 계약",
+      "statement": "lang-archive 아크 종결 시 docs/architecture.md의 현행 한국어 내부 정본 및 14개 대절 구조를 유지한 채 19개 워크스페이스 멤버 기준으로 일괄 갱신한다(서문·1절 19개 멤버·[patch.crates-io] 본체 4종·Cargo.lock 486종, 12절 crates/spacy-community-pipeline 전용 하위 절·community-models/registry.json·recipes/·spacy-resf-cli 연동, 13절 커뮤니티 피처 매트릭스 및 real_models_smoke.rs #[ignore] 1:1 편입, 14절 원장 최신 범위·FORBIDDEN_EXTERNAL_CRATES 17종·하이브리드 편입 현황·lang-archive 공식 종결). 아울러 루트 README.md, 루트 CHANGELOG.md(## [1.0.0] 원형 보존 및 최상단 ## [Unreleased] 추가), crates/spacy-community-pipeline/README.md, 및 crates/spacy-cli/README.md를 공식 영문 문서 규약에 따라 동기화하고 6대 문서 감사(문체·경계·SSOT·실존 및 실행성·시각 및 링크·솔직성) 위반 0건을 검증한다.",
+      "basis": "19개 워크스페이스 멤버로 확장된 실제 코드베이스 및 커뮤니티 모델 아카이브 체계를 내부 아키텍처 정본과 공개 영문 문서 양쪽에 누락·모순 없이 단일 정본 원칙으로 정렬하기 위함이다.",
+      "source": "lang-archive-2 (2026-12-31)",
+      "status": "active"
     }
   ]
 }

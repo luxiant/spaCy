@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "la_dep_news_sm-1.0.0",
+    "lang": "la",
+    "name": "dep_news_sm",
+    "version": "1.0.0",
+    "spacy_compat": ">=3.8.0,<3.9.0",
+    "pipeline": [
+      "tok2vec",
+      "tagger",
+      "morphologizer",
+      "trainable_lemmatizer",
+      "parser"
+    ],
+    "license": "CC-BY-SA-4.0",
+    "commercial_use": true,
+    "tokenizer_backend": {
+      "kind": "native_rule_pack",
+      "archetype": "A",
+      "granularity": null,
+      "required_features": [
+        "segmenter",
+        "lang-la"
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "name": "UD_Latin-LLCT",
+      "role": "syntax",
+      "url": "https://github.com/UniversalDependencies/UD_Latin-LLCT",
+      "ref": "r2.19",
+      "commit": "ea247fcae4a9eff57fc44f91b8c2848a4a6f26cf",
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "splits": {
+        "train": 7289,
+        "dev": 850,
+        "test": 884
+      }
+    }
+  ]
+}

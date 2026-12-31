@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "vi_dep_news_sm-1.0.0",
+    "lang": "vi",
+    "name": "dep_news_sm",
+    "version": "1.0.0",
+    "spacy_compat": ">=3.8.0,<3.9.0",
+    "pipeline": [
+      "tok2vec",
+      "tagger",
+      "morphologizer",
+      "trainable_lemmatizer",
+      "parser"
+    ],
+    "license": "CC-BY-SA-4.0",
+    "commercial_use": true,
+    "tokenizer_backend": {
+      "kind": "morpheme_segmenter",
+      "archetype": "C",
+      "granularity": "word_with_morph",
+      "required_features": [
+        "segmenter",
+        "lang-vi",
+        "bundled-dicts"
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "name": "UD_Vietnamese-VTB",
+      "role": "syntax",
+      "url": "https://github.com/UniversalDependencies/UD_Vietnamese-VTB",
+      "ref": "r2.19",
+      "commit": "4216d3aed0fa8a11d61284df0776a8a17d7fe6aa",
+      "license": "CC-BY-SA-4.0",
+      "commercial_use": true,
+      "splits": {
+        "train": 1400,
+        "dev": 1123,
+        "test": 800
+      }
+    }
+  ]
+}

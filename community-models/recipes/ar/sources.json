@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "model": {
+    "id": "ar_dep_news_sm-1.0.0",
+    "lang": "ar",
+    "name": "dep_news_sm",
+    "version": "1.0.0",
+    "spacy_compat": ">=3.8.0,<3.9.0",
+    "pipeline": [
+      "tok2vec",
+      "tagger",
+      "morphologizer",
+      "trainable_lemmatizer",
+      "parser"
+    ],
+    "license": "CC-BY-NC-SA-3.0",
+    "commercial_use": false,
+    "tokenizer_backend": {
+      "kind": "morpheme_segmenter",
+      "archetype": "B",
+      "granularity": "clitic_split",
+      "required_features": [
+        "segmenter",
+        "lang-ar",
+        "bundled-dicts"
+      ]
+    }
+  },
+  "datasets": [
+    {
+      "name": "UD_Arabic-PADT",
+      "role": "syntax",
+      "url": "https://github.com/UniversalDependencies/UD_Arabic-PADT",
+      "ref": "r2.19",
+      "commit": "53a6ea943f54376bd45f6116fb03ab6c405cc70b",
+      "license": "CC-BY-NC-SA-3.0",
+      "commercial_use": false,
+      "splits": {
+        "train": 6075,
+        "dev": 909,
+        "test": 680
+      }
+    }
+  ]
+}
