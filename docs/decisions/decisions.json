@@ -3097,6 +3097,14 @@
       "basis": "STOP-0의 실제 업스트림 모델 4대 게이트·UD 토큰 경계 F1 실측과 STOP-2·STOP-3의 Python spaCy 3.8.21 Colab 학습·와이어 정규화 결과를 원장에 영구 보존하여 DQ-384~DQ-386의 실행 세칙과 14종 아카이브 편입 근거를 모호함 없이 고정하기 위함이다.",
       "source": "lang-archive-2 (2026-12-31)",
       "status": "active"
+    },
+    {
+      "id": "DQ-388",
+      "title": "spacy-resf-community-pipeline 1.0.0 신규 배포 및 spacy-resf-cli 1.1.0 독립 소수 버전 승격·매니페스트·CHANGELOG 확정 계약",
+      "statement": "lang-archive 아크에서 신설·확장된 2개 크레이트만 표적 배포하기 위해 루트 [workspace.package]의 version = \"1.0.0\"은 유지하여 무변경 기존 16개 크레이트와 spacy-resf-community-pipeline (1.0.0)의 버전을 보존하고, crates/spacy-cli/Cargo.toml만 version.workspace = true 대신 명시적 version = \"1.1.0\"으로 독립 승격한다. crates/spacy-cli/Cargo.toml의 spacy-resf-community-pipeline 의존성에 version = \"1.0.0\" 및 default-features = false를 정합시키며, 배포 대상 2종(spacy-resf-community-pipeline 1.0.0, spacy-resf-cli 1.1.0)의 [package.metadata.docs.rs]가 오프라인 docs.rs 환경에서 오류 없이 빌드되도록 정렬한다. 루트 CHANGELOG.md는 기존 ## [1.0.0] - 2026-12-17 절을 1바이트도 수정하지 않고 원형 보존한 채 ## [Unreleased]를 ## [1.1.0] - 2027-01-01로 확정(최상단 빈 ## [Unreleased] 유지)하고, 루트 README.md 및 crates/{spacy-community-pipeline,spacy-cli}/README.md의 설치 버전 표기를 1.0.0 / 1.1.0 기준으로 동기화한다.",
+      "basis": "변경 사항이 없는 본체 10종 및 기존 위성 6종의 불필요한 1.1.0 재배포와 crates.io 속도 제한 대기를 피하면서, SemVer 2.0.0에 따라 신규 위성 크레이트(1.0.0)와 커뮤니티 기능이 확장된 CLI(1.1.0)를 정확하게 배포·문서화하기 위함이다.",
+      "source": "community-release-1 (2027-01-01)",
+      "status": "active"
     }
   ]
 }

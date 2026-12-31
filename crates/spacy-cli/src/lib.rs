@@ -43,6 +43,7 @@
 // DD:DQ-357 — Rename CLI package to spacy-resf-cli and binary command name to spacy-resf.
 // DD:DQ-378 — Depend on spacy-resf-community-pipeline with default-features = false and expose optional community-segmenters feature.
 // DD:DQ-379 — Extend download subcommand with --community discovery, filtering, and --offline bundled snapshot options.
+// DD:DQ-388 — Promote spacy-resf-cli independently to 1.1.0 against spacy-resf-community-pipeline 1.0.0.
 // DD:F-2 — Keep all external CLI/network/archive crate types strictly private.
 
 pub mod cli_io;

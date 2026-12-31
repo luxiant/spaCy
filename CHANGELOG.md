@@ -5,12 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-01
+
 ### Added
-- Add the independent MIT satellite crate `spacy-resf-community-pipeline` (`spacy_community_pipeline`), providing `CommunityRegistry`, `RegistryFilter`, an embedded `bundled_registry.json` snapshot, a pure safe Rust FIPS 180-4 streaming SHA-256 verifier (`Sha256Hasher`, `sha256_hex`, `sha256_reader`), 5-stage `blank_community` / `load_community_model` delegation, and opt-in `morpheme_segmentation` (`1.1.0`) rule-pack and segmenter features (`segmenter`, `bundled-dicts`, `lang-*`, `community-mirrored`, `community-cleanroom`, `all-community-languages`, `all-segmenter-languages`).
-- Add community model discovery, filtering, and installation to `spacy-resf-cli` (`spacy-resf download --community`, `--list`, `--lang`, `--commercial-only`, `--origin`, `--component`, `--registry-url`, `--offline`) along with the opt-in `community-segmenters` feature injecting community language and tokenizer registries across CLI execution, initialization, debugging, and training subcommands.
+- Publish the independent MIT satellite crate `spacy-resf-community-pipeline` (`1.0.0`, library crate `spacy_community_pipeline`), providing `CommunityRegistry`, `RegistryFilter`, an embedded `bundled_registry.json` snapshot, a pure safe Rust FIPS 180-4 streaming SHA-256 verifier (`Sha256Hasher`, `sha256_hex`, `sha256_reader`), 5-stage `blank_community` / `load_community_model` delegation, and opt-in `morpheme_segmentation` (`1.1.0`) rule-pack and segmenter features (`segmenter`, `bundled-dicts`, `lang-*`, `community-mirrored`, `community-cleanroom`, `all-community-languages`, `all-segmenter-languages`).
+- Add community model discovery, filtering, and installation to `spacy-resf-cli` (`1.1.0`: `spacy-resf download --community`, `--list`, `--lang`, `--commercial-only`, `--origin`, `--component`, `--registry-url`, `--offline`) along with the opt-in `community-segmenters` feature injecting community language and tokenizer registries across CLI execution, initialization, debugging, and training subcommands.
 - Add the `community-models/registry.json` index and `community-models-v1` release archive covering 14 CPU pipelines across 13 languages (6 mirrored archives: `bg_news_lg-3.8.0`, `cs_core_news_sm-0.2.1`, `fa_core_news_md-3.8.0`, `fa_core_news_sm-3.8.0`, `tl_calamancy_md-0.2.0`, `tr_core_news_md-3.4.2`; 8 clean-room archives: `ar_dep_news_sm-1.0.0`, `hu_dep_news_sm-1.0.0`, `id_dep_news_sm-1.0.0`, `la_dep_news_sm-1.0.0`, `sk_dep_news_sm-1.0.0`, `th_core_news_sm-1.0.0`, `ur_dep_news_sm-1.0.0`, `vi_dep_news_sm-1.0.0`), reproducible text training recipes under `community-models/recipes/`, and opt-in real-model smoke tests (`tests/real_models_smoke.rs`).
 
 ### Changed
+- Promote `spacy-resf-cli` to `1.1.0` while keeping the root `spacy-resf` facade, the 9 internal core crates, and the 6 existing satellite crates unchanged at `1.0.0`.
 - Expand the Cargo workspace to 19 members while keeping the root `spacy-resf` core dependency graph pure-MIT and isolated from `morpheme_segmentation`.
 - Allow omitting the positional `<MODEL>` argument for `spacy-resf download --community --list` while preserving `EXIT_USAGE` (`2`) when `spacy-resf download` is invoked without arguments.
 

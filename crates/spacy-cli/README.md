@@ -7,8 +7,8 @@ Command-line interface (`spacy-resf` binary and testable `spacy_cli` library) im
 Install the `spacy-resf` executable (or enable `community-segmenters` to run all 13 community languages directly from the CLI):
 
 ```bash
-cargo install spacy-resf-cli
-cargo install spacy-resf-cli --features community-segmenters
+cargo install spacy-resf-cli --version 1.1.0
+cargo install spacy-resf-cli --version 1.1.0 --features community-segmenters
 ```
 
 Representative commands:

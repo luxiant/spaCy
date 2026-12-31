@@ -38,6 +38,7 @@
 // DD:DQ-371 — Isolate spacy-resf-community-pipeline as the 19th MIT satellite crate with unidirectional core dependencies.
 // DD:DQ-372 — Keep default = [] purely MIT and gate morpheme_segmentation v1.1.0 behind optional features.
 // DD:DQ-373 — Hide all morpheme_segmentation types from the public API surface.
+// DD:DQ-388 — Publish spacy-resf-community-pipeline 1.0.0 with offline-compatible docs.rs default feature metadata.
 // DD:F-2 — Maintain strict external crate type and error isolation behind SpacyError.
 
 pub mod index;
